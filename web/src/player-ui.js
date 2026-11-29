@@ -1,5 +1,5 @@
 import { isKugouSong, kugouQuality, kugouRequest, KUGOU_QUALITIES } from './kugou.js';
-import { bilibiliQuality, bilibiliRequest, BILIBILI_QUALITIES, isBilibiliSong } from './bilibili.js';
+import { bilibiliQuality, bilibiliRequest, BILIBILI_QUALITIES, isBilibiliSong, supportsBilibiliDolby } from './bilibili.js';
 // 播放器 UI：底部迷你条 + 全屏播放页（封面/歌词/进度/音质/点赞/收藏/加入歌单）。
 import { allLibraryItems, libraryCall, libraryPreferences, platformLabels, trackRef, writePlaylist } from './library-v2.js';
 import { mdui } from './md.js';
@@ -1824,7 +1824,8 @@ on('state', () => {
 async function qualityMenu() {
   const kugou = isKugouSong(player.meta);
   const bili = isBilibiliSong(player.meta);
-  const cur = bili ? bilibiliQuality() : kugou ? kugouQuality() : settings.quality;
+  const preference = bili ? bilibiliQuality() : kugou ? kugouQuality() : settings.quality;
+  const cur = bili && preference === 'dolby' && player.urlInfo?.level === 'standard' ? 'standard' : preference;
   let tiers = QUALITY_TIERS;
   if (bili || kugou) {
     const track = player.meta;
@@ -1835,15 +1836,19 @@ async function qualityMenu() {
       tiers = (bili ? BILIBILI_QUALITIES : KUGOU_QUALITIES).filter(item => item.key === 'auto' || available.levels?.includes(item.key));
     } catch (error) { if (player.meta === track) toast(error.message); return; }
   }
-  const items = tiers.map(t =>
-    `<div class="cm-qm-item" data-v="${t.key}">${t.label}${t.spec ? `<em class="cm-qm-spec">${t.spec}</em>` : ''}${t.key === cur ? '<span class="material-icons-outlined">check</span>' : ''}</div>`).join('');
+  const dolbyUnavailable = bili && !supportsBilibiliDolby();
+  const items = tiers.map(t => {
+    const disabled = dolbyUnavailable && t.key === 'dolby';
+    const spec = disabled ? '当前浏览器不支持' : t.spec;
+    return `<div class="cm-qm-item" ${disabled ? 'aria-disabled="true"' : `data-v="${t.key}"`}>${t.label}${spec ? `<em class="cm-qm-spec">${spec}</em>` : ''}${t.key === cur ? '<span class="material-icons-outlined">check</span>' : ''}</div>`;
+  }).join('');
   const diag = mdui.dialog({
     headline: '选择音质',
     body: `<div class="cm-qm">${items}</div>`,
     actions: [{ text: '关闭' }],
   });
   setTimeout(() => {
-    diag.querySelectorAll('.cm-qm-item').forEach(it => {
+    diag.querySelectorAll('.cm-qm-item[data-v]').forEach(it => {
       it.onclick = () => {
         const v = it.dataset.v;
         player.changeQuality(v);

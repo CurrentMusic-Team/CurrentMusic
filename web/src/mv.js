@@ -1,6 +1,6 @@
 // MV 详情页和歌曲行浮层共用播放器，歌曲行通过事件传入数据。
 import { api } from './api.js';
-import { bilibiliMediaUrl, bilibiliRequest, isBilibiliSong, loadDash, originalVideoUrl, supportsBilibiliDolby } from './bilibili.js';
+import { bilibiliMediaUrl, bilibiliRequest, BILIBILI_DOLBY_MIME, isBilibiliSong, loadDash, originalVideoUrl } from './bilibili.js';
 import { musicPlatform } from './music-platform.js';
 import { isKugouSong, kugouMediaUrl, kugouRequest } from './kugou.js';
 import { esc, toast } from './ui.js';
@@ -92,12 +92,13 @@ export function mountMvPlayer(stage, { id, title, cover, autoplay = false, provi
     try {
       if (provider === 'bilibili') {
         const mediaSource = window.MediaSource || window.ManagedMediaSource;
+        if (!mediaSource) throw new Error('当前浏览器无法播放 DASH 视频');
         const data = await bilibiliRequest('playback.mv', {
-          id, linkedTrack, supportsDolby: !standard && supportsBilibiliDolby(), supportsDolbyVision: !standard,
+          id, linkedTrack, supportsDolby: !standard && mediaSource.isTypeSupported(BILIBILI_DOLBY_MIME),
+          supportsDolbyVision: !standard,
         });
         if (!active() || request !== epoch) return;
         setOriginal(originalVideoUrl(data.id, data.page));
-        if (!mediaSource) throw new Error('当前浏览器无法播放 DASH 视频');
         const supported = (kind, codec) => mediaSource.isTypeSupported(`${kind}/mp4; codecs="${codec}"`);
         if (!data.videoCodecs?.some(codec => supported('video', codec)) || !supported('audio', data.audioCodec)) {
           if (!standard) { void load(shouldPlay, true, position); return; }
@@ -108,8 +109,9 @@ export function mountMvPlayer(stage, { id, title, cover, autoplay = false, provi
         dash = library.MediaPlayer().create();
         expiry = Date.now() + data.expiresIn * 1000;
         enhanced = data.dolbyVision || data.audioCodec === 'ec-3';
-        quality.textContent = data.dolbyVision ? '杜比视界' : '';
-        quality.hidden = !data.dolbyVision;
+        const audioQuality = data.audioCodec === 'ec-3' ? '杜比全景声' : 'AAC';
+        quality.textContent = data.dolbyVision ? `杜比视界 · ${audioQuality}` : audioQuality;
+        quality.hidden = false;
         video.controls = true;
         dash.on(library.MediaPlayer.events.ERROR, () => onDashError(request));
         dash.on(library.MediaPlayer.events.STREAM_INITIALIZED, () => {
