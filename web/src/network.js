@@ -86,13 +86,28 @@ export function swapLine(info) {
   return withHost(info.url, best);
 }
 
-export function testAudio(url) {
+export function testAudio(url, attach) {
   return new Promise(resolve => {
     const el = new Audio();
-    const done = ok => { clearTimeout(timer); el.onloadeddata = el.onerror = null; el.removeAttribute('src'); el.load(); resolve(ok); };
+    let dispose;
+    const done = ok => {
+      clearTimeout(timer);
+      el.onloadeddata = el.onerror = null;
+      dispose?.();
+      el.removeAttribute('src');
+      el.load();
+      resolve(ok);
+    };
     const timer = setTimeout(() => done(false), 10000);
-    el.preload = 'auto'; el.muted = true;
-    el.onloadeddata = () => done(true); el.onerror = () => done(false);
-    el.src = url; el.load();
+    el.preload = 'auto';
+    el.muted = true;
+    el.onloadeddata = () => done(true);
+    el.onerror = () => done(false);
+    try {
+      if (attach) dispose = attach(el, () => done(false));
+      else { el.src = url; el.load(); }
+    } catch {
+      done(false);
+    }
   });
 }

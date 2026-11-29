@@ -11,10 +11,10 @@
 | `catalog.search` | `query`、`kind`（`song`/`mv`）、`offset`、`limit`。关键词结果为各视频的首页分 P。BV 或链接可返回全部分 P。返回 `items`、`nextOffset` |
 | `catalog.track` / `catalog.video` | `id` 为 `BV号:CID`。返回 `resource` 和 `parts`。`uploader` 是投稿人，时长用 `durationMs` |
 | `playback.qualities` | 同一 `id`，返回可用的 `dolby`、`standard` 档位 |
-| `playback.resolve` | `id`、`quality`（`auto`、`dolby`、`standard`）、`supportsDolby`。返回 `url`、`format`（`m4a`）、实际 `quality`、`codecs`、`bitrate`、`trackId`、`expiresIn` 和来源标题。自动档在客户端支持时优先使用 `30250` 全景声 |
+| `playback.resolve` | `id`、`quality`（`auto`、`dolby`、`standard`）、`supportsDolby`。可选 `transport: "dash"` 获取纯音频 DASH 清单，默认 `"m4a"` 直链。返回 `url`、`format`、实际 `quality`、`codecs`、`bitrate`、`trackId`、`expiresIn` 和来源标题。自动档在客户端支持时优先使用 `30250` 全景声 |
 | `playback.mv` | 传 `id`，或传 `linkedTrack` 对象，例如 `{"provider":"netease","id":"123"}`。可传 `supportsDolbyVision: false` 选择普通视频和 `supportsDolby: true` 选择适用的全景声音轨。响应含 `url`、`format: "dash"`、`dolbyVision`、`videoCodecs`、`audioCodec`、`expiresIn` 和原视频入口 |
 
-媒体地址支持 `GET`、`HEAD`、单段 `Range`。音频票据和 MV 的 DASH 清单在到期后需重新解析。杜比视界源使用视频清晰度 `126`。Web 按客户端解码能力在 B 站 MV 内回退到普通画质，保留同分 P 的音画对应关系。
+媒体地址支持 `GET`、`HEAD`、单段 `Range`。音频票据和 DASH 清单在到期后需重新解析。杜比视界源使用视频清晰度 `126`。Web 按客户端解码能力在 B 站 MV 内回退到普通画质，保留同分 P 的音画对应关系。
 
 ## 歌曲关联
 
@@ -30,4 +30,4 @@
 
 在 `/opt/bilibili-api` 将 TZFC fork 固定安装到独立 Python 环境，另安装 `httpx==0.29.0`。本次验证固定到提交 `c58cfdc2d521ad35dcee522e0f8ed30c75d32a26`。保存 `tools/bilibili-api/server.py` 为 `/opt/bilibili-api/server.py`，安装 `deploy/bilibili-api.service`。使用该环境的 Python 运行 `tools/configure-bilibili-cookie.py`，在终端扫码并确认。工具验证大会员后以 `0600` 保存会话。配置完成或会话轮换后重启 `bilibili-api`，以重新加载 systemd credential。适配服务只监听回环地址，公开 HTTP 访问由 CurrentMusic 提供。
 
-CurrentMusic 环境中设置 `CM_BILIBILI_BASE=http://127.0.0.1:3202` 和 `CM_BILIBILI_PLAYBACK=1`。Nginx 通过 `/cm/bilibili/media/` 流式转发，禁用缓存和访问日志。Web 只在播放 B 站 MV 时加载随前端部署的 dash.js。[dash.js 许可](/app/dashjs-LICENSE.txt)
+CurrentMusic 环境中设置 `CM_BILIBILI_BASE=http://127.0.0.1:3202` 和 `CM_BILIBILI_PLAYBACK=1`。Nginx 通过 `/cm/bilibili/media/` 流式转发，禁用缓存和访问日志。Web 与 Android App 按需加载随前端打包的 dash.js，支持 MV 以及设备允许分段解码时的独立杜比音轨。当前 Android App 的解码能力由系统 WebView 提供。[dash.js 许可](/app/dashjs-LICENSE.txt)

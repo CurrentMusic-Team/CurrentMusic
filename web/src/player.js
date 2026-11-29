@@ -6,7 +6,7 @@ import { mdui } from './md.js';
 import { api, auth, settings, ncmSongs } from './api.js';
 import { toast, tierLabel } from './ui.js';
 import { isKugouSong, kugouQuality, kugouRequest } from './kugou.js';
-import { bilibiliQuality, isBilibiliSong, supportsBilibiliDolby } from './bilibili.js';
+import { attachBilibiliDashAudio, bilibiliQuality, isBilibiliSong, supportsBilibiliDolby, supportsDashDolby } from './bilibili.js';
 import { resolveSongUrl } from './songurl.js';   // 三级音源回退（P2）
 import { buildEqChain, removeEqChain } from './eq.js';   // 均衡器链（挂进音频图）
 import { updateBrowserMediaSession, updateBrowserMediaState } from './media-session.js';
@@ -240,11 +240,27 @@ function hostOf(url) {
 
 /** 装载音源：带 crossOrigin 尝试（可视化前提），失败由 error 处理器回退。 */
 let corsPending = null;         // 待回退重试的 { url, pos, host }（带 CORS 加载失败时用）
+let disposeDashAudio;
+function clearDashAudio() {
+  const dispose = disposeDashAudio;
+  disposeDashAudio = null;
+  dispose?.();
+}
+
+function probeDolbyAudio(info) {
+  return testAudio(info.url, info.format === 'dash'
+    ? (el, onError) => attachBilibiliDashAudio(el, info.url, 0, onError)
+    : undefined);
+}
+
 function loadUrl(url, pos) {
+  clearDashAudio();
   corsPending = null;
+  const info = player.urlInfo;
+  const isDash = info?.provider === 'bilibili' && info.format === 'dash';
   const host = hostOf(url);
   // 杜比交给系统直接输出，避免 Web Audio 图对声道重新混音。
-  const direct = nativeIOSAudio || player.urlInfo?.level === 'dolby' || !!(host && corsFailHosts[host]);
+  const direct = isDash || nativeIOSAudio || info?.level === 'dolby' || !!(host && corsFailHosts[host]);
   // 【危险路径防御】已知不支持 CORS 的域名 + 当前元素已挂音频图 → 必须**先换新元素**
   // 再普通加载。否则跨域污染的音源会让音频图输出静音，且**不会触发 error 事件**
   // （context.state 仍是 running，看门狗也发现不了）→ 表现为"歌在放但没声音"，
@@ -265,9 +281,18 @@ function loadUrl(url, pos) {
   } else {
     audio.crossOrigin = null;              // 普通播放（该源无可视化）
   }
-  songTraffic.attach(audio, player.urlInfo, url);
-  audio.src = url;
+  songTraffic.attach(audio, info, url);
   bufPct = 0;
+  if (isDash) {
+    const target = audio;
+    const onError = () => {
+      if (audio === target && player.urlInfo === info) target.dispatchEvent(new Event('error'));
+    };
+    try { disposeDashAudio = attachBilibiliDashAudio(target, url, pos, onError); }
+    catch { queueMicrotask(onError); }
+    return;
+  }
+  audio.src = url;
   if (pos > 0) { try { audio.currentTime = pos; } catch (e) { /* 忽略 */ } }
 }
 
@@ -760,7 +785,7 @@ export const player = {
     loadUrl(info.url, pos);
     this.wantPlaying = true;
     // 匹配取址已经历远端校验，交给浏览器按可播放数据起播。旧 iOS 也可能在 play() 前不预载。
-    const startImmediately = nativeIOSAudio || info.level === 'matched' || info.level === 'unblock';
+    const startImmediately = (nativeIOSAudio && info.format !== 'dash') || info.level === 'matched' || info.level === 'unblock';
     emit('stalling', true);
     const isCurrent = () => this._playRequest === request && this.urlInfo === info && this.starting;
     const startPlayback = async () => {
@@ -941,10 +966,19 @@ export const player = {
       if (!isCurrent()) return;
       if (bili) {
         // 旧版 iOS 可能在调用 play() 前只预载元数据，由正式播放时的错误处理回退。
-        if (info.level === 'dolby' && !nativeIOSAudio && !await testAudio(info.url)) {
+        if (info.level === 'dolby' && (!nativeIOSAudio || info.format === 'dash')) {
+          let ready = await probeDolbyAudio(info);
           if (!isCurrent()) return;
-          if (level === 'dolby') throw new Error('杜比音轨无法播放，已保留原音质');
-          info = await resolveSongUrl(track, 'standard');
+          if (!ready && info.format !== 'dash' && supportsDashDolby()) {
+            info = await resolveSongUrl(track, 'dolby', undefined, { preferDash: true });
+            if (!isCurrent()) return;
+            ready = await probeDolbyAudio(info);
+          }
+          if (!isCurrent()) return;
+          if (!ready) {
+            if (level === 'dolby') throw new Error('杜比音轨无法播放，已保留原音质');
+            info = await resolveSongUrl(track, 'standard');
+          }
         }
         if (!isCurrent()) return;
         at = audio.currentTime;

@@ -534,24 +534,32 @@ def _verify_audio(url):
         return False
 
 
-def resolve_audio(ident, quality, supports_dolby, uid, origin, *, dash=None):
+def resolve_audio(ident, quality, supports_dolby, uid, origin, *, dash=None, transport='m4a'):
     prefix = _origin(origin)
     dash = _streams(ident) if dash is None else dash
     variants = [(name, track) for name, track in (('dolby', _dolby(dash)), ('standard', _standard(dash))) if track]
     for name, track in variants:
         if (quality != 'auto' and quality != name) or (quality == 'auto' and name == 'dolby' and not supports_dolby):
             continue
-        urls = _track_urls(track)[:3]
-        url = next((candidate for candidate in urls if _verify_audio(candidate)), '')
-        if not url:
-            continue
-        ttl = _ttl([url])
-        token = secrets.token_urlsafe(24)
-        backups = tuple(candidate for candidate in urls if candidate != url)
-        _publish({token: Ticket(uid, time.monotonic() + ttl, 'audio/mp4', url=url, backups=backups)})
-        return {'url': prefix + token, 'format': 'm4a', 'quality': name, 'provider': 'bilibili', 'trackId': track['id'],
-                'codecs': track['codecs'], 'bitrate': int(track.get('bandwidth') or 0), 'expiresIn': ttl,
-                'sourceId': ident, 'sourceTitle': detail(ident)['resource']['name']}
+        if transport == 'dash':
+            resource = detail(ident)['resource']
+            duration = float(dash.get('duration') or resource['durationMs'] / 1000)
+            if not _segment(track) or not 0 < duration <= 86400:
+                continue
+            media = _manifest(ident, track, (), duration, uid, origin)
+        else:
+            urls = _track_urls(track)[:3]
+            url = next((candidate for candidate in urls if _verify_audio(candidate)), '')
+            if not url:
+                continue
+            ttl = _ttl([url])
+            token = secrets.token_urlsafe(24)
+            backups = tuple(candidate for candidate in urls if candidate != url)
+            _publish({token: Ticket(uid, time.monotonic() + ttl, 'audio/mp4', url=url, backups=backups)})
+            media = {'url': prefix + token, 'format': 'm4a', 'expiresIn': ttl}
+        return dict(media, quality=name, provider='bilibili', trackId=track['id'], codecs=track['codecs'],
+                    bitrate=int(track.get('bandwidth') or 0), sourceId=ident,
+                    sourceTitle=detail(ident)['resource']['name'])
     raise Error(403, 'playback_unavailable', '当前没有可用的哔哩哔哩音轨')
 
 
@@ -585,6 +593,8 @@ def _manifest(ident, audio, videos, duration, uid, origin):
                                'mediaPresentationDuration': f'PT{duration:.3f}S', 'minBufferTime': 'PT1.5S'})
     period = XML.SubElement(root, 'Period', {'id': '0', 'start': 'PT0S'})
     for kind, group in (('audio', (audio,)), ('video', videos)):
+        if not group:
+            continue
         mime = f'{kind}/mp4'
         representations = XML.SubElement(period, 'AdaptationSet', {'mimeType': mime, 'contentType': kind, 'segmentAlignment': 'true'})
         for track in group:
@@ -655,7 +665,11 @@ def operation(name, data, uid, origin):
     quality = data.get('quality', 'auto')
     if quality not in ('auto', 'dolby', 'standard'):
         raise Error(400, 'invalid_input', '不支持该音质档位')
-    return resolve_audio(resource['id'], quality, data.get('supportsDolby') is True, uid, origin, dash=dash)
+    transport = data.get('transport', 'm4a')
+    if transport not in ('m4a', 'dash'):
+        raise Error(400, 'invalid_input', '不支持该播放传输格式')
+    return resolve_audio(resource['id'], quality, data.get('supportsDolby') is True, uid, origin,
+                         dash=dash, transport=transport)
 
 
 def _media_response(handler, status, mime, length, content_range=''):
