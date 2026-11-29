@@ -1,4 +1,5 @@
 import { isKugouSong, kugouQuality, kugouRequest, KUGOU_QUALITIES } from './kugou.js';
+import { hasAndroidAtmos } from './android-atmos.js';
 import { bilibiliQuality, bilibiliRequest, BILIBILI_QUALITIES, isBilibiliSong, supportsBilibiliDolby } from './bilibili.js';
 // 播放器 UI：底部迷你条 + 全屏播放页（封面/歌词/进度/音质/点赞/收藏/加入歌单）。
 import { allLibraryItems, libraryCall, libraryPreferences, platformLabels, trackRef, writePlaylist } from './library-v2.js';
@@ -1787,7 +1788,10 @@ function paintQuality() {
   const info = player.urlInfo;
   const metric = isKugouSong(player.meta) && info?.type ? info.type.toUpperCase() + (info.br ? ` · ${Math.round(info.br / 1000)} kbps` : '') : '';
   const bili = info?.provider === 'bilibili';
-  const txt = bili ? `哔哩哔哩 · ${info.level === 'dolby' ? '杜比全景声' : 'AAC'}`
+  const biliLabel = info?.level === 'dolby'
+    ? (info.nativeAtmos && !player.audio.readyState ? '正在准备杜比音轨' : '杜比全景声')
+    : 'AAC';
+  const txt = bili ? `哔哩哔哩 · ${biliLabel}`
     : player.urlInfo ? metric || tierLabel(player.urlInfo.level) : tierLabel(isBilibiliSong(player.meta) ? bilibiliQuality() : settings.quality);
   q.title = bili ? info.sourceTitle || '哔哩哔哩' : '播放音质';
   let source = q.parentElement.querySelector('[data-bilibili-version]');
@@ -1839,7 +1843,7 @@ async function qualityMenu() {
   const dolbyUnavailable = bili && !supportsBilibiliDolby();
   const items = tiers.map(t => {
     const disabled = dolbyUnavailable && t.key === 'dolby';
-    const spec = disabled ? '当前浏览器不支持' : t.spec;
+    const spec = disabled ? (hasAndroidAtmos() ? '未检测到原生全景声输出' : '当前浏览器不支持') : t.spec;
     return `<div class="cm-qm-item" ${disabled ? 'aria-disabled="true"' : `data-v="${t.key}"`}>${t.label}${spec ? `<em class="cm-qm-spec">${spec}</em>` : ''}${t.key === cur ? '<span class="material-icons-outlined">check</span>' : ''}</div>`;
   }).join('');
   const diag = mdui.dialog({

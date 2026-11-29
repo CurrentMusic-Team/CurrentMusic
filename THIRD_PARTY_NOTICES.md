@@ -138,3 +138,9 @@ be imported without installing the Qt GUI stack.
   is obtained from the [upstream fork](https://github.com/TZFC/bilibili-api) and is not bundled with CurrentMusic.
 - **dash.js 5.3.0** (BSD-3-Clause) is distributed with the Web player. See the
   [Dash Industry Forum license](web/vendor/dashjs-LICENSE.md).
+
+## Android 播放器与构建工具
+
+- [AndroidX Media3 1.11.1](https://github.com/androidx/media/tree/1.11.1) 以 Apache License 2.0 发布。Android APK 使用 Media3 解析 JOC 音轨并调用 Android 媒体系统。
+- [Gradle Wrapper 8.14.6](https://github.com/gradle/gradle/tree/v8.14.6) 以 Apache License 2.0 发布。构建工具中的 Wrapper 启动脚本和 JAR 来自官方发行版。
+- [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
