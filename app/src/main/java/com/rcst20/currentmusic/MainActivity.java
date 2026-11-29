@@ -16,6 +16,8 @@ import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebMessage;
+import android.webkit.WebMessagePort;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -45,6 +47,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 42;
 
     private WebView web;
+    private AtmosPlayback atmosPlayback;
+    private boolean atmosConnected;
     private final java.util.concurrent.ConcurrentHashMap<String, Boolean> sseStop = new java.util.concurrent.ConcurrentHashMap<>();
     private int insetT, insetB, insetL, insetR;   // 系统栏真实 insets（env() 在 WebView 常为 0）
     private final ExecutorService pool = Executors.newCachedThreadPool();
@@ -112,6 +116,7 @@ public class MainActivity extends Activity {
                             | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                             | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
         }
+        atmosPlayback = new AtmosPlayback(this, main);
         web = new WebView(this);
         setContentView(web);
 
@@ -374,9 +379,29 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
+    private static boolean isAppOrigin(String url) {
+        if (url == null) return false;
+        Uri origin = Uri.parse(url);
+        return "https".equals(origin.getScheme()) && LOCAL_HOST.equals(origin.getHost())
+                && origin.getPort() == -1 && origin.getUserInfo() == null;
+    }
+
     private class LocalClient extends WebViewClient {
         @Override
+        public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+            atmosConnected = false;
+            atmosPlayback.close();
+        }
+
+        @Override
         public void onPageFinished(WebView view, String url) {
+            if (!atmosConnected && isAppOrigin(url) && isAppOrigin(view.getUrl())) {
+                atmosConnected = true;
+                WebMessagePort[] channels = view.createWebMessageChannel();
+                atmosPlayback.connect(channels[0]);
+                view.postWebMessage(new WebMessage("cm-native-atmos", new WebMessagePort[]{channels[1]}),
+                        Uri.parse("https://" + LOCAL_HOST));
+            }
             // 页面脚本此时必定就绪：强制重推 insets，兜住首帧注入丢失的情况
             refreshInsetsFromWindow(true);
             flushPendingJs();
@@ -478,6 +503,11 @@ public class MainActivity extends Activity {
     // ---------- JS 桥 ----------
 
     private class Bridge {
+
+        @JavascriptInterface
+        public boolean hasNativeAtmosBridge() {
+            return true;
+        }
 
         /** 无 CORS 的 HTTP 请求：后台线程执行，结果经 __cmHttpDone 回调。 */
         @JavascriptInterface
@@ -1228,6 +1258,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (atmosPlayback != null) atmosPlayback.close();
         sRef = null;
         if (web != null) {
             web.destroy();

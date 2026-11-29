@@ -1,5 +1,6 @@
 import { auth, call, settings } from './api.js';
 import { kugouScope } from './kugou.js';
+import { hasAndroidAtmos, supportsAndroidAtmos } from './android-atmos.js';
 
 export const BILIBILI_ID = /^BV[0-9a-zA-Z]{10}:[1-9][0-9]{0,17}$/;
 export const BILIBILI_DOLBY_MIME = 'audio/mp4; codecs="ec-3"';
@@ -26,6 +27,7 @@ export function supportsDashDolby() {
 }
 
 export function supportsBilibiliDolby() {
+  if (hasAndroidAtmos()) return supportsAndroidAtmos();
   return supportsDirectDolby() || supportsDashDolby();
 }
 
@@ -59,7 +61,8 @@ export async function resolveBilibiliSong(song, quality, options = {}) {
   try {
     const supportsDolby = options.supportsDolby ?? supportsBilibiliDolby();
     const requestedQuality = quality === 'dolby' && !supportsDolby ? 'standard' : quality;
-    const useDash = supportsDolby && requestedQuality !== 'standard' && supportsDashDolby() &&
+    const native = hasAndroidAtmos() && supportsAndroidAtmos() && supportsDolby;
+    const useDash = !native && supportsDolby && requestedQuality !== 'standard' && supportsDashDolby() &&
       (options.preferDash || !supportsDirectDolby());
     let result = await bilibiliRequest('playback.resolve', {
       id: song.bilibili_id, quality: requestedQuality, supportsDolby, ...(useDash && { transport: 'dash' }),
@@ -70,6 +73,7 @@ export async function resolveBilibiliSong(song, quality, options = {}) {
     }
     if (result.format === 'dash') await loadDash();
     return { ...result, url: bilibiliMediaUrl(result.url), level: result.quality, type: result.format, br: result.bitrate,
+      nativeAtmos: native && result.quality === 'dolby' && result.format === 'm4a' && result.codecs === 'ec-3',
       autoSpatial: result.quality === 'dolby' ? 'dolby' : '' };
   } catch (error) {
     error.noAutoNext = true;

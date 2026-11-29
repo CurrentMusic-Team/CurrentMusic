@@ -123,7 +123,9 @@ python3 tools/deploy-web.py --target data/app
 <details>
 <summary>Android 壳、官网与文档站构建</summary>
 
-Android 构建需要 JDK 17、Android SDK Platform 34 和 Build Tools 34.0.0，最低支持 Android 7.0（API 24）。
+Android 构建需要 JDK 17、Android SDK Platform 37 和 Build Tools 34.0.0，最低支持 Android 7.0（API 24）。
+
+Android App 通过 Media3 播放哔哩哔哩原始 E-AC-3 JOC 音轨。音质菜单按系统 JOC 解码器和当前输出设备的 JOC 直通能力提供杜比档。
 
 ```bash
 export ANDROID_HOME=/path/to/android-sdk

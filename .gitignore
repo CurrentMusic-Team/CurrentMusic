@@ -54,3 +54,9 @@ venv/
 *.aab
 *.db-*
 /docs/session-recovery-2026-09-30.md
+
+# Android Gradle 构建缓存与本机 SDK 配置
+/.gradle/
+/build/
+/app/build/
+/local.properties

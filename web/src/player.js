@@ -6,6 +6,7 @@ import { mdui } from './md.js';
 import { api, auth, settings, ncmSongs } from './api.js';
 import { toast, tierLabel } from './ui.js';
 import { isKugouSong, kugouQuality, kugouRequest } from './kugou.js';
+import { AndroidAtmosAudio, hasAndroidAtmos } from './android-atmos.js';
 import { attachBilibiliDashAudio, bilibiliQuality, isBilibiliSong, supportsBilibiliDolby, supportsDashDolby } from './bilibili.js';
 import { resolveSongUrl } from './songurl.js';   // 三级音源回退（P2）
 import { buildEqChain, removeEqChain } from './eq.js';   // 均衡器链（挂进音频图）
@@ -13,6 +14,12 @@ import { updateBrowserMediaSession, updateBrowserMediaState } from './media-sess
 import { createSongTraffic } from './song-traffic.js';
 
 let qualityRequest = 0;
+let qualityProbe;
+function discardQualityProbe() {
+  const probe = qualityProbe;
+  qualityProbe = null;
+  probe?.dispose();
+}
 
 const songTraffic = createSongTraffic(api.reportSongTraffic);
 window.addEventListener('pagehide', () => {
@@ -144,6 +151,7 @@ function watchGraph() {
 /** 丢弃一个音频元素：停播 + 清源。监听器都有 el!==audio 守卫，不会误触发换歌。 */
 function disposeAudio(old) {
   songTraffic.detach(old);
+  if (old instanceof AndroidAtmosAudio) { old.dispose(); return; }
   try { old.pause(); } catch (e) { /* 忽略 */ }
   try { old.removeAttribute('src'); old.src = ''; old.load(); } catch (e) { /* 忽略 */ }
   old.remove();
@@ -253,11 +261,29 @@ function probeDolbyAudio(info) {
     : undefined);
 }
 
-function loadUrl(url, pos) {
+function loadUrl(url, pos, preparedAtmos) {
   clearDashAudio();
   corsPending = null;
   const info = player.urlInfo;
   const isDash = info?.provider === 'bilibili' && info.format === 'dash';
+  if (info?.nativeAtmos || audio instanceof AndroidAtmosAudio) {
+    const previous = audio;
+    if (graphEl) teardownGraph({ keepContext: true });
+    audio = info?.nativeAtmos ? preparedAtmos || new AndroidAtmosAudio(url) : makeAudio();
+    audio.volume = previous.volume;
+    audio.muted = previous.muted;
+    audio.defaultPlaybackRate = previous.defaultPlaybackRate;
+    audio.playbackRate = previous.playbackRate;
+    disposeAudio(previous);
+    if (info?.nativeAtmos) {
+      bindAudio(audio);
+      bufPct = 0;
+      if (pos > 0) audio.currentTime = pos;
+      // A prepared stream already emitted loadedmetadata during the preflight.
+      if (audio.readyState > 0) audio.notify('loadedmetadata');
+      return;
+    }
+  }
   const host = hostOf(url);
   // 杜比交给系统直接输出，避免 Web Audio 图对声道重新混音。
   const direct = isDash || nativeIOSAudio || info?.level === 'dolby' || !!(host && corsFailHosts[host]);
@@ -699,6 +725,7 @@ export const player = {
       promptLogin();
       return;
     }
+    discardQualityProbe();
     flushListen(true);             // 结算上一首，包括尚未上报的尾段
     const qualityOptions = fallbackFrom ? { supportsDolby: false, supportsVivid: fallbackFrom !== 'vivid' } : {};
     const request = this._playRequest = { qualityOptions };
@@ -785,7 +812,7 @@ export const player = {
     loadUrl(info.url, pos);
     this.wantPlaying = true;
     // 匹配取址已经历远端校验，交给浏览器按可播放数据起播。旧 iOS 也可能在 play() 前不预载。
-    const startImmediately = (nativeIOSAudio && info.format !== 'dash') || info.level === 'matched' || info.level === 'unblock';
+    const startImmediately = info.nativeAtmos || (nativeIOSAudio && info.format !== 'dash') || info.level === 'matched' || info.level === 'unblock';
     emit('stalling', true);
     const isCurrent = () => this._playRequest === request && this.urlInfo === info && this.starting;
     const startPlayback = async () => {
@@ -953,23 +980,31 @@ export const player = {
     if (!track) return;
     const bili = isBilibiliSong(track);
     const selected = ++qualityRequest;
+    discardQualityProbe();
     const request = this._playRequest;
     const isCurrent = () => this._playRequest === request && this.meta === track && qualityRequest === selected;
     if (bili && level === 'dolby' && !supportsBilibiliDolby()) {
-      toast('当前浏览器不支持播放杜比全景声音轨');
+      toast(hasAndroidAtmos() ? '当前设备未提供 Android 全景声解码器' : '当前浏览器不支持播放杜比全景声音轨');
       return;
     }
     let at = audio.currentTime;
     let wasPlaying = !audio.paused;
+    let nativeProbe;
     try {
       let info = await resolveSongUrl(track, level);
       if (!isCurrent()) return;
       if (bili) {
         // 旧版 iOS 可能在调用 play() 前只预载元数据，由正式播放时的错误处理回退。
         if (info.level === 'dolby' && (!nativeIOSAudio || info.format === 'dash')) {
-          let ready = await probeDolbyAudio(info);
+          let ready;
+          if (info.nativeAtmos) {
+            nativeProbe = qualityProbe = new AndroidAtmosAudio(info.url);
+            ready = await nativeProbe.prepared;
+          } else {
+            ready = await probeDolbyAudio(info);
+          }
           if (!isCurrent()) return;
-          if (!ready && info.format !== 'dash' && supportsDashDolby()) {
+          if (!ready && !info.nativeAtmos && info.format !== 'dash' && supportsDashDolby()) {
             info = await resolveSongUrl(track, 'dolby', undefined, { preferDash: true });
             if (!isCurrent()) return;
             ready = await probeDolbyAudio(info);
@@ -989,11 +1024,12 @@ export const player = {
       const betterQ = swapLine(info);        // 换档也落在锁定的最优线上
       if (betterQ) info.url = betterQ;
       this.urlInfo = info;
-      loadUrl(info.url, at);       // 换档保留播放位置
+      loadUrl(info.url, at, nativeProbe); // 换档保留播放位置
+      if (info.nativeAtmos) nativeProbe = qualityProbe = null;
       if (wasPlaying) {            // 换档同样先攒少量余量再续播
         emit('stalling', true);
         const cur = info;
-        waitAhead(8, 6).then(() => {
+        (info.nativeAtmos ? Promise.resolve() : waitAhead(8, 6)).then(() => {
           if (this.urlInfo !== cur) return;
           emit('stalling', false);
           audio.play().catch(() => {});
@@ -1005,6 +1041,7 @@ export const player = {
         : tierLabel(info.level);
       toast(`音质：${label}`);
     } catch (e) { if (isCurrent()) toast(e.message); }
+    finally { if (nativeProbe && qualityProbe === nativeProbe) discardQualityProbe(); }
   },
 
   persist() {
@@ -1222,6 +1259,9 @@ let resumeTimer = 0, resumeTries = 0;
 let errStreak = 0;
 
 function bindAudio(el) {
+  if (el instanceof AndroidAtmosAudio) el.addEventListener('focuslost', () => {
+    if (el === audio) player.wantPlaying = false;
+  });
   el.addEventListener('ended', () => {
   if (el !== audio) return;      // 已丢弃的旧元素：事件一律忽略
   accumulateLocal(el);
@@ -1301,6 +1341,7 @@ function bindAudio(el) {
   el.addEventListener('ratechange', () => { if (el === audio) player.pushMediaState(); });
   el.addEventListener('loadedmetadata', () => {
   if (el !== audio) return;      // 已丢弃的旧元素：事件一律忽略
+    if (el instanceof AndroidAtmosAudio) emit('song');
     // 带 crossOrigin 能走到 loadedmetadata = 该音源 CORS 干净 → 可安全建图
     if (el.crossOrigin && graphEl !== el && !vizDisabled) {
       if (buildGraph(el)) { wave.resume(); corsPending = null; }
@@ -1377,6 +1418,7 @@ function keepAlive(on) {
 /** 真正停止播放（队列播完且不循环 / 清空队列）：释放前台服务与唤醒锁。 */
 export function stopPlayback() {
   flushListen(true);
+  discardQualityProbe();
   player._playRequest = null;
   player.loading = player.starting = false;
   player.wantPlaying = false;

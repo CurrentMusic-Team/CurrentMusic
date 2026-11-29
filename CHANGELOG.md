@@ -5,6 +5,10 @@ CurrentMusic 的完整版本历史（最新在上）。每个版本都对应一�
 
 ---
 
+## 未发布
+
+- Android App 将哔哩哔哩原始 JOC 音轨交给 Media3。设备声明 JOC 解码或当前输出支持 JOC 直通时，可在歌曲页选择「杜比全景声」。杜比切换失败时保留原音质。
+
 ## v1.28.87
 
 - CurrentMusic Android App 与 Web 新增哔哩哔哩来源，支持搜索视频、播放分 P 音轨和观看 MV。
