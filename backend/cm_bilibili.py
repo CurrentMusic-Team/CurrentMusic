@@ -39,7 +39,7 @@ ID = re.compile(rf'({BV}):([1-9][0-9]{{0,17}})')
 TRACK_IDS = {'netease': re.compile(r'[1-9][0-9]{0,17}'), 'kugou': re.compile(r'[a-f0-9]{32}-[1-9][0-9]{0,14}')}
 CODEC = re.compile(r'[a-zA-Z0-9.-]{1,64}')
 BYTES = re.compile(r'bytes=(?:[0-9]{1,12}-[0-9]{0,12}|-[0-9]{1,12})')
-CONTENT_RANGE = re.compile(r'bytes (?:[0-9]{1,12}-[0-9]{1,12}|\*)/[0-9]{1,12}')
+CONTENT_RANGE = re.compile(r'bytes (?:([0-9]{1,12})-([0-9]{1,12})|\*)/([0-9]{1,12})')
 SEGMENT_RANGE = re.compile(r'[0-9]{1,10}-[0-9]{1,10}')
 
 
@@ -238,14 +238,16 @@ def _streams(ident):
     return result.get('dash') or {}
 
 
-def _track_url(track):
+def _track_urls(track):
     if not isinstance(track, dict) or not CODEC.fullmatch(str(track.get('codecs') or '')):
-        return ''
-    backups = track.get('backupUrl') or track.get('backup_url') or []
-    for value in [track.get('baseUrl') or track.get('base_url'), *backups]:
-        if _upstream_media(value):
-            return value
-    return ''
+        return ()
+    backups = track.get('backupUrl') or track.get('backup_url')
+    values = [track.get('baseUrl') or track.get('base_url'), *(backups if isinstance(backups, list) else [])]
+    return tuple(dict.fromkeys(value for value in values if _upstream_media(value)))
+
+
+def _track_url(track):
+    return next(iter(_track_urls(track)), '')
 
 
 def _dolby(dash):
@@ -456,6 +458,7 @@ class Ticket:
     mime: str
     url: str = ''
     manifest: bytes = b''
+    backups: tuple[str, ...] = ()
 
 
 _tickets = {}
@@ -538,12 +541,14 @@ def resolve_audio(ident, quality, supports_dolby, uid, origin, *, dash=None):
     for name, track in variants:
         if (quality != 'auto' and quality != name) or (quality == 'auto' and name == 'dolby' and not supports_dolby):
             continue
-        url = _track_url(track)
-        if not _verify_audio(url):
+        urls = _track_urls(track)[:3]
+        url = next((candidate for candidate in urls if _verify_audio(candidate)), '')
+        if not url:
             continue
         ttl = _ttl([url])
         token = secrets.token_urlsafe(24)
-        _publish({token: Ticket(uid, time.monotonic() + ttl, 'audio/mp4', url=url)})
+        backups = tuple(candidate for candidate in urls if candidate != url)
+        _publish({token: Ticket(uid, time.monotonic() + ttl, 'audio/mp4', url=url, backups=backups)})
         return {'url': prefix + token, 'format': 'm4a', 'quality': name, 'provider': 'bilibili', 'trackId': track['id'],
                 'codecs': track['codecs'], 'bitrate': int(track.get('bandwidth') or 0), 'expiresIn': ttl,
                 'sourceId': ident, 'sourceTitle': detail(ident)['resource']['name']}
@@ -588,7 +593,8 @@ def _manifest(ident, audio, videos, duration, uid, origin):
                 attrs.update(width=str(int(track.get('width') or 0)), height=str(int(track.get('height') or 0)))
             representation = XML.SubElement(representations, 'Representation', attrs)
             token = secrets.token_urlsafe(24)
-            tickets[token] = Ticket(uid, expires, mime, url=_track_url(track))
+            media, *backups = _track_urls(track)[:3]
+            tickets[token] = Ticket(uid, expires, mime, url=media, backups=tuple(backups))
             XML.SubElement(representation, 'BaseURL').text = prefix + token
             index, init = _segment(track)
             segment = XML.SubElement(representation, 'SegmentBase', {'indexRange': index})
@@ -666,6 +672,46 @@ def _media_response(handler, status, mime, length, content_range=''):
     handler.end_headers()
 
 
+def _media_headers(response, byte_range, head, limit):
+    status = response.status
+    length = response.headers.get('Content-Length', '')
+    span = response.headers.get('Content-Range', '')
+    if status == 200 and not byte_range and re.fullmatch(r'[0-9]{1,12}', length):
+        if 0 < int(length) <= limit:
+            return 200, int(length), ''
+    match = CONTENT_RANGE.fullmatch(span)
+    if match and (total := int(match[3])) <= limit:
+        if status == 416 and byte_range and match[1] is None:
+            return 416, 0, span
+        if status == 206 and match[1] is not None:
+            start, end = int(match[1]), int(match[2])
+            span_length = end - start + 1
+            if 0 <= start <= end < total and (not length or length == str(span_length)):
+                if byte_range:
+                    return 206, span_length, span
+                if start == 0 and end == (0 if head else total - 1):
+                    return 200, total, ''
+    raise Error(502, 'bilibili_upstream_error', '哔哩哔哩未返回完整媒体')
+
+
+def _open_ticket(ticket, byte_range, head):
+    # Some Bilibili origins reject bare GET and HEAD. Probe only one byte for HEAD.
+    probe = byte_range or ('bytes=0-0' if head else 'bytes=0-')
+    limit = 128 * 1024**2 if ticket.mime == 'audio/mp4' else 1024**3
+    for url in (ticket.url, *ticket.backups):
+        try:
+            response = _open_media(url, probe)
+        except (Error, OSError):
+            continue
+        try:
+            headers = _media_headers(response, byte_range, head, limit)
+        except Error:
+            response.close()
+            continue
+        return response, headers
+    raise Error(502, 'bilibili_upstream_error', '哔哩哔哩媒体暂不可用')
+
+
 def stream(handler, token):
     with _ticket_lock:
         ticket = _tickets.get(token)
@@ -685,23 +731,9 @@ def stream(handler, token):
     if not _media_slots.acquire(blocking=False):
         raise Error(503, 'bilibili_busy', '哔哩哔哩播放暂时繁忙')
     try:
-        # Bilibili CDN origins may reject HEAD. A bounded GET yields the same range metadata.
-        probe = 'bytes=0-0' if head and not byte_range else byte_range
-        with _open_media(ticket.url, probe) as response:
-            status = response.status
-            length = response.headers.get('Content-Length', '')
-            content_range = response.headers.get('Content-Range', '')
-            limit = 128 * 1024**2 if ticket.mime == 'audio/mp4' else 1024**3
-            ranged = CONTENT_RANGE.fullmatch(content_range)
-            if (status not in (200, 206, 416) or (status != 416 and not re.fullmatch(r'[0-9]{1,12}', length))
-                    or (status in (206, 416) and (not ranged or int(content_range.rsplit('/', 1)[1]) > limit))
-                    or (status != 416 and int(length) > limit) or (byte_range and status == 200)):
-                raise Error(502, 'bilibili_upstream_error', '哔哩哔哩媒体暂不可用')
-            remaining = int(length) if status != 416 else 0
-            if head and not byte_range and status == 206:
-                _media_response(handler, 200, ticket.mime, int(content_range.rsplit('/', 1)[1]))
-                return
-            _media_response(handler, status, ticket.mime, remaining, content_range if ranged else '')
+        response, (status, remaining, content_range) = _open_ticket(ticket, byte_range, head)
+        with response:
+            _media_response(handler, status, ticket.mime, remaining, content_range)
             if head:
                 return
             try:

@@ -648,13 +648,13 @@ export function openLikeMenu(song, onChange) {
  * @param offset data-i 的起始下标——追加渲染时传已有条数，保证 data-i 始终是
  *               在**完整数组**里的绝对下标（点击行为依赖它）
  */
-export async function songListHTML(songs, { removable = false, offset = 0, likeSource: sourceOverride, cached = false, showLyric = false } = {}) {
-  const st = cached ? songs.map(s => getStatus(s.ncm_id)) : await fetchStatus(songs.map(s => s.ncm_id));
+export async function songListHTML(songs, { removable = false, offset = 0, likeSource: sourceOverride, cached = false, showLyric = false, readOnly = false, enqueue = false } = {}) {
+  const st = readOnly ? [] : cached ? songs.map(s => getStatus(s.ncm_id)) : await fetchStatus(songs.map(s => s.ncm_id));
   const override = sourceOverride === 'ncm' ? 'native' : sourceOverride === 'local' ? 'aggregate' : undefined;
-  const selected = auth.token && !cached ? await favoriteStates(songs,
+  const selected = auth.token && !cached && !readOnly ? await favoriteStates(songs,
     { netease: override, kugou: override }).catch(() => null) : null;
   return `<div class="cm-songs">` + songs.map((s, i) => {
-    const liked = selected ? selected.has(favoriteKey(s)) : st[i].liked;
+    const liked = selected ? selected.has(favoriteKey(s)) : st[i]?.liked;
     return `
     <div class="cm-song" data-i="${offset + i}" data-song-id="${esc(s.ncm_id)}">
       <div class="cm-song-cover">
@@ -666,7 +666,7 @@ export async function songListHTML(songs, { removable = false, offset = 0, likeS
         <div class="cm-song-sub">
           <span>${esc(s.artists || '未知歌手')}${s.album ? ' · ' + esc(s.album) : ''}</span>
           ${s.pop ? `<span class="cm-pop" title="网易云热度"><span class="mi">local_fire_department</span>${s.pop}</span>` : ''}
-          ${st[i].count ? `<span class="cm-like-n" title="网易云红心数"><span class="mi">favorite</span>${fmtCount(st[i].count)}</span>` : ''}
+          ${st[i]?.count ? `<span class="cm-like-n" title="网易云红心数"><span class="mi">favorite</span>${fmtCount(st[i].count)}</span>` : ''}
         </div>
         ${showLyric ? `<div class="cm-song-lyric">${s.lyricContext?.length
           ? s.lyricContext.map(line => line.matched ? `<mark>${esc(line.txt)}</mark>` : `<span>${esc(line.txt)}</span>`).join('')
@@ -674,9 +674,10 @@ export async function songListHTML(songs, { removable = false, offset = 0, likeS
       </div>
       ${s.mv || musicPlatform() === 'bilibili' ? `<button type="button" class="cm-song-mv" data-act="mv" data-i="${offset + i}" title="播放 MV" aria-label="播放 MV"><span class="material-icons-outlined" aria-hidden="true">smart_display</span></button>` : ''}
       <span class="cm-song-dur">${fmtDur(s.duration)}</span>
-      <span class="cm-song-like ${liked ? 'on' : ''}" data-act="like" data-i="${offset + i}" title="加入我喜欢">
+      ${enqueue ? `<button type="button" class="cm-song-mv" data-act="queue" title="加入播放队列" aria-label="加入播放队列"><span class="material-icons-outlined" aria-hidden="true">queue</span></button>` : ''}
+      ${readOnly ? '' : `<span class="cm-song-like ${liked ? 'on' : ''}" data-act="like" data-i="${offset + i}" title="加入我喜欢">
         <span class="material-icons-outlined">${liked ? 'favorite' : 'favorite_border'}</span>
-      </span>
+      </span>`}
       ${removable ? `<span class="cm-song-more" data-act="remove" data-i="${offset + i}"><span class="material-icons-outlined">remove_circle_outline</span></span>` : ''}
     </div>`;
   }).join('') + `</div>`;
@@ -701,7 +702,7 @@ export async function renderSongList(el, songs, opts = {}) {
   }
   const slice = songs.slice(from);
   if (!slice.length) return [];
-  const htmlOptions = { removable: !!opts.onRemove, offset: from, likeSource: opts.likeSource, showLyric: !!opts.showLyric };
+  const htmlOptions = { removable: !!opts.onRemove, offset: from, likeSource: opts.likeSource, showLyric: !!opts.showLyric, readOnly: !!opts.readOnly, enqueue: !!opts.onQueue };
   const token = auth.token, mode = settings.likeMode;
   const html = await songListHTML(slice, { ...htmlOptions, cached: !!opts.deferStatus });
 
@@ -724,6 +725,11 @@ export async function renderSongList(el, songs, opts = {}) {
     const i = +row.dataset.i;
     row.addEventListener('click', async e => {
       const act = e.target.closest('[data-act]');
+      if (act?.dataset.act === 'queue') {
+        e.stopPropagation();
+        opts.onQueue(i);
+        return;
+      }
       if (act && act.dataset.act === 'like') {
         e.stopPropagation();
         toggleLikeDefault(songs[i], opts.onLikeChange || (() => renderSongList(el, songs, opts)), opts.likeSource);
@@ -737,13 +743,14 @@ export async function renderSongList(el, songs, opts = {}) {
       if (act && act.dataset.act === 'mv') {
         // 用事件解耦：ui.js 不能 import player.js（player.js 已 import ui.js，会成环）
         e.stopPropagation();
-        document.dispatchEvent(new CustomEvent('cm-playmv', { detail: songs[i] }));
+        if (opts.onMv) opts.onMv(i);
+        else document.dispatchEvent(new CustomEvent('cm-playmv', { detail: songs[i] }));
         return;
       }
       opts.onPlay && opts.onPlay(i);
     });
   });
-  if (opts.deferStatus) {
+  if (opts.deferStatus && !opts.readOnly) {
     // Track data is already available. Slow status/binding/NetEase requests must not
     // leave the playlist blank or block playback; enrich only these mounted rows.
     const mounted = el.querySelector('.cm-songs');
