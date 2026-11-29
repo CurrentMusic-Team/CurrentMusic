@@ -1,16 +1,18 @@
 import { kugouSongs } from './music-platform.js';
 import { kugouWrite } from './kugou-library.js';
-import { network, probeLines, swapLine, lineBest, famOf, sourceIdentity } from './network.js';
+import { network, probeLines, swapLine, lineBest, famOf, sourceIdentity, testAudio } from './network.js';
 // 播放引擎：单例 audio、队列、自动音质、循环/随机、MediaSession。
 import { mdui } from './md.js';
 import { api, auth, settings, ncmSongs } from './api.js';
 import { toast, tierLabel } from './ui.js';
 import { isKugouSong, kugouQuality, kugouRequest } from './kugou.js';
-import { bilibiliQuality, isBilibiliSong } from './bilibili.js';
+import { bilibiliQuality, isBilibiliSong, supportsBilibiliDolby } from './bilibili.js';
 import { resolveSongUrl } from './songurl.js';   // 三级音源回退（P2）
 import { buildEqChain, removeEqChain } from './eq.js';   // 均衡器链（挂进音频图）
 import { updateBrowserMediaSession, updateBrowserMediaState } from './media-session.js';
 import { createSongTraffic } from './song-traffic.js';
+
+let qualityRequest = 0;
 
 const songTraffic = createSongTraffic(api.reportSongTraffic);
 window.addEventListener('pagehide', () => {
@@ -922,15 +924,34 @@ export const player = {
   async changeQuality(level) {
     if (this.playPending) { toast('歌曲正在准备，请稍后切换音质'); return; }
     if (!isKugouSong(this.meta) && !isBilibiliSong(this.meta)) settings.quality = level;
-    if (!this.meta) return;
+    const track = this.meta;
+    if (!track) return;
+    const bili = isBilibiliSong(track);
+    const selected = ++qualityRequest;
     const request = this._playRequest;
-    const at = audio.currentTime;
-    const wasPlaying = !audio.paused;
+    const isCurrent = () => this._playRequest === request && this.meta === track && qualityRequest === selected;
+    if (bili && level === 'dolby' && !supportsBilibiliDolby()) {
+      toast('当前浏览器不支持播放杜比全景声音轨');
+      return;
+    }
+    let at = audio.currentTime;
+    let wasPlaying = !audio.paused;
     try {
-      const info = await resolveSongUrl(this.meta, level);
-      if (this._playRequest !== request) return;
-      if (isKugouSong(this.meta)) kugouQuality(level);
-      if (isBilibiliSong(this.meta)) bilibiliQuality(level);
+      let info = await resolveSongUrl(track, level);
+      if (!isCurrent()) return;
+      if (bili) {
+        // 旧版 iOS 可能在调用 play() 前只预载元数据，由正式播放时的错误处理回退。
+        if (info.level === 'dolby' && !nativeIOSAudio && !await testAudio(info.url)) {
+          if (!isCurrent()) return;
+          if (level === 'dolby') throw new Error('杜比音轨无法播放，已保留原音质');
+          info = await resolveSongUrl(track, 'standard');
+        }
+        if (!isCurrent()) return;
+        at = audio.currentTime;
+        wasPlaying = !audio.paused;
+        bilibiliQuality(level);
+      }
+      if (isKugouSong(track)) kugouQuality(level);
       const betterQ = swapLine(info);        // 换档也落在锁定的最优线上
       if (betterQ) info.url = betterQ;
       this.urlInfo = info;
@@ -945,8 +966,11 @@ export const player = {
         });
       }
       emit('song');
-      toast(`音质：${isKugouSong(this.meta) ? info.type.toUpperCase() + (info.br ? ` · ${Math.round(info.br / 1000)} kbps` : '') : tierLabel(info.level)}`);
-    } catch (e) { toast(e.message); }
+      const label = info.provider === 'bilibili' && info.level === 'standard' ? 'AAC'
+        : isKugouSong(track) ? info.type.toUpperCase() + (info.br ? ` · ${Math.round(info.br / 1000)} kbps` : '')
+        : tierLabel(info.level);
+      toast(`音质：${label}`);
+    } catch (e) { if (isCurrent()) toast(e.message); }
   },
 
   persist() {
@@ -1277,6 +1301,9 @@ function bindAudio(el) {
       emit('state');
     }
     if (player.urlInfo.autoSpatial) {
+      if (isBilibiliSong(player.meta) && player.urlInfo.level === 'dolby') {
+        toast('杜比音轨无法播放，正在切回 AAC');
+      }
       player.playAt(player.index, { fallbackFrom: player.urlInfo.autoSpatial, pos: el.currentTime || 0 });
       return;
     }

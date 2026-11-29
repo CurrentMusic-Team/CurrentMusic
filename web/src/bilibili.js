@@ -2,6 +2,7 @@ import { auth, call, settings } from './api.js';
 import { kugouScope } from './kugou.js';
 
 export const BILIBILI_ID = /^BV[0-9a-zA-Z]{10}:[1-9][0-9]{0,17}$/;
+export const BILIBILI_DOLBY_MIME = 'audio/mp4; codecs="ec-3"';
 export const BILIBILI_QUALITIES = [
   { key: 'auto', label: '自动' }, { key: 'dolby', label: '杜比全景声' }, { key: 'standard', label: 'AAC' },
 ];
@@ -12,11 +13,12 @@ export function bilibiliQuality(value) {
   const key = 'cm.bilibili.quality:' + kugouScope();
   if (BILIBILI_QUALITIES.some(item => item.key === value)) localStorage.setItem(key, value);
   const saved = localStorage.getItem(key);
+  if (saved === 'dolby' && !supportsBilibiliDolby()) return 'auto';
   return BILIBILI_QUALITIES.some(item => item.key === saved) ? saved : 'auto';
 }
 
 export function supportsBilibiliDolby() {
-  return !!new Audio().canPlayType('audio/mp4; codecs="ec-3"');
+  return !!new Audio().canPlayType(BILIBILI_DOLBY_MIME);
 }
 
 export async function bilibiliRequest(operation, body) {
@@ -47,10 +49,13 @@ export function bilibiliSong(item) {
 
 export async function resolveBilibiliSong(song, quality, options = {}) {
   try {
-    const result = await bilibiliRequest('playback.resolve', { id: song.bilibili_id, quality,
-      supportsDolby: options.supportsDolby ?? supportsBilibiliDolby() });
+    const supportsDolby = options.supportsDolby ?? supportsBilibiliDolby();
+    const requestedQuality = quality === 'dolby' && !supportsDolby ? 'standard' : quality;
+    const result = await bilibiliRequest('playback.resolve', {
+      id: song.bilibili_id, quality: requestedQuality, supportsDolby,
+    });
     return { ...result, url: bilibiliMediaUrl(result.url), level: result.quality, type: result.format, br: result.bitrate,
-      autoSpatial: quality === 'auto' && result.quality === 'dolby' ? 'dolby' : '' };
+      autoSpatial: result.quality === 'dolby' ? 'dolby' : '' };
   } catch (error) {
     error.noAutoNext = true;
     throw error;
