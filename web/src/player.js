@@ -638,6 +638,31 @@ export const player = {
     this.persist();
   },
 
+  playSong(song) {
+    if (!song) return;
+    if (!auth.token) { promptLogin(); return; }
+    if (String(song.ncm_id) === String(this.meta?.ncm_id)) {
+      if (!this.playPending) this.playAt(this.index);
+      return;
+    }
+    const at = this.index + 1;
+    this.queue.splice(at, 0, song);
+    this.playAt(at);
+  },
+
+  enqueue(song) {
+    if (!song) return;
+    if (!auth.token) { promptLogin(); return; }
+    this.queue.push(song);
+    if (this.index === -1) {
+      this.index = 0;
+      this.meta = song;
+    }
+    this.persist();
+    emit('song');
+    toast('已加入播放队列');
+  },
+
   async playAt(i, { fallbackFrom = '', pos = 0 } = {}) {
     if (i < 0 || i >= this.queue.length || (this.playPending && this.queue[i] === this.meta)) return;
     if (!auth.token) {                     // 游客：弹登录提示，不解析音源
