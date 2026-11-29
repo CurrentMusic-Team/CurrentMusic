@@ -100,6 +100,69 @@ class BilibiliTests(unittest.TestCase):
             with self.assertRaisesRegex(bili.Error, '已过期'):
                 bili.stream(handler, key)
 
+    def test_plain_get_and_head_use_cdn_ranges_without_partial_response_headers(self):
+        uid, _ = self.account('openid music.play')
+        data = b'0000ftyp00000000'
+        with patch.dict(os.environ, CONFIG), patch.object(bili, '_details', return_value=INFO), \
+                patch.object(bili, '_verify_audio', return_value=True):
+            url = bili.resolve_audio(ID, 'standard', False, uid, ORIGIN, dash=DASH)['url']
+            key = url.rsplit('/', 1)[1]
+            for head, expected_range, payload, content_range in (
+                (False, 'bytes=0-', data, 'bytes 0-15/16'),
+                (True, 'bytes=0-0', data[:1], 'bytes 0-0/16'),
+            ):
+                with self.subTest(head=head):
+                    response = io.BytesIO(payload)
+                    response.status = 206
+                    response.headers = {'Content-Length': str(len(payload)), 'Content-Range': content_range}
+                    headers = {}
+                    writer = io.BytesIO()
+                    handler = SimpleNamespace(headers={}, wfile=writer, head_only=head,
+                                              send_response=lambda status: self.assertEqual(status, 200),
+                                              send_header=headers.__setitem__, end_headers=lambda: None)
+                    with patch.object(bili, '_open_media', return_value=response) as media:
+                        bili.stream(handler, key)
+                        media.assert_called_once_with(MEDIA, expected_range)
+                    self.assertEqual(headers['Content-Length'], '16')
+                    self.assertNotIn('Content-Range', headers)
+                    self.assertEqual(writer.getvalue(), b'' if head else data)
+
+            partial = io.BytesIO(data[:1])
+            partial.status = 206
+            partial.headers = {'Content-Length': '1', 'Content-Range': 'bytes 0-0/16'}
+            with patch.object(bili, '_open_media', return_value=partial), self.assertRaises(bili.Error) as error:
+                bili.stream(SimpleNamespace(headers={}, head_only=False), key)
+            self.assertEqual(error.exception.status, 502)
+
+    def test_audio_uses_backup_if_primary_refuses_full_range(self):
+        uid, _ = self.account('openid music.play')
+        backup = 'https://mirror.bilivideo.com/fixture.m4s'
+        dash = {**DASH, 'audio': [{**DASH['audio'][0], 'backupUrl': [backup]}]}
+        data = b'0000ftyp00000000'
+        response = io.BytesIO(data)
+        response.status = 206
+        response.headers = {'Content-Range': 'bytes 0-15/16'}
+
+        def open_media(url, byte_range):
+            self.assertEqual(byte_range, 'bytes=0-')
+            if url == MEDIA:
+                raise bili.Error(502, 'bilibili_upstream_error', 'fixture')
+            self.assertEqual(url, backup)
+            return response
+
+        headers = {}
+        writer = io.BytesIO()
+        handler = SimpleNamespace(headers={}, wfile=writer, head_only=False,
+                                  send_response=lambda status: self.assertEqual(status, 200),
+                                  send_header=headers.__setitem__, end_headers=lambda: None)
+        with patch.dict(os.environ, CONFIG), patch.object(bili, '_details', return_value=INFO), \
+                patch.object(bili, '_verify_audio', return_value=True), patch.object(bili, '_open_media', side_effect=open_media) as media:
+            url = bili.resolve_audio(ID, 'standard', False, uid, ORIGIN, dash=dash)['url']
+            bili.stream(handler, url.rsplit('/', 1)[1])
+        self.assertEqual(media.call_count, 2)
+        self.assertEqual(headers['Content-Length'], str(len(data)))
+        self.assertEqual(writer.getvalue(), data)
+
     def test_netease_dolby_first_and_native_fallback(self):
         uid, _ = self.account('openid music.play')
         token = cm_db.issue_token(uid)

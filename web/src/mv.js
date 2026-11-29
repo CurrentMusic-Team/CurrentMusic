@@ -10,7 +10,7 @@ import './mv.css';
 let modal = null;
 let activeVideo = null;
 
-export function mountMvPlayer(stage, { id, title, cover, autoplay = false, provider, linkedTrack, original = '' }) {
+export function mountMvPlayer(stage, { id, title, cover, autoplay = false, provider, linkedTrack, showOriginal = true }) {
   stage.innerHTML = `
     <video class="cm-mv-video" aria-label="${esc(title)}" playsinline preload="metadata"${cover ? ` poster="${esc(cover)}"` : ''}></video>
     <span class="cm-mv-quality" hidden></span>
@@ -33,11 +33,10 @@ export function mountMvPlayer(stage, { id, title, cover, autoplay = false, provi
   let disposed = false, dash = null, epoch = 0, expiry = 0, enhanced = false, renewing = false;
   let running = false;
   const setOriginal = url => {
-    if (!url) return;
+    if (!showOriginal || !url) return;
     originalLink.href = url;
-    originalLink.hidden = false;
   };
-  setOriginal(original || originalVideoUrl(id));
+  setOriginal(originalVideoUrl(id));
   const active = () => !disposed && stage.isConnected;
 
   function paint(text, action = '') {
@@ -46,6 +45,7 @@ export function mountMvPlayer(stage, { id, title, cover, autoplay = false, provi
     status.hidden = !text;
     retry.hidden = action !== 'retry';
     login.hidden = action !== 'login';
+    originalLink.hidden = !action || !originalLink.hasAttribute('href');
     start.hidden = !!text || !video.paused;
   }
 
