@@ -78,6 +78,23 @@ class BilibiliTests(unittest.TestCase):
         self.assertEqual(len(doc.findall('.//{*}SegmentBase')), 2)
         self.assertTrue(all(x.text.startswith(ORIGIN) for x in doc.findall('.//{*}BaseURL')))
 
+    def test_audio_only_dash_transport(self):
+        uid, token = self.account('openid music.play')
+        with patch.dict(os.environ, CONFIG), patch.object(bili, '_details', return_value=INFO), \
+                patch.object(bili, '_streams', return_value=DASH):
+            status, result = self.operation('playback.resolve', {'id': ID, 'quality': 'dolby', 'transport': 'dash'},
+                                            bearer=token, provider='bilibili')
+            self.assertEqual((status, result['format'], result['trackId'], result['codecs']), (200, 'dash', 30250, 'ec-3'))
+            manifest = bili._tickets[result['url'].rsplit('/', 1)[1]]
+            self.assertEqual(manifest.uid, uid)
+            self.assertNotIn(MEDIA.encode(), manifest.manifest)
+            doc = ElementTree.fromstring(manifest.manifest)
+            self.assertEqual([item.attrib['contentType'] for item in doc.findall('.//{*}AdaptationSet')], ['audio'])
+            self.assertEqual(doc.find('.//{*}Initialization').attrib['range'], '0-99')
+            invalid = self.operation('playback.resolve', {'id': ID, 'transport': 'unknown'},
+                                     bearer=token, provider='bilibili')
+            self.assertEqual(invalid[0], 400)
+
     def test_range_and_revocation(self):
         uid, _ = self.account('openid music.play')
         handler = SimpleNamespace(headers={'Range': 'bytes=0-15'}, wfile=io.BytesIO(), head_only=False)

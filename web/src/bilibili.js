@@ -17,8 +17,16 @@ export function bilibiliQuality(value) {
   return BILIBILI_QUALITIES.some(item => item.key === saved) ? saved : 'auto';
 }
 
-export function supportsBilibiliDolby() {
+function supportsDirectDolby() {
   return !!new Audio().canPlayType(BILIBILI_DOLBY_MIME);
+}
+
+export function supportsDashDolby() {
+  return !!(window.MediaSource || window.ManagedMediaSource)?.isTypeSupported(BILIBILI_DOLBY_MIME);
+}
+
+export function supportsBilibiliDolby() {
+  return supportsDirectDolby() || supportsDashDolby();
 }
 
 export async function bilibiliRequest(operation, body) {
@@ -51,9 +59,16 @@ export async function resolveBilibiliSong(song, quality, options = {}) {
   try {
     const supportsDolby = options.supportsDolby ?? supportsBilibiliDolby();
     const requestedQuality = quality === 'dolby' && !supportsDolby ? 'standard' : quality;
-    const result = await bilibiliRequest('playback.resolve', {
-      id: song.bilibili_id, quality: requestedQuality, supportsDolby,
+    const useDash = supportsDolby && requestedQuality !== 'standard' && supportsDashDolby() &&
+      (options.preferDash || !supportsDirectDolby());
+    let result = await bilibiliRequest('playback.resolve', {
+      id: song.bilibili_id, quality: requestedQuality, supportsDolby, ...(useDash && { transport: 'dash' }),
     });
+    if (useDash && result.format !== 'dash' && result.quality === 'dolby') {
+      if (quality !== 'auto') throw new Error('当前服务器未支持哔哩哔哩 DASH 音频');
+      result = await bilibiliRequest('playback.resolve', { id: song.bilibili_id, quality: 'standard' });
+    }
+    if (result.format === 'dash') await loadDash();
     return { ...result, url: bilibiliMediaUrl(result.url), level: result.quality, type: result.format, br: result.bitrate,
       autoSpatial: result.quality === 'dolby' ? 'dolby' : '' };
   } catch (error) {
@@ -79,4 +94,23 @@ export function loadDash() {
     }).catch(error => { dashLoading = null; throw error; });
   }
   return dashLoading;
+}
+
+export function attachBilibiliDashAudio(audio, url, position, onError) {
+  const { MediaPlayer } = window.dashjs;
+  const dash = MediaPlayer().create();
+  const dispose = () => {
+    dash.off(MediaPlayer.events.ERROR, onError);
+    dash.reset();
+  };
+  dash.on(MediaPlayer.events.ERROR, onError);
+  try {
+    audio.removeAttribute('src');
+    audio.load();
+    dash.initialize(audio, url, false, position);
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+  return dispose;
 }
