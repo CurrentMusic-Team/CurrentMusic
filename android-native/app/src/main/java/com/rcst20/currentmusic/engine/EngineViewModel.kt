@@ -136,7 +136,7 @@ internal class EngineViewModel @JvmOverloads constructor(
                 }
             })
             _now.update { it.copy(connected = player != null) }
-        }, app.mainExecutor)
+        }, { command -> handler.post(command) })
         viewModelScope.launch {
             val saved = withContext(Dispatchers.IO) { vault.read() }
             if (saved != null) {
