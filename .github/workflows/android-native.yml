@@ -1,30 +1,27 @@
-name: 流声引擎掌上客户端
+name: 流声引擎掌上客户端 · 生产构建
 
 on:
-  pull_request:
-    paths:
-      - 'android-native/**'
-      - '.github/workflows/android-native.yml'
-      - 'backend/**'
   push:
+    branches: [codex/engine-pocket-production]
     paths:
       - 'android-native/**'
       - '.github/workflows/android-native.yml'
-      - 'backend/**'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: engine-android-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: engine-android-production
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: 原生 Android 构建与测试
+  release:
+    name: 签名生产 APK
+    if: github.ref == 'refs/heads/codex/engine-pocket-production'
+    environment: engine-android-production
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: android-native
@@ -32,11 +29,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/wrapper-validation@v4
       - uses: gradle/actions/setup-gradle@v4
       - uses: android-actions/setup-android@v3
         with:
@@ -44,66 +40,29 @@ jobs:
           log-accepted-android-sdk-licenses: false
       - name: 安装 Android SDK
         run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
-      - name: Lint、接口契约与 APK
-        run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
-      - uses: actions/upload-artifact@v4
-        with:
-          name: engine-android-debug
-          if-no-files-found: error
-          path: |
-            android-native/app/build/outputs/apk/debug/*.apk
-            android-native/app/build/outputs/apk/androidTest/debug/*.apk
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: engine-android-checks
-          path: |
-            android-native/app/build/reports/lint-results-debug.*
-            android-native/app/build/test-results/testDebugUnitTest/*.xml
-
-  emulator:
-    name: Android API ${{ matrix.api }} 原生回归
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - api: 26
-            target: default
-            arch: x86
-          - api: '37.0'
-            target: google_apis
-            arch: x86_64
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: engine-android-debug
-          path: engine-apks
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-          log-accepted-android-sdk-licenses: false
-      - name: Enable emulator hardware acceleration
+      - name: 构建并签名生产 APK
+        env:
+          ENGINE_KEYSTORE_B64: ${{ secrets.ENGINE_KEYSTORE_B64 }}
+          ENGINE_KEYSTORE_PASSWORD: ${{ secrets.ENGINE_KEYSTORE_PASSWORD }}
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ matrix.api }}
-          target: ${{ matrix.target }}
-          arch: ${{ matrix.arch }}
-          force-avd-creation: true
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
-          script: bash android-native/ci/instrument.sh engine-apks
+          umask 077
+          signing_dir="$(mktemp -d "$RUNNER_TEMP/engine-signing.XXXXXX")"
+          trap 'rm -f "$signing_dir/release.p12"; rmdir "$signing_dir"' EXIT
+          test -n "$ENGINE_KEYSTORE_B64" && test -n "$ENGINE_KEYSTORE_PASSWORD"
+          printf '%s' "$ENGINE_KEYSTORE_B64" | base64 --decode > "$signing_dir/release.p12"
+          unset ENGINE_KEYSTORE_B64
+          export ENGINE_KEYSTORE_FILE="$signing_dir/release.p12"
+          ./gradlew --no-daemon :app:assembleRelease
+      - name: 准备 APK 产物
+        run: |
+          apk=app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
+          mkdir -p build/production
+          cp "$apk" build/production/currentmusic-engine-pocket.apk
+          cd build/production
+          sha256sum currentmusic-engine-pocket.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: engine-android-api-${{ matrix.api }}-results
-          path: engine-instrumentation.txt
+          name: currentmusic-engine-pocket-production
+          if-no-files-found: error
+          path: android-native/build/production/

@@ -157,4 +157,5 @@ be imported without installing the Qt GUI stack.
 - AndroidX Compose, Lifecycle, Activity, Media3 and AndroidX Test
   (Apache-2.0), https://github.com/androidx/androidx.
 - OkHttp and MockWebServer (Apache-2.0), https://github.com/square/okhttp.
+- Coil 2.7.0 (Apache-2.0), https://github.com/coil-kt/coil.
 - JUnit 4 (EPL-1.0) and JSON-java (public domain), test dependencies.

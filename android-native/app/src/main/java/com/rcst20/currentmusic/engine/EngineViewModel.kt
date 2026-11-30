@@ -68,6 +68,7 @@ internal class EngineViewModel @JvmOverloads constructor(
     val now = _now.asStateFlow()
     private val _qq = MutableStateFlow(QqState())
     val qq = _qq.asStateFlow()
+    private val browse = BrowseApi(api)
     private var token: String? = null
     private var qqToken: String? = null
     private var challengeUntil = 0L
@@ -290,6 +291,51 @@ internal class EngineViewModel @JvmOverloads constructor(
                 _catalog.update { it.copy(error = issue(error), nextOffset = state.nextOffset.takeIf { more }, busy = false) }
             }
         }
+    }
+
+    suspend fun home(provider: Provider) = browse.home(provider, token)
+    suspend fun discover(provider: Provider) = browse.discover(provider)
+    suspend fun suggestions(provider: Provider, query: String) = browse.suggestions(provider, query)
+    suspend fun find(provider: Provider, kind: Category, query: String, offset: Int) =
+        browse.search(provider, kind, query.trim().take(provider.searchLimit), offset)
+
+    suspend fun detail(entry: CatalogEntry, offset: Int) = browse.detail(entry, offset)
+
+    suspend fun playlists(platform: Provider, source: String, offset: Int) =
+        authorized { browse.playlists(platform, source, offset, it) }
+
+    suspend fun playlistDetail(id: String, offset: Int) = authorized { browse.playlistDetail(id, offset, it) }
+
+    suspend fun favorites(platform: Provider, source: String, offset: Int) =
+        authorized { browse.favorites(platform, source, offset, it) }
+
+    suspend fun createPlaylist(platform: Provider, source: String, name: String) =
+        authorized { browse.createPlaylist(platform, source, name, it) }
+
+    suspend fun setFavorite(track: Track, selected: Boolean) = authorized { browse.setFavorite(track, selected, it) }
+
+    suspend fun addTrack(track: Track, playlist: CloudPlaylist) = authorized { browse.addTrack(track, playlist, it) }
+
+    suspend fun importPlaylist(url: String, requestId: String) =
+        authorized { browse.importPlaylist(url, requestId, it, qqToken) }
+
+    suspend fun devices() = authorized { browse.devices(it) }
+    suspend fun revokeDevice(id: String) = authorized { browse.revokeDevice(id, it) }
+
+    private suspend fun <T> authorized(request: suspend (String) -> T): T {
+        val session = token ?: throw ApiError(401, "missing_session", null, "请先登录流声账号")
+        val result = request(session)
+        if (token != session) throw ApiError(401, "stale_session", null, "账号已切换，请刷新")
+        return result
+    }
+
+    fun chooseFrom(track: Track, tracks: List<Track>) {
+        if (_now.value.track?.let { it.provider == track.provider && it.id == track.id } == true) {
+            if (!_now.value.loading && !_now.value.playing) toggle()
+            return
+        }
+        queue = tracks
+        play(PlayRequest(track))
     }
 
     fun choose(track: Track) {

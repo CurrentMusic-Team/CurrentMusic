@@ -1,0 +1,205 @@
+package com.rcst20.currentmusic.engine
+
+import kotlinx.coroutines.CancellationException
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal enum class Category(val label: String, val wire: String) {
+    SONG("单曲", "song"), ARTIST("歌手", "artist"), ALBUM("专辑", "album"), PLAYLIST("歌单", "playlist");
+    val collection: String get() = wire + "s"
+}
+
+internal data class CatalogEntry(
+    val provider: Provider,
+    val category: Category,
+    val id: String,
+    val name: String,
+    val artwork: String,
+    val description: String
+)
+
+internal data class Page<T>(val items: List<T>, val next: Int?)
+internal data class HomeContent(
+    val daily: List<Track> = emptyList(),
+    val forYou: List<Track> = emptyList(),
+    val recent: List<Track> = emptyList(),
+    val playlists: List<CatalogEntry> = emptyList()
+)
+internal data class DiscoverContent(val keywords: List<String>, val charts: List<CatalogEntry>)
+internal data class CloudPlaylist(val id: String, val name: String, val cover: String, val version: Int?, val description: String)
+internal data class CloudPlaylistDetail(val playlist: CloudPlaylist, val tracks: Page<Track>)
+internal data class DeviceSession(val id: String, val name: String, val current: Boolean)
+
+internal class BrowseApi(private val api: EngineApi) {
+    suspend fun home(provider: Provider, token: String?): HomeContent = when (provider) {
+        Provider.NETEASE -> {
+            val boot = optional { api.request("/bootstrap", token = token) }
+            val daily = boot?.optJSONObject("daily") ?: optional { api.request("/daily", token = token) }
+            val list = optional { api.request("/ncm/personalized", mapOf("limit" to "12")) }
+            if (daily == null && list == null) throw ApiError(502, "home", null, "首页内容暂不可用")
+            HomeContent(
+                tracks(provider, daily?.rows("daily")), tracks(provider, daily?.rows("forYou")),
+                tracks(provider, boot?.optJSONObject("recent")?.rows("songs")),
+                entries(provider, Category.PLAYLIST, list?.rows("result"))
+            )
+        }
+        Provider.KUGOU -> {
+            val daily = if (token != null) optional { kugou("discover.recommendations", token = token) } else null
+            val recent = if (token != null) optional { kugou("history.recent", json("limit" to 12), token) } else null
+            val new = optional { kugou("discover.new.songs", json("limit" to 12)) }
+            val playlists = optional { kugou("discover.playlists") }
+            if (daily == null && new == null && playlists == null) throw ApiError(502, "home", null, "首页内容暂不可用")
+            HomeContent(tracks(provider, daily?.rows("items")), tracks(provider, new?.rows("items")),
+                tracks(provider, recent?.rows("items")), entries(provider, Category.PLAYLIST, playlists?.rows("items")))
+        }
+        Provider.QQ, Provider.BILIBILI -> HomeContent()
+    }
+
+    suspend fun discover(provider: Provider): DiscoverContent = when (provider) {
+        Provider.NETEASE -> {
+            val hot = optional { api.request("/ncm/search/hot/detail") }
+            val chars = optional { api.request("/ncm/toplist") }
+            if (hot == null && chars == null) throw ApiError(502, "discover", null, "发现内容暂不可用")
+            DiscoverContent(hot?.rows("data").orEmpty().map { it.value("searchWord") }.filter(String::isNotBlank),
+                entries(provider, Category.PLAYLIST, chars?.rows("list")))
+        }
+        Provider.KUGOU -> {
+            val hot = optional { kugou("discover.hot") }
+            val chars = optional { kugou("discover.charts") }
+            if (hot == null && chars == null) throw ApiError(502, "discover", null, "发现内容暂不可用")
+            DiscoverContent(hot?.words().orEmpty(), entries(provider, Category.PLAYLIST, chars?.rows("items")))
+        }
+        Provider.QQ, Provider.BILIBILI -> DiscoverContent(emptyList(), emptyList())
+    }
+
+    suspend fun suggestions(provider: Provider, input: String): List<String> = when (provider) {
+        Provider.NETEASE -> api.request("/ncm/search/suggest", mapOf("keywords" to input, "type" to "mobile"))
+            .optJSONObject("result")?.rows("allMatch").orEmpty().map { it.value("keyword") }.filter(String::isNotBlank)
+        Provider.KUGOU -> kugou("discover.suggest", json("query" to input)).words()
+        Provider.QQ, Provider.BILIBILI -> emptyList()
+    }
+
+    suspend fun search(provider: Provider, kind: Category, query: String, offset: Int): Page<CatalogEntry> {
+        val args = mapOf("keywords" to query, "type" to kind.wire, "offset" to "$offset", "limit" to "24")
+        val result = when (provider) {
+            Provider.NETEASE -> api.request("/ncm/search", args)
+            Provider.QQ -> api.request("/qqmusic/search", args)
+            Provider.KUGOU -> kugou("catalog.search", json("query" to query, "kind" to kind.wire, "offset" to offset, "limit" to 24))
+            Provider.BILIBILI -> return Page(emptyList(), null)
+        }
+        val rows = result.rows(kind.collection).ifEmpty { result.rows("items") }
+        val next = result.next(offset) ?: (offset + rows.size).takeIf {
+            rows.isNotEmpty() && it <= 1000 && result.optJSONObject("hasMore")?.optBoolean(kind.wire) == true
+        }
+        return Page(entries(provider, kind, rows), next)
+    }
+
+    suspend fun detail(entry: CatalogEntry, offset: Int): Page<Track> {
+        val route = entry.category.wire
+        val args = mapOf("id" to entry.id, "offset" to "$offset", "limit" to "50")
+        val result = when (entry.provider) {
+            Provider.NETEASE -> api.request("/ncm/$route", args)
+            Provider.QQ -> api.request("/qqmusic/$route", args)
+            Provider.KUGOU -> kugou("catalog.$route", json("id" to entry.id, "offset" to offset, "limit" to 50))
+            Provider.BILIBILI -> return Page(emptyList(), null)
+        }
+        return Page(tracks(entry.provider, result.rows("tracks").ifEmpty { result.rows("songs") }), result.next(offset))
+    }
+
+    suspend fun playlists(platform: Provider, source: String, offset: Int, token: String): Page<CloudPlaylist> {
+        val data = library("playlists", token, platform, source, offset)
+        return Page(data.rows("items").mapNotNull(::playlist), data.next(offset))
+    }
+
+    suspend fun playlistDetail(id: String, offset: Int, token: String): CloudPlaylistDetail {
+        val data = api.request("/library/v2/playlists/$id", page(offset), token = token)
+        val entry = data.optJSONObject("resource")?.let(::playlist)
+            ?: throw ApiError(502, "playlist", null, "服务未返回歌单资料")
+        return CloudPlaylistDetail(entry, Page(libraryTracks(data.rows("tracks")), data.next(offset)))
+    }
+
+    suspend fun favorites(platform: Provider, source: String, offset: Int, token: String): Page<Track> {
+        val data = library("favorites", token, platform, source, offset)
+        return Page(libraryTracks(data.rows("items")), data.next(offset))
+    }
+
+    suspend fun createPlaylist(platform: Provider, source: String, name: String, token: String) {
+        api.request("/library/v2/playlists", mapOf("platform" to platform.wire, "source" to source),
+            body = json("name" to name), token = token)
+    }
+
+    suspend fun setFavorite(track: Track, selected: Boolean, token: String) {
+        api.request("/library/v2/favorites", mapOf("platform" to track.provider.wire),
+            body = json("selected" to selected, "track" to reference(track)), token = token, method = "PUT")
+    }
+
+    suspend fun addTrack(track: Track, playlist: CloudPlaylist, token: String) {
+        api.request("/library/v2/playlists/${playlist.id}/tracks", body = json(
+            "tracks" to JSONArray().put(reference(track)), "version" to playlist.version
+        ), token = token)
+    }
+
+    suspend fun importPlaylist(url: String, requestId: String, token: String, qq: String?) {
+        api.request("/library/v2/playlists/import", body = json("url" to url, "requestId" to requestId),
+            token = token, qqSession = qq)
+    }
+
+    suspend fun devices(token: String): List<DeviceSession> =
+        api.request("/auth/sessions", token = token).rows("sessions").mapNotNull {
+            val id = it.value("id")
+            if (!id.matches(Regex("[0-9a-f]{8,64}"))) null
+            else DeviceSession(id, it.value("device").ifBlank { "设备" }, it.optBoolean("current"))
+        }
+
+    suspend fun revokeDevice(id: String, token: String) {
+        api.request("/auth/sessions/$id", token = token, method = "DELETE")
+    }
+
+    private suspend fun library(path: String, token: String, platform: Provider, source: String, offset: Int) =
+        api.request("/library/v2/$path", page(offset) + mapOf("platform" to platform.wire, "source" to source), token = token)
+
+    private suspend fun kugou(name: String, input: JSONObject = json(), token: String? = null) =
+        api.request("/kugou/v1/$name", body = input, token = token)
+
+    private fun playlist(row: JSONObject): CloudPlaylist? {
+        val id = row.value("id")
+        if (!id.matches(Regex("(aggregate|netease|kugou):[1-9][0-9]*"))) return null
+        return CloudPlaylist(id, row.value("name"), artwork(row), row.optInt("version", -1).takeIf { it >= 0 },
+            row.value("description"))
+    }
+
+    private fun entries(provider: Provider, kind: Category, rows: List<JSONObject>?): List<CatalogEntry> =
+        rows.orEmpty().mapNotNull { row ->
+            val id = row.value("id").ifBlank { row.value("mid") }
+            val name = row.value("name").ifBlank { row.value("title") }
+            if (!id.matches(Regex("[a-zA-Z0-9_:-]{1,96}")) || name.isBlank()) null
+            else CatalogEntry(provider, kind, id, name, artwork(row), row.value("description"))
+        }.distinctBy { it.id }
+
+    private fun artwork(row: JSONObject): String = listOf("artwork", "pic", "picUrl", "cover", "coverImgUrl", "img1v1Url")
+        .firstNotNullOfOrNull { row.value(it).takeIf(String::isNotBlank) }.orEmpty()
+
+    private fun tracks(provider: Provider, rows: List<JSONObject>?): List<Track> =
+        rows.orEmpty().mapNotNull { EngineApi.parseTrack(provider, it) }.distinctBy { it.id }
+
+    private fun libraryTracks(rows: List<JSONObject>): List<Track> =
+        rows.mapNotNull { row -> Provider.fromWire(row.value("provider"))?.let { EngineApi.parseTrack(it, row) } }
+            .distinctBy { it.provider to it.id }
+
+    private fun reference(track: Track) = json("provider" to track.provider.wire, "id" to track.id)
+    private fun page(offset: Int) = mapOf("offset" to "$offset", "limit" to "50")
+    private fun JSONObject.rows(key: String) = optJSONArray(key)?.objects().orEmpty()
+    private fun JSONObject.next(offset: Int) = optInt("nextOffset", -1).takeIf { it > offset }
+    private fun JSONObject.words(): List<String> {
+        val values = optJSONArray("items") ?: return emptyList()
+        return (0 until values.length()).map { values.optString(it) }.filter(String::isNotBlank)
+    }
+
+    private suspend fun <T> optional(load: suspend () -> T): T? = try {
+        load()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: ApiError) {
+        null
+    }
+}

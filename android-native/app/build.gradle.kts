@@ -9,17 +9,34 @@ android {
         version = release(37) { minorApiLevel = 0 }
     }
 
+    val signingFile = providers.environmentVariable("ENGINE_KEYSTORE_FILE")
+    val signingPassword = providers.environmentVariable("ENGINE_KEYSTORE_PASSWORD")
+    signingConfigs {
+        if (signingFile.isPresent && signingPassword.isPresent) {
+            create("engineProduction") {
+                storeFile = file(signingFile.get())
+                storePassword = signingPassword.get()
+                keyAlias = "engine-pocket"
+                keyPassword = signingPassword.get()
+                storeType = "PKCS12"
+            }
+        }
+    }
+
     defaultConfig {
         applicationId = "com.rcst20.currentmusic.engine"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
+        release {
+            signingConfig = signingConfigs.findByName("engineProduction")
+        }
     }
 
     compileOptions {
@@ -43,6 +60,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("io.coil-kt:coil-compose:2.7.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")

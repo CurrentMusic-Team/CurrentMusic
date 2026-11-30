@@ -32,7 +32,12 @@ internal enum class Provider(val label: String, val idPattern: Regex, val tiers:
     QQ("QQ 音乐", Regex("[a-zA-Z0-9]{1,64}"), listOf("lossless", "exhigh", "standard")),
     BILIBILI("哔哩哔哩", Regex("BV[a-zA-Z0-9]{10}:[1-9][0-9]{0,17}"), listOf("dolby", "standard"));
 
-    val searchLimit: Int get() = if (this == QQ) 60 else 100
+    val searchLimit: Int get() = if (this == NETEASE || this == BILIBILI) 100 else 60
+    val wire: String get() = if (this == QQ) "qqmusic" else name.lowercase(java.util.Locale.ROOT)
+
+    companion object {
+        fun fromWire(wire: String): Provider? = entries.firstOrNull { it.wire == wire }
+    }
 }
 
 internal fun qualityName(level: String, provider: Provider): String = when (level) {
@@ -52,7 +57,10 @@ internal fun qualityName(level: String, provider: Provider): String = when (leve
     else -> "音质未报告"
 }
 
-internal data class Track(val provider: Provider, val id: String, val title: String, val artist: String)
+internal data class Track(
+    val provider: Provider, val id: String, val title: String, val artist: String,
+    val artwork: String = ""
+)
 internal data class SearchPage(val tracks: List<Track>, val nextOffset: Int?)
 internal data class User(val name: String)
 internal data class Session(val token: String, val user: User)
@@ -94,7 +102,8 @@ internal class EngineApi(
         query: Map<String, String> = emptyMap(),
         body: JSONObject? = null,
         token: String? = null,
-        qqSession: String? = null
+        qqSession: String? = null,
+        method: String = if (body == null) "GET" else "POST"
     ): JSONObject {
         require(path.startsWith('/') && !path.startsWith("//"))
         require(qqSession == null || token != null)
@@ -105,7 +114,7 @@ internal class EngineApi(
         val request = Request.Builder().url(url).header("Accept", "application/json").apply {
             token?.let { header("Authorization", "Bearer " + it) }
             qqSession?.let { header("X-QQ-Session", it) }
-            body?.let { post(it.toString().toRequestBody(JSON)) }
+            method(method, body?.toString()?.toRequestBody(JSON))
         }.build()
 
         return suspendCancellableCoroutine { continuation ->
@@ -248,7 +257,8 @@ internal class EngineApi(
                     artists.optJSONObject(index)?.value("name") ?: artists.optString(index)
                 }.filter(String::isNotBlank).joinToString(" / ")
             } ?: data.value("artists").ifBlank { data.value("uploader") }
-            return Track(provider, id, title.ifBlank { "未命名曲目" }, artist)
+            val artwork = data.value("artwork").ifBlank { data.value("pic") }.ifBlank { data.value("picUrl") }
+            return Track(provider, id, title.ifBlank { "未命名曲目" }, artist, artwork)
         }
 
         internal fun parseStream(base: HttpUrl, provider: Provider, data: JSONObject): Stream {

@@ -6,9 +6,11 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.util.Base64
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +34,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -61,6 +68,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -73,6 +82,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 class EngineApplication : Application(), ViewModelStoreOwner {
@@ -98,89 +108,240 @@ private val Dark = darkColorScheme(
     onPrimaryContainer = Color(0xFFC8F5DA), surface = Color(0xFF101814), background = Color(0xFF101814)
 )
 
+private enum class MainTab(val label: String, val icon: Int) {
+    HOME("首页", R.drawable.ic_home), DISCOVER("发现", R.drawable.ic_explore),
+    LIBRARY("歌单", R.drawable.ic_library), PROFILE("我的", R.drawable.ic_user)
+}
+
+private enum class Subpage { SEARCH, PLAYER, DEVICES }
+
 @Composable
 internal fun EngineScreen(model: EngineViewModel) {
     val account by model.account.collectAsStateWithLifecycle()
     val catalog by model.catalog.collectAsStateWithLifecycle()
     val now by model.now.collectAsStateWithLifecycle()
     val qq by model.qq.collectAsStateWithLifecycle()
-    var accountOpen by rememberSaveable { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf(MainTab.HOME) }
+    var route by rememberSaveable { mutableStateOf<Subpage?>(null) }
+    var entry by remember { mutableStateOf<CatalogEntry?>(null) }
+    var playlist by remember { mutableStateOf<CloudPlaylist?>(null) }
+    var trackMenu by remember { mutableStateOf<Track?>(null) }
+    var searchSeed by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf(AuthMode.PASSWORD) }
+    val back = {
+        when {
+            entry != null -> entry = null
+            playlist != null -> playlist = null
+            else -> route = null
+        }
+    }
+    val login = {
+        route = null
+        entry = null
+        playlist = null
+        tab = MainTab.PROFILE
+    }
+    val openSearch: (String) -> Unit = { word ->
+        searchSeed = word
+        route = Subpage.SEARCH
+        if (word.isNotBlank()) model.search(word)
+    }
+    val trackActions: (Track) -> Unit = { track ->
+        if (account.user == null) login() else trackMenu = track
+    }
+    val subpage = route != null || entry != null || playlist != null
+
+    BackHandler(enabled = subpage, onBack = back)
 
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light) {
         Scaffold(
             modifier = Modifier.imePadding(),
             bottomBar = {
-                if (!accountOpen && now.track != null) {
-                    PlayerBar(now, model, account.user != null, qq.authorized,
-                        account = { accountOpen = true })
+                Column {
+                    if (route == Subpage.PLAYER && now.track != null) {
+                        PlayerBar(now, model, account.user != null, qq.authorized, account = login)
+                    } else if (now.track != null) {
+                        MiniPlayer(now, model, open = {
+                            entry = null
+                            playlist = null
+                            route = Subpage.PLAYER
+                        }, login = login, qqAuthorized = qq.authorized, loggedIn = account.user != null, withNavigation = !subpage)
+                    }
+                    if (!subpage) {
+                        NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                            MainTab.entries.forEach { destination ->
+                                NavigationBarItem(
+                                    selected = tab == destination,
+                                    onClick = {
+                                        if (!account.busy) model.clearChallenge()
+                                        tab = destination
+                                    },
+                                    icon = { Icon(painterResource(destination.icon), null) },
+                                    label = { Text(destination.label) },
+                                    colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.secondaryContainer)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (accountOpen) "账号" else "流声引擎", style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.weight(1f))
-                    TextButton(onClick = {
-                        if (accountOpen) model.clearChallenge()
-                        accountOpen = !accountOpen
-                    }, enabled = !accountOpen || !account.busy) {
-                        Text(if (accountOpen) "返回搜索" else if (account.user != null) "我的" else "登录 / 注册")
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                val title = when {
+                    entry != null -> entry?.category?.label.orEmpty()
+                    playlist != null -> "歌单"
+                    route == Subpage.SEARCH -> "搜索"
+                    route == Subpage.PLAYER -> "正在播放"
+                    route == Subpage.DEVICES -> "设备管理"
+                    tab == MainTab.HOME -> "流声引擎"
+                    else -> tab.label
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (subpage) IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_back), "返回") }
+                    Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 4.dp))
+                    if (!subpage) IconButton(onClick = { openSearch("") }) {
+                        Icon(painterResource(R.drawable.ic_search), "搜索")
                     }
                 }
-                if (accountOpen) {
-                    AccountPanel(account, qq, mode, { model.clearChallenge(); mode = it }, model)
-                } else {
-                    SearchPanel(catalog, model)
+                val catalogEntry = entry
+                val cloudPlaylist = playlist
+                when {
+                    catalogEntry != null -> CatalogDetailPage(catalogEntry, model, trackActions)
+                    cloudPlaylist != null -> CloudDetailPage(cloudPlaylist, model, trackActions)
+                    route == Subpage.SEARCH -> SearchPanel(catalog, searchSeed, model, { entry = it }, trackActions)
+                    route == Subpage.PLAYER -> now.track?.let { track -> PlayerArtwork(track, trackActions) }
+                    route == Subpage.DEVICES -> DevicesPage(account.user, model)
+                    tab == MainTab.HOME -> HomePage(catalog.provider, account.user, model, { openSearch("") }, { entry = it })
+                    tab == MainTab.DISCOVER -> DiscoverPage(catalog.provider, model, openSearch, { entry = it })
+                    tab == MainTab.LIBRARY -> CloudPage(account.user, model, login, { playlist = it }, trackActions)
+                    tab == MainTab.PROFILE -> Box(Modifier.padding(horizontal = 16.dp)) {
+                        AccountPanel(account, qq, mode, { model.clearChallenge(); mode = it }, model,
+                            devices = { route = Subpage.DEVICES })
+                    }
                 }
             }
         }
         if (qq.open) QqDialog(qq, model)
+        trackMenu?.let { track -> TrackActions(track, model) { trackMenu = null } }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SearchPanel(state: CatalogState, model: EngineViewModel) {
-    var keyword by rememberSaveable { mutableStateOf(state.query) }
+private fun SearchPanel(
+    state: CatalogState, seed: String, model: EngineViewModel,
+    open: (CatalogEntry) -> Unit, actions: (Track) -> Unit
+) {
+    var keyword by rememberSaveable(seed) { mutableStateOf(seed.ifBlank { state.query }) }
+    var submitted by rememberSaveable(seed) { mutableStateOf(seed.ifBlank { state.query }) }
+    var category by rememberSaveable(state.provider) { mutableStateOf(Category.SONG) }
+    var version by remember { mutableStateOf(0) }
+    var suggestions by remember { mutableStateOf(emptyList<String>()) }
     val focus = LocalFocusManager.current
-    val submit = { focus.clearFocus(); model.search(keyword) }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        Provider.entries.forEach { provider ->
-            FilterChip(selected = provider == state.provider, onClick = { model.provider(provider) },
-                label = { Text(provider.label) })
+    val submit: (String) -> Unit = { input ->
+        val query = input.trim().take(state.provider.searchLimit)
+        if (query.isNotEmpty()) {
+            focus.clearFocus()
+            keyword = query
+            submitted = query
+            version++
+            if (category == Category.SONG) model.search(query)
         }
     }
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+    LaunchedEffect(keyword, state.provider, submitted) {
+        suggestions = emptyList()
+        if (keyword.trim().length < 2 || keyword == submitted) return@LaunchedEffect
+        delay(300)
+        suggestions = try { model.suggestions(state.provider, keyword.trim()) }
+            catch (e: CancellationException) { throw e }
+            catch (_: ApiError) { emptyList() }
+    }
+    PlatformTabs(state.provider, model::provider)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(value = keyword, onValueChange = { keyword = it.take(state.provider.searchLimit) },
-            label = { Text("搜索歌曲") }, singleLine = true,
+            label = { Text("搜索音乐") }, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { submit() }),
+            keyboardActions = KeyboardActions(onSearch = { submit(keyword) }),
             modifier = Modifier.weight(1f).testTag("search-input"))
-        Button(onClick = submit, enabled = keyword.isNotBlank()) { Text("搜索") }
+        Button(onClick = { submit(keyword) }, enabled = keyword.isNotBlank()) { Text("搜索") }
+    }
+    SearchCategories(state.provider, category) { selected ->
+        category = selected
+        if (selected == Category.SONG && submitted.isNotBlank() && state.query != submitted) model.search(submitted)
+    }
+    if (suggestions.isNotEmpty()) {
+        LazyColumn(Modifier.fillMaxSize().testTag("search-suggestions")) {
+            items(suggestions.take(8)) { word ->
+                ListItem(headlineContent = { Text(word) }, leadingContent = { Icon(painterResource(R.drawable.ic_search), null) },
+                    modifier = Modifier.clickable { submit(word) })
+            }
+        }
+        return
+    }
+    if (category != Category.SONG) {
+        CatalogSearchResults(submitted, state.provider, category, version, model, open)
+        return
     }
     if (!state.searched) return
     LazyColumn(Modifier.fillMaxSize().testTag("search-results")) {
         items(state.tracks, key = { "${it.provider}:${it.id}" }) { track ->
-            ListItem(headlineContent = { Text(track.title) },
-                supportingContent = track.artist.takeIf { it.isNotBlank() }?.let { artist -> { Text(artist) } },
-                trailingContent = { TextButton(onClick = { model.choose(track) }) { Text("播放") } })
+            TrackRow(track, { model.choose(track) }, actions)
         }
         item {
             when {
                 state.busy -> Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(Modifier.size(28.dp))
                 }
-                state.error != null -> {
+                state.error != null -> Column(Modifier.padding(horizontal = 16.dp)) {
                     Status(state.error, error = true)
                     TextButton(onClick = { model.search(state.query, more = state.nextOffset != null) }) { Text("重试搜索") }
                 }
-                state.tracks.isEmpty() -> Status("未找到歌曲")
+                state.tracks.isEmpty() -> Box(Modifier.padding(16.dp)) { Status("未找到歌曲") }
                 state.nextOffset != null -> TextButton(onClick = { model.search(state.query, true) }) { Text("加载更多") }
             }
         }
+    }
+}
+
+@Composable
+private fun MiniPlayer(now: NowPlaying, model: EngineViewModel, open: () -> Unit, login: () -> Unit,
+    qqAuthorized: Boolean, loggedIn: Boolean, withNavigation: Boolean) {
+    val track = now.track ?: return
+    Surface(tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
+        val insets = if (withNavigation) Modifier else Modifier.navigationBarsPadding()
+        Row(Modifier.fillMaxWidth().then(insets).clickable(onClick = open).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Cover(track.artwork, 42.dp)
+            Column(Modifier.weight(1f)) {
+                Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                val subtitle = now.notice ?: track.artist
+                if (subtitle.isNotBlank()) Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            IconButton(onClick = {
+                when {
+                    !loggedIn -> login()
+                    track.provider == Provider.QQ && !qqAuthorized -> model.openQq()
+                    else -> model.toggle()
+                }
+            }, enabled = !now.loading) {
+                Icon(painterResource(if (now.playing) R.drawable.ic_pause else R.drawable.ic_play),
+                    if (now.playing) "暂停" else "播放")
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerArtwork(track: Track, actions: (Track) -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 18.dp, horizontal = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Cover(track.artwork, 220.dp)
+        Text(track.title, style = MaterialTheme.typography.headlineSmall)
+        if (track.artist.isNotBlank()) Status(track.artist)
+        if (track.provider != Provider.BILIBILI) TextButton(onClick = { actions(track) }) { Text("曲目操作") }
     }
 }
 
@@ -191,7 +352,8 @@ internal enum class AuthMode(val label: String) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AccountPanel(
-    state: AccountState, qq: QqState, mode: AuthMode, changeMode: (AuthMode) -> Unit, model: EngineViewModel
+    state: AccountState, qq: QqState, mode: AuthMode, changeMode: (AuthMode) -> Unit,
+    model: EngineViewModel, devices: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         if (state.checking) {
@@ -199,7 +361,8 @@ private fun AccountPanel(
             return@Column
         }
         state.user?.let {
-            Text(it.name, style = MaterialTheme.typography.headlineSmall)
+            Text(it.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 12.dp))
+            ListItem(headlineContent = { Text("设备管理") }, modifier = Modifier.clickable(onClick = devices))
             TextButton(onClick = model::logout, enabled = !state.busy) { Text("退出流声账号") }
             if (qq.authorized) {
                 Status("QQ 音乐已连接")
@@ -397,7 +560,7 @@ private fun PlayerBar(now: NowPlaying, model: EngineViewModel, loggedIn: Boolean
 }
 
 @Composable
-private fun Status(message: String, error: Boolean = false) {
+internal fun Status(message: String, error: Boolean = false) {
     Text(message, style = MaterialTheme.typography.bodySmall,
         color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
