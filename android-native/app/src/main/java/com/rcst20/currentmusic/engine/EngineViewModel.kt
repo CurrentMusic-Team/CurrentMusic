@@ -322,6 +322,13 @@ internal class EngineViewModel @JvmOverloads constructor(
     suspend fun devices() = authorized { browse.devices(it) }
     suspend fun revokeDevice(id: String) = authorized { browse.revokeDevice(id, it) }
 
+    suspend fun connection(provider: Provider) = authorized { browse.connection(provider, it) }
+    suspend fun sendBindingCode(provider: Provider, phone: String) =
+        authorized { browse.sendBindingCode(provider, phone, it) }
+    suspend fun bindPhone(provider: Provider, phone: String, code: String) =
+        authorized { browse.bindPhone(provider, phone, code, it) }
+    suspend fun unbind(provider: Provider) = authorized { browse.unbind(provider, it) }
+
     private suspend fun <T> authorized(request: suspend (String) -> T): T {
         val session = token ?: throw ApiError(401, "missing_session", null, "请先登录流声账号")
         val result = request(session)
@@ -340,12 +347,7 @@ internal class EngineViewModel @JvmOverloads constructor(
 
     fun choose(track: Track) {
         val found = _catalog.value.tracks
-        if (track != _now.value.track) {
-            queue = if (track in found) found else listOf(track)
-            play(PlayRequest(track))
-        } else if (!_now.value.loading && !_now.value.playing) {
-            toggle()
-        }
+        chooseFrom(track, if (track in found) found else listOf(track))
     }
 
     fun quality(tier: String) {

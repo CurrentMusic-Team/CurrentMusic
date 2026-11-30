@@ -1,6 +1,7 @@
 package com.rcst20.currentmusic.engine
 
 import android.app.Application
+import android.content.Context
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.os.SystemClock
@@ -55,6 +56,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -78,6 +81,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -113,7 +117,9 @@ private enum class MainTab(val label: String, val icon: Int) {
     LIBRARY("歌单", R.drawable.ic_library), PROFILE("我的", R.drawable.ic_user)
 }
 
-private enum class Subpage { SEARCH, PLAYER, DEVICES }
+private enum class Subpage { SEARCH, DEVICES, SETTINGS, PLATFORM }
+
+private enum class ThemeChoice(val label: String) { SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色") }
 
 @Composable
 internal fun EngineScreen(model: EngineViewModel) {
@@ -123,19 +129,44 @@ internal fun EngineScreen(model: EngineViewModel) {
     val qq by model.qq.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     var route by rememberSaveable { mutableStateOf<Subpage?>(null) }
+    var playerOpen by rememberSaveable { mutableStateOf(false) }
+    var devicesFromSettings by rememberSaveable { mutableStateOf(false) }
     var entry by remember { mutableStateOf<CatalogEntry?>(null) }
     var playlist by remember { mutableStateOf<CloudPlaylist?>(null) }
     var trackMenu by remember { mutableStateOf<Track?>(null) }
     var searchSeed by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf(AuthMode.PASSWORD) }
+    var binding by rememberSaveable { mutableStateOf(Provider.NETEASE) }
+    val appContext = LocalContext.current.applicationContext
+    val preferences = remember(appContext) { appContext.getSharedPreferences("engine_style", Context.MODE_PRIVATE) }
+    var theme by remember { mutableStateOf(ThemeChoice.entries.firstOrNull {
+        it.name == preferences.getString("theme", null)
+    } ?: ThemeChoice.SYSTEM) }
+    val dark = when (theme) {
+        ThemeChoice.DARK -> true
+        ThemeChoice.LIGHT -> false
+        ThemeChoice.SYSTEM -> isSystemInDarkTheme()
+    }
+    val window = (LocalContext.current as? ComponentActivity)?.window
+    if (window != null) SideEffect {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !dark
+        controller.isAppearanceLightNavigationBars = !dark
+    }
     val back = {
         when {
+            playerOpen -> playerOpen = false
             entry != null -> entry = null
             playlist != null -> playlist = null
+            route == Subpage.DEVICES && devicesFromSettings -> {
+                devicesFromSettings = false
+                route = Subpage.SETTINGS
+            }
             else -> route = null
         }
     }
     val login = {
+        playerOpen = false
         route = null
         entry = null
         playlist = null
@@ -149,23 +180,20 @@ internal fun EngineScreen(model: EngineViewModel) {
     val trackActions: (Track) -> Unit = { track ->
         if (account.user == null) login() else trackMenu = track
     }
-    val subpage = route != null || entry != null || playlist != null
+    val subpage = playerOpen || route != null || entry != null || playlist != null
 
     BackHandler(enabled = subpage, onBack = back)
 
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light) {
+    MaterialTheme(colorScheme = if (dark) Dark else Light) {
         Scaffold(
             modifier = Modifier.imePadding(),
             bottomBar = {
                 Column {
-                    if (route == Subpage.PLAYER && now.track != null) {
+                    if (playerOpen && now.track != null) {
                         PlayerBar(now, model, account.user != null, qq.authorized, account = login)
                     } else if (now.track != null) {
-                        MiniPlayer(now, model, open = {
-                            entry = null
-                            playlist = null
-                            route = Subpage.PLAYER
-                        }, login = login, qqAuthorized = qq.authorized, loggedIn = account.user != null, withNavigation = !subpage)
+                        MiniPlayer(now, model, open = { playerOpen = true }, login = login,
+                            qqAuthorized = qq.authorized, loggedIn = account.user != null, withNavigation = !subpage)
                     }
                     if (!subpage) {
                         NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
@@ -188,11 +216,13 @@ internal fun EngineScreen(model: EngineViewModel) {
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
                 val title = when {
+                    playerOpen -> "正在播放"
                     entry != null -> entry?.category?.label.orEmpty()
                     playlist != null -> "歌单"
                     route == Subpage.SEARCH -> "搜索"
-                    route == Subpage.PLAYER -> "正在播放"
                     route == Subpage.DEVICES -> "设备管理"
+                    route == Subpage.SETTINGS -> "设置"
+                    route == Subpage.PLATFORM -> binding.label
                     tab == MainTab.HOME -> "流声引擎"
                     else -> tab.label
                 }
@@ -200,30 +230,57 @@ internal fun EngineScreen(model: EngineViewModel) {
                     verticalAlignment = Alignment.CenterVertically) {
                     if (subpage) IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_back), "返回") }
                     Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 4.dp))
-                    if (!subpage) IconButton(onClick = { openSearch("") }) {
-                        Icon(painterResource(R.drawable.ic_search), "搜索")
+                    if (!subpage) {
+                        IconButton(onClick = { openSearch("") }) { Icon(painterResource(R.drawable.ic_search), "搜索") }
+                        IconButton(onClick = { route = Subpage.SETTINGS }) { Icon(painterResource(R.drawable.ic_settings), "设置") }
                     }
                 }
                 val catalogEntry = entry
                 val cloudPlaylist = playlist
                 when {
+                    playerOpen -> now.track?.let { track -> PlayerArtwork(track, trackActions) }
                     catalogEntry != null -> CatalogDetailPage(catalogEntry, model, trackActions)
                     cloudPlaylist != null -> CloudDetailPage(cloudPlaylist, model, trackActions)
                     route == Subpage.SEARCH -> SearchPanel(catalog, searchSeed, model, { entry = it }, trackActions)
-                    route == Subpage.PLAYER -> now.track?.let { track -> PlayerArtwork(track, trackActions) }
                     route == Subpage.DEVICES -> DevicesPage(account.user, model)
+                    route == Subpage.PLATFORM -> PlatformAccountPage(binding, account.user, model)
+                    route == Subpage.SETTINGS -> SettingsPage(theme, {
+                        theme = it
+                        preferences.edit().putString("theme", it.name).apply()
+                    }, account.user != null, openDevices = {
+                        devicesFromSettings = true
+                        route = Subpage.DEVICES
+                    })
                     tab == MainTab.HOME -> HomePage(catalog.provider, account.user, model, { openSearch("") }, { entry = it })
                     tab == MainTab.DISCOVER -> DiscoverPage(catalog.provider, model, openSearch, { entry = it })
                     tab == MainTab.LIBRARY -> CloudPage(account.user, model, login, { playlist = it }, trackActions)
                     tab == MainTab.PROFILE -> Box(Modifier.padding(horizontal = 16.dp)) {
                         AccountPanel(account, qq, mode, { model.clearChallenge(); mode = it }, model,
-                            devices = { route = Subpage.DEVICES })
+                            devices = { devicesFromSettings = false; route = Subpage.DEVICES },
+                            platform = { binding = it; route = Subpage.PLATFORM })
                     }
                 }
             }
         }
         if (qq.open) QqDialog(qq, model)
         trackMenu?.let { track -> TrackActions(track, model) { trackMenu = null } }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsPage(theme: ThemeChoice, change: (ThemeChoice) -> Unit, signedIn: Boolean, openDevices: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        SectionTitle("外观")
+        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ThemeChoice.entries.forEach { option ->
+                FilterChip(theme == option, { change(option) }, { Text(option.label) })
+            }
+        }
+        if (signedIn) {
+            SectionTitle("账户与安全")
+            ListItem(headlineContent = { Text("设备管理") }, modifier = Modifier.clickable(onClick = openDevices))
+        }
     }
 }
 
@@ -353,7 +410,7 @@ internal enum class AuthMode(val label: String) {
 @Composable
 private fun AccountPanel(
     state: AccountState, qq: QqState, mode: AuthMode, changeMode: (AuthMode) -> Unit,
-    model: EngineViewModel, devices: () -> Unit
+    model: EngineViewModel, devices: () -> Unit, platform: (Provider) -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         if (state.checking) {
@@ -363,6 +420,8 @@ private fun AccountPanel(
         state.user?.let {
             Text(it.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 12.dp))
             ListItem(headlineContent = { Text("设备管理") }, modifier = Modifier.clickable(onClick = devices))
+            ListItem(headlineContent = { Text("网易云账号") }, modifier = Modifier.clickable { platform(Provider.NETEASE) })
+            ListItem(headlineContent = { Text("酷狗概念版账号") }, modifier = Modifier.clickable { platform(Provider.KUGOU) })
             TextButton(onClick = model::logout, enabled = !state.busy) { Text("退出流声账号") }
             if (qq.authorized) {
                 Status("QQ 音乐已连接")

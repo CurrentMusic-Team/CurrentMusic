@@ -29,6 +29,7 @@ internal data class DiscoverContent(val keywords: List<String>, val charts: List
 internal data class CloudPlaylist(val id: String, val name: String, val cover: String, val version: Int?, val description: String)
 internal data class CloudPlaylistDetail(val playlist: CloudPlaylist, val tracks: Page<Track>)
 internal data class DeviceSession(val id: String, val name: String, val current: Boolean)
+internal data class PlatformConnection(val enabled: Boolean, val bound: Boolean, val name: String)
 
 internal class BrowseApi(private val api: EngineApi) {
     suspend fun home(provider: Provider, token: String?): HomeContent = when (provider) {
@@ -153,6 +154,34 @@ internal class BrowseApi(private val api: EngineApi) {
 
     suspend fun revokeDevice(id: String, token: String) {
         api.request("/auth/sessions/$id", token = token, method = "DELETE")
+    }
+
+    suspend fun connection(provider: Provider, token: String): PlatformConnection {
+        val path = if (provider == Provider.KUGOU) "/kugou/account" else "/ncmbind"
+        val data = api.request(path, token = token)
+        return PlatformConnection(data.optBoolean("enabled", true), data.optBoolean("bound"), data.value("nickname"))
+    }
+
+    suspend fun sendBindingCode(provider: Provider, phone: String, token: String) {
+        if (provider == Provider.KUGOU) {
+            api.request("/kugou/account/code", body = json("mobile" to phone), token = token)
+        } else {
+            api.request("/ncmbind/phone/code", body = json("phone" to phone, "ctcode" to "86"), token = token)
+        }
+    }
+
+    suspend fun bindPhone(provider: Provider, phone: String, code: String, token: String) {
+        if (provider == Provider.KUGOU) {
+            api.request("/kugou/account/verify", body = json("code" to code), token = token)
+        } else {
+            api.request("/ncmbind/phone/login",
+                body = json("phone" to phone, "captcha" to code, "ctcode" to "86"), token = token)
+        }
+    }
+
+    suspend fun unbind(provider: Provider, token: String) {
+        val path = if (provider == Provider.KUGOU) "/kugou/account" else "/ncmbind"
+        api.request(path, token = token, method = "DELETE")
     }
 
     private suspend fun library(path: String, token: String, platform: Provider, source: String, offset: Int) =

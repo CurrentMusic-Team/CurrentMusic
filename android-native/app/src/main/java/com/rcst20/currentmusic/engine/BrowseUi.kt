@@ -482,3 +482,71 @@ private suspend fun <T> loadPages(limit: Int, load: suspend (Int) -> Page<T>): P
     }
     return Page(items.toList(), next)
 }
+
+@Composable
+internal fun PlatformAccountPage(provider: Provider, user: User?, model: EngineViewModel) {
+    if (user == null) return
+    var refresh by remember { mutableIntStateOf(0) }
+    val state = Load(provider to user, refresh) { model.connection(provider) }
+    var phone by remember(provider) { mutableStateOf("") }
+    var sentFor by remember(provider) { mutableStateOf("") }
+    var code by remember(provider) { mutableStateOf("") }
+    var request by remember(provider) { mutableStateOf(false) }
+    var confirm by remember(provider) { mutableStateOf(false) }
+    var feedback by remember(provider) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val perform: (suspend () -> Unit) -> Unit = { job ->
+        request = true
+        feedback = null
+        scope.launch {
+            try { job() } catch (e: ApiError) { feedback = e.message }
+            finally { request = false }
+        }
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (state.pending || state.error != null) {
+            LoadNotice(state.pending, state.error) { refresh++ }
+        }
+        val connection = state.data
+        if (connection != null) {
+            when {
+                !connection.enabled -> Status("服务端暂未开放${provider.label}绑定")
+                connection.bound -> {
+                    Text(connection.name.ifBlank { "已绑定${provider.label}" }, style = MaterialTheme.typography.titleLarge)
+                    TextButton(enabled = !request, onClick = { confirm = true }) { Text("解除绑定") }
+                }
+                else -> {
+                    OutlinedTextField(phone, { phone = it.filter(Char::isDigit).take(11) }, label = { Text("中国大陆手机号") },
+                        singleLine = true, enabled = !request, modifier = Modifier.fillMaxWidth())
+                    TextButton(enabled = !request && phone.matches(Regex("1[0-9]{10}")), onClick = {
+                        perform {
+                            model.sendBindingCode(provider, phone)
+                            sentFor = phone
+                            feedback = "验证码已发送"
+                        }
+                    }) { Text("发送验证码") }
+                    OutlinedTextField(code, { code = it.filter(Char::isDigit).take(8) }, label = { Text("短信验证码") },
+                        singleLine = true, enabled = !request, modifier = Modifier.fillMaxWidth())
+                    Button(enabled = !request && sentFor.isNotBlank() && sentFor == phone && code.length >= 4, onClick = {
+                        perform {
+                            model.bindPhone(provider, phone, code)
+                            phone = ""
+                            sentFor = ""
+                            code = ""
+                            refresh++
+                        }
+                    }) { Text("登录并绑定") }
+                }
+            }
+        }
+        feedback?.let { Status(it) }
+    }
+    if (confirm) AlertDialog(onDismissRequest = { if (!request) confirm = false },
+        title = { Text("解除绑定") }, text = { Text("解绑后需要重新登录${provider.label}才能使用个人曲库。") },
+        confirmButton = {
+            TextButton(enabled = !request, onClick = {
+                confirm = false
+                perform { model.unbind(provider); refresh++ }
+            }) { Text("解绑") }
+        }, dismissButton = { TextButton(onClick = { confirm = false }) { Text("取消") } })
+}
