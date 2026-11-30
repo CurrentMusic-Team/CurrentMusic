@@ -120,6 +120,8 @@ python3 tools/deploy-web.py --target data/app
 
 前端产物写入 `app/src/main/assets/www/`。部署脚本会先同步静态资源，再切换带内容指纹的首页。
 
+在网页播放哔哩哔哩歌曲时，带 JOC 音轨的歌曲可在音质菜单手动选择「空间音频（软件双耳）」。浏览器首次使用会加载 OpenJOC 和耳机渲染数据，输出 48 kHz 双声道，适合戴耳机试听。
+
 <details>
 <summary>Android 壳、官网与文档站构建</summary>
 

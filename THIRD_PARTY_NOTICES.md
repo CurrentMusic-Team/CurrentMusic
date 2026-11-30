@@ -138,6 +138,11 @@ be imported without installing the Qt GUI stack.
   is obtained from the [upstream fork](https://github.com/TZFC/bilibili-api) and is not bundled with CurrentMusic.
 - **dash.js 5.3.0** (BSD-3-Clause) is distributed with the Web player. See the
   [Dash Industry Forum license](web/vendor/dashjs-LICENSE.md).
+- **OpenJOC-Browser 0.2.1** and its OpenJOC WebAssembly decoder (Apache-2.0)
+  provide the experimental Web binaural renderer. The bundled SADIE II D1 /
+  KU100 profile includes measurements copyrighted by the University of York
+  Audio Lab and distributed under Apache-2.0. See the [upstream notices and
+  attribution](web/vendor/openjoc-v0.2.1/THIRD_PARTY_NOTICES.txt).
 
 ## Android 播放器与构建工具
 
