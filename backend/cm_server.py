@@ -81,7 +81,7 @@ MAX_BODY = 2 * 1024 * 1024
 BANNER_MAX_BYTES = 1024 * 1024
 # dolby/vivid：音效变体（API 文档 /song/url/v1）。实测本账号 dolby 会被上游
 # 降级为 jyeffect（需设备支持），vivid 偶发返回错误页——由 url_is_audio 拦截后走阶梯降档。
-VALID_LEVELS = ("standard", "exhigh", "lossless", "hires", "sky", "jyeffect", "jymaster", "dolby", "vivid")
+VALID_LEVELS = ("standard", "higher", "exhigh", "lossless", "hires", "sky", "jyeffect", "jymaster", "dolby", "vivid")
 AUDIO_SOURCE_CATALOG = {
     "version": 1,
     "sources": [{"id": "currentmusic-engine", "name": "流声引擎", "platforms": ["netease"]}],

@@ -1,0 +1,101 @@
+name: 流声引擎掌上客户端
+
+on:
+  pull_request:
+    paths:
+      - 'android-native/**'
+      - '.github/workflows/android-native.yml'
+      - 'backend/**'
+  push:
+    paths:
+      - 'android-native/**'
+      - '.github/workflows/android-native.yml'
+      - 'backend/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-android-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: 原生 Android 构建与测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android-native
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/wrapper-validation@v4
+      - uses: gradle/actions/setup-gradle@v4
+      - name: 安装 Android SDK
+        run: sdkmanager 'platforms;android-37' 'build-tools;36.0.0'
+      - name: Lint、接口契约与 APK
+        run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-android-debug
+          if-no-files-found: error
+          path: |
+            android-native/app/build/outputs/apk/debug/*.apk
+            android-native/app/build/outputs/apk/androidTest/debug/*.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engine-android-checks
+          path: |
+            android-native/app/build/reports/lint-results-debug.*
+            android-native/app/build/test-results/testDebugUnitTest/*.xml
+
+  emulator:
+    name: Android API ${{ matrix.api }} 原生回归
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 26
+            target: default
+            arch: x86
+          - api: 37
+            target: google_apis
+            arch: x86_64
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-android-debug
+          path: engine-apks
+      - name: Enable emulator hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: ${{ matrix.arch }}
+          force-avd-creation: true
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          script: bash android-native/ci/instrument.sh engine-apks
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engine-android-api-${{ matrix.api }}-results
+          path: engine-instrumentation.txt

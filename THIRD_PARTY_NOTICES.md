@@ -144,3 +144,12 @@ be imported without installing the Qt GUI stack.
 - [AndroidX Media3 1.11.1](https://github.com/androidx/media/tree/1.11.1) 以 Apache License 2.0 发布。Android APK 使用 Media3 解析 JOC 音轨并调用 Android 媒体系统。
 - [Gradle Wrapper 8.14.6](https://github.com/gradle/gradle/tree/v8.14.6) 以 Apache License 2.0 发布。构建工具中的 Wrapper 启动脚本和 JAR 来自官方发行版。
 - [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
+
+## 流声引擎掌上客户端 Android
+
+- Gradle 9.3.1 Wrapper (Apache-2.0), https://github.com/gradle/gradle.
+  The upstream wrapper scripts and JAR retain their embedded notices.
+- AndroidX Compose, Lifecycle, Activity, Media3 and AndroidX Test
+  (Apache-2.0), https://github.com/androidx/androidx.
+- OkHttp and MockWebServer (Apache-2.0), https://github.com/square/okhttp.
+- JUnit 4 (EPL-1.0) and JSON-java (public domain), test dependencies.

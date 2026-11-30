@@ -71,6 +71,8 @@ class PlaybackSourceTests(unittest.TestCase):
                 (primary, '&supportsVivid=1&supportsDolby=1', 'dolby', ()),
                 (primary, '&supportsVivid=1&supportsDolby=1&maxBr=192000', 'higher', ()),
                 (primary, '&supportsVivid=1&supportsDolby=1&level=jymaster', 'jymaster', ()),
+                (primary, '&level=higher', 'higher', ()),
+                (engine, '&level=higher', 'higher', ()),
             ]
             for route, flags, expected, spatial in cases:
                 with self.subTest(route=route, flags=flags):
