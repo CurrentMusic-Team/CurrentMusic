@@ -18,6 +18,8 @@ import java.net.InetAddress
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.HttpsURLConnection
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -25,6 +27,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import okio.Buffer
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -36,10 +39,12 @@ class EngineJourneyTest {
 
     @Test
     fun registerSearchAndPlayOverHttpsWithoutSendingCredentialsToMedia() {
-        val certificate = HeldCertificate.Builder().rsa2048().addSubjectAlternativeName("localhost").build()
+        val loopback = "127.0.0.1"
+        val certificate = HeldCertificate.Builder().rsa2048().addSubjectAlternativeName(loopback).build()
         val serverTls = HandshakeCertificates.Builder().heldCertificate(certificate).build()
         val clientTls = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
-        val client = OkHttpClient.Builder().sslSocketFactory(clientTls.sslSocketFactory(), clientTls.trustManager).build()
+        val client = OkHttpClient.Builder().sslSocketFactory(clientTls.sslSocketFactory(), clientTls.trustManager)
+            .protocols(listOf(Protocol.HTTP_1_1)).build()
         val originalSsl = HttpsURLConnection.getDefaultSSLSocketFactory()
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
         val user = "ci_fixture"
@@ -53,8 +58,10 @@ class EngineJourneyTest {
 
         MockWebServer().use { server ->
             server.useHttps(serverTls.sslSocketFactory(), false)
-            server.start(InetAddress.getLoopbackAddress(), 0)
-            val media = server.url("/media/track.wav")
+            server.protocols = listOf(Protocol.HTTP_1_1)
+            server.start(InetAddress.getByName(loopback), 0)
+            val base = server.url("/cm").newBuilder().host(loopback).build()
+            val media = server.url("/media/track.wav").newBuilder().host(loopback).build()
             val audio = testWave()
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
@@ -86,14 +93,16 @@ class EngineJourneyTest {
                     }
                 }
             }
-            // This test process trusts only the fixture media certificate until the journey completes.
+            val probe = Request.Builder().url(base.newBuilder().addPathSegments("auth/sms").build()).build()
+            client.newCall(probe).execute().use { assertTrue("Fixture HTTPS should answer", it.isSuccessful) }
+            // The fixture certificate is trusted only in this instrumentation process.
             HttpsURLConnection.setDefaultSSLSocketFactory(clientTls.sslSocketFactory())
             try {
                 val model = compose.runOnUiThread {
                     ViewModelProvider(store, object : ViewModelProvider.Factory {
                         @Suppress("UNCHECKED_CAST")
                         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                            EngineViewModel(app, EngineApi(server.url("/cm"), client), vault) as T
+                            EngineViewModel(app, EngineApi(base, client), vault) as T
                     })[EngineViewModel::class.java]
                 }
                 compose.setContent { EngineScreen(model) }
@@ -104,7 +113,8 @@ class EngineJourneyTest {
                 compose.onNodeWithTag("auth-密码").performScrollTo().performTextReplacement("ci-fixture-password")
                 compose.onNodeWithTag("auth-邮箱地址").performScrollTo().performTextReplacement("fixture@example.test")
                 compose.onNodeWithText("发送验证码").performScrollTo().performClick()
-                waitFor("验证码已发送")
+                compose.waitUntil(36_000) { model.account.value.message != null }
+                assertEquals("验证码已发送", model.account.value.message)
                 compose.onNodeWithTag("auth-验证码").performScrollTo().performTextReplacement("123456")
                 compose.onNodeWithTag("submit-auth").performScrollTo().performClick()
                 waitFor(user)
