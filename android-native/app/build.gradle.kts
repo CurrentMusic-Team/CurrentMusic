@@ -5,7 +5,9 @@ plugins {
 
 android {
     namespace = "com.rcst20.currentmusic.engine"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 0 }
+    }
 
     defaultConfig {
         applicationId = "com.rcst20.currentmusic.engine"

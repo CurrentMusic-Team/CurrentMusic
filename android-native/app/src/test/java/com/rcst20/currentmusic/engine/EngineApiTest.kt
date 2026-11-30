@@ -44,14 +44,7 @@ class EngineApiTest {
 
     @Test
     fun httpContractsSendCredentialsOnlyForTheMatchingApiRequest() = runBlocking {
-        val certificate = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
-        val serverCerts = HandshakeCertificates.Builder().heldCertificate(certificate).build()
-        val clientCerts = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
-        MockWebServer().use { server ->
-            server.useHttps(serverCerts.sslSocketFactory(), false)
-            server.start()
-            val client = OkHttpClient.Builder().sslSocketFactory(clientCerts.sslSocketFactory(), clientCerts.trustManager).build()
-            val api = EngineApi(server.url("/cm"), client)
+        withServer { server, api ->
             server.enqueue(MockResponse().setBody("""{"songs":[{"id":"42","name":"测试单曲"}],"hasMore":{"song":true}}"""))
             val page = api.search(Provider.NETEASE, "周杰伦 & 小提琴", 0, null, null)
             assertEquals("42", page.tracks.single().id)
@@ -80,6 +73,72 @@ class EngineApiTest {
             assertEquals(3, server.requestCount)
         }
     }
+
+    @Test
+    fun challengesRegistrationAndAllProviderRoutesUseTheirOwnContracts() = runBlocking {
+        withServer { server, api ->
+            server.enqueue(response("""{"token":"fixture-session","user":{"username":"fixture"}}"""))
+            val login = api.login("register", json("username" to "fixture", "email" to "fixture@example.test", "emailCode" to "123456"))
+            assertTrue(login is LoginOutcome.Authorized)
+            val register = server.takeRequest()
+            assertEquals("/cm/auth/register", register.path)
+            assertTrue(register.body.readUtf8().contains("emailCode"))
+            assertNull(register.getHeader("Authorization"))
+
+            server.enqueue(response("""{"requires2FA":true,"challengeToken":"fixture-totp","expiresIn":60}"""))
+            val pending = api.login("login/email", json("email" to "fixture@example.test", "code" to "123456"))
+            assertEquals("/cm/auth/login/email", server.takeRequest().path)
+            assertEquals(60, (pending as LoginOutcome.Verify).challenge.expiresInSeconds)
+
+            server.enqueue(response("""{"error":"rate limited"}""").setResponseCode(429).setHeader("Retry-After", "30"))
+            val error = try {
+                api.verify(pending.challenge, "345678")
+                throw AssertionError("challenge should be rate limited")
+            } catch (e: ApiError) { e }
+            assertEquals(429, error.status)
+            assertEquals(30L, error.retryAfter)
+            assertEquals("/cm/auth/2fa/login", server.takeRequest().path)
+
+            val ids = mapOf(Provider.QQ to "qqSongMID", Provider.KUGOU to "b".repeat(32) + "-1",
+                Provider.BILIBILI to "BV1AB2CD3EF4:8")
+            ids.forEach { (provider, id) ->
+                val list = if (provider == Provider.QQ) "songs" else "items"
+                server.enqueue(response("""{"$list":[{"id":"$id","name":"CI 曲目"}]}"""))
+                assertEquals(id, api.search(provider, "音质", 0, null, null).tracks.single().id)
+                val req = server.takeRequest()
+                val path = when (provider) {
+                    Provider.QQ -> "/cm/qqmusic/search"
+                    Provider.KUGOU -> "/cm/kugou/v1/catalog.search"
+                    Provider.BILIBILI -> "/cm/bilibili/v1/catalog.search"
+                    else -> error("unexpected provider")
+                }
+                assertEquals(path, req.requestUrl?.encodedPath)
+                assertNull(req.getHeader("Authorization"))
+            }
+
+            val song = Track(Provider.QQ, ids.getValue(Provider.QQ), "CI 曲目", "")
+            server.enqueue(response("""{"url":"https://media.test/qq","level":"lossless"}"""))
+            assertEquals("lossless", api.resolve(song, "lossless", "fixture-session", "fixture-qq", false, false).tier)
+            val qq = server.takeRequest()
+            assertEquals("/cm/qqmusic/song/url", qq.requestUrl?.encodedPath)
+            assertEquals("fixture-qq", qq.getHeader("X-QQ-Session"))
+        }
+    }
+
+    private suspend fun withServer(block: suspend (MockWebServer, EngineApi) -> Unit) {
+        val certificate = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+        val serverCerts = HandshakeCertificates.Builder().heldCertificate(certificate).build()
+        val clientCerts = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
+        MockWebServer().use { server ->
+            server.useHttps(serverCerts.sslSocketFactory(), false)
+            server.start()
+            val client = OkHttpClient.Builder().sslSocketFactory(clientCerts.sslSocketFactory(), clientCerts.trustManager).build()
+            val api = EngineApi(server.url("/cm"), client)
+            block(server, api)
+        }
+    }
+
+    private fun response(body: String): MockResponse = MockResponse().setBody(body)
 
     @Test
     fun tiersIncludeTheFullEngineContract() {

@@ -98,8 +98,17 @@ internal class EngineViewModel @JvmOverloads constructor(
                 override fun onEvents(player: Player, events: Player.Events) {
                     if (player.currentMediaItem?.mediaId != active?.mediaId || active == null) return
                     updatePlayer()
-                    if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && player.playbackState == Player.STATE_ENDED) {
+                    if (!events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)) return
+                    if (player.playbackState == Player.STATE_ENDED) {
                         if (!move(1)) _now.update { it.copy(playing = false, loading = false) }
+                    }
+                    if (player.playbackState == Player.STATE_READY && player.currentTracks.selectedAudio() == null) {
+                        val current = active ?: return
+                        if (_now.value.stream?.tier in setOf("dolby", "vivid")) {
+                            recoverSpatial(current, "没有可解码的沉浸声音轨")
+                        } else {
+                            failPlayback("没有可解码的音轨，请选择其他音质")
+                        }
                     }
                 }
 
@@ -440,7 +449,8 @@ internal class EngineViewModel @JvmOverloads constructor(
             tryDash && _now.value.dolby && stream.tier == "dolby" &&
                 current.track.provider == Provider.BILIBILI && !stream.dash && !current.dash ->
                 current.copy(dash = true, fallback = "正在尝试 DASH 音轨")
-            current.requested != "auto" -> null
+            current.requested != "auto" || (stream.tier == "dolby" && current.skipDolby) ||
+                (stream.tier == "vivid" && current.skipVivid) -> null
             else -> current.copy(skipDolby = current.skipDolby || stream.tier == "dolby",
                 skipVivid = current.skipVivid || stream.tier == "vivid", dash = false, refreshed = false, fallback = reason)
         }

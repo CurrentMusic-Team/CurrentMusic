@@ -360,7 +360,7 @@ private fun PlayerBar(now: NowPlaying, model: EngineViewModel, loggedIn: Boolean
         Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 10.dp)) {
             Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 2)
             if (stream != null && now.ready && !now.loading) {
-                val tier = qualityName(stream.tier, stream.source)
+                val tier = if (stream.tier == "dolby") "杜比全景声源" else qualityName(stream.tier, stream.source)
                 Status(listOf(stream.source.label, tier, stream.sourceTitle).filter { it.isNotBlank() }.joinToString(" · "))
             }
             if (now.loading) Status("正在加载音源")
