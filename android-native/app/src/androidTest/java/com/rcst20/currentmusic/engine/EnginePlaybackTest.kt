@@ -4,6 +4,7 @@ package com.rcst20.currentmusic.engine
 
 import android.content.ComponentName
 import android.net.Uri
+import androidx.lifecycle.Lifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
@@ -28,10 +29,10 @@ import org.junit.runner.RunWith
 class EnginePlaybackTest {
     @Test
     fun nativeSessionPlaysSeeksAndPausesSyntheticAudio() {
-        ActivityScenario.launch(MainActivity::class.java).use { playSyntheticAudio() }
+        ActivityScenario.launch(MainActivity::class.java).use { playSyntheticAudio(it) }
     }
 
-    private fun playSyntheticAudio() {
+    private fun playSyntheticAudio(activity: ActivityScenario<MainActivity>) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val file = File.createTempFile("engine-ci-tone", ".wav", context.cacheDir)
@@ -61,7 +62,9 @@ class EnginePlaybackTest {
                 player.play()
             }
             assertTrue("MediaSessionService should start playback", playing.await(15, TimeUnit.SECONDS))
+            activity.moveToState(Lifecycle.State.CREATED)
             instrumentation.runOnMainSync {
+                assertTrue("Playback should remain active when its activity stops", player.isPlaying)
                 assertEquals(MimeTypes.AUDIO_RAW, player.currentTracks.selectedAudio()?.sampleMimeType)
                 player.seekTo(1500)
             }
@@ -74,17 +77,26 @@ class EnginePlaybackTest {
             file.delete()
         }
     }
+}
 
-    private fun testWave(): ByteArray {
-        val sampleRate = 16_000
-        val sampleCount = sampleRate * 8
-        val size = sampleCount * 2
-        return ByteBuffer.allocate(44 + size).order(ByteOrder.LITTLE_ENDIAN).apply {
-            put("RIFF".toByteArray()); putInt(36 + size); put("WAVE".toByteArray())
-            put("fmt ".toByteArray()); putInt(16); putShort(1); putShort(1)
-            putInt(sampleRate); putInt(sampleRate * 2); putShort(2); putShort(16)
-            put("data".toByteArray()); putInt(size)
-            repeat(sampleCount) { index -> putShort((sin(2 * PI * 440 * index / sampleRate) * 12).toInt().toShort()) }
-        }.array()
-    }
+internal fun testWave(): ByteArray {
+    val sampleRate = 16_000
+    val sampleCount = sampleRate * 8
+    val size = sampleCount * 2
+    return ByteBuffer.allocate(44 + size).order(ByteOrder.LITTLE_ENDIAN).apply {
+        put("RIFF".toByteArray())
+        putInt(36 + size)
+        put("WAVE".toByteArray())
+        put("fmt ".toByteArray())
+        putInt(16)
+        putShort(1)
+        putShort(1)
+        putInt(sampleRate)
+        putInt(sampleRate * 2)
+        putShort(2)
+        putShort(16)
+        put("data".toByteArray())
+        putInt(size)
+        repeat(sampleCount) { index -> putShort((sin(2 * PI * 440 * index / sampleRate) * 12).toInt().toShort()) }
+    }.array()
 }

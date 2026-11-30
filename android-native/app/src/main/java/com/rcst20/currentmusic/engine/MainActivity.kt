@@ -154,7 +154,7 @@ private fun SearchPanel(state: CatalogState, model: EngineViewModel) {
     }
     Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(value = keyword, onValueChange = { keyword = it.take(60) },
+        OutlinedTextField(value = keyword, onValueChange = { keyword = it.take(state.provider.searchLimit) },
             label = { Text("搜索歌曲") }, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { submit() }),
@@ -315,7 +315,7 @@ private fun AuthField(
 ) {
     OutlinedTextField(value, change, label = { Text(label) }, enabled = enabled, singleLine = true,
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(keyboardType = type), modifier = Modifier.fillMaxWidth())
+        keyboardOptions = KeyboardOptions(keyboardType = type), modifier = Modifier.fillMaxWidth().testTag("auth-$label"))
 }
 
 @Composable

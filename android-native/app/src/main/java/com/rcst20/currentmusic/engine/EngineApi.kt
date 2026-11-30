@@ -30,7 +30,9 @@ internal enum class Provider(val label: String, val idPattern: Regex, val tiers:
         listOf("dolby", "vivid", "jymaster", "sky", "jyeffect", "hires", "lossless", "exhigh", "higher", "standard")),
     KUGOU("酷狗概念版", Regex("[a-f0-9]{32}-[1-9][0-9]{0,14}"), listOf("lossless", "exhigh", "standard")),
     QQ("QQ 音乐", Regex("[a-zA-Z0-9]{1,64}"), listOf("lossless", "exhigh", "standard")),
-    BILIBILI("哔哩哔哩", Regex("BV[a-zA-Z0-9]{10}:[1-9][0-9]{0,17}"), listOf("dolby", "standard"))
+    BILIBILI("哔哩哔哩", Regex("BV[a-zA-Z0-9]{10}:[1-9][0-9]{0,17}"), listOf("dolby", "standard"));
+
+    val searchLimit: Int get() = if (this == QQ) 60 else 100
 }
 
 internal fun qualityName(level: String, provider: Provider): String = when (level) {
@@ -95,6 +97,7 @@ internal class EngineApi(
         qqSession: String? = null
     ): JSONObject {
         require(path.startsWith('/') && !path.startsWith("//"))
+        require(qqSession == null || token != null)
         val url = base.newBuilder().apply {
             path.drop(1).split('/').forEach { addPathSegment(it) }
             query.forEach { (key, value) -> addQueryParameter(key, value) }
@@ -174,7 +177,7 @@ internal class EngineApi(
         else emptyList()
         val next = result.optInt("nextOffset", -1).takeIf { it > offset }
             ?: (offset + rows.length()).takeIf {
-                rows.length() > 0 && result.optJSONObject("hasMore")?.optBoolean("song") == true
+                it <= 1000 && rows.length() > 0 && result.optJSONObject("hasMore")?.optBoolean("song") == true
             }
         return SearchPage((catalog + found).distinctBy { it.id }, next)
     }

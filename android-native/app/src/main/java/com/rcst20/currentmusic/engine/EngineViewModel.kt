@@ -107,7 +107,13 @@ internal class EngineViewModel @JvmOverloads constructor(
                         if (_now.value.stream?.tier in setOf("dolby", "vivid")) {
                             recoverSpatial(current, "没有可解码的沉浸声音轨")
                         } else {
-                            failPlayback("没有可解码的音轨，请选择其他音质")
+                            handler.post {
+                                if (active == current) {
+                                    player.stop()
+                                    player.clearMediaItems()
+                                    failPlayback("没有可解码的音轨，请选择其他音质")
+                                }
+                            }
                         }
                     }
                 }
@@ -235,6 +241,10 @@ internal class EngineViewModel @JvmOverloads constructor(
 
     private fun endSession() {
         closeQq()
+        if (_catalog.value.provider == Provider.QQ && qqToken != null) {
+            searchJob?.cancel()
+            _catalog.update { CatalogState(provider = it.provider, query = it.query) }
+        }
         token = null
         qqToken = null
         _qq.value = QqState()
@@ -257,8 +267,8 @@ internal class EngineViewModel @JvmOverloads constructor(
     }
 
     fun search(text: String, more: Boolean = false) {
-        val query = text.trim().take(60)
         val state = _catalog.value
+        val query = text.trim().take(state.provider.searchLimit)
         if (query.isBlank() || (more && (state.busy || query != state.query || state.nextOffset == null))) return
         searchJob?.cancel()
         val offset = if (more) state.nextOffset ?: 0 else 0
@@ -287,15 +297,17 @@ internal class EngineViewModel @JvmOverloads constructor(
         if (track != _now.value.track) {
             queue = if (track in found) found else listOf(track)
             play(PlayRequest(track))
-        } else if (_now.value.stream == null) {
-            play(PlayRequest(track, _now.value.requested))
+        } else if (!_now.value.loading && !_now.value.playing) {
+            toggle()
         }
     }
 
     fun quality(tier: String) {
         val track = _now.value.track ?: return
         if (tier != "auto" && tier !in track.provider.tiers) return
-        play(PlayRequest(track, requested = tier, position = _now.value.position))
+        val now = _now.value
+        val start = now.stream == null || player?.playWhenReady == true
+        play(PlayRequest(track, requested = tier, position = now.position), start)
     }
 
     fun toggle() {
