@@ -64,6 +64,24 @@ class WebDeployTests(unittest.TestCase):
         with patch.object(publisher.os, 'replace', side_effect=switch):
             publisher.deploy(self.source, self.target)
 
+    def test_decoder_assets_are_available_before_index_switch(self):
+        root = Path(self.temp.name)
+        binary = Path('openjoc-v0.2.1/wasm/openjoc_wasm.wasm')
+        vendor = root / 'web' / 'vendor' / binary
+        vendor.parent.mkdir(parents=True)
+        vendor.write_bytes(b'fixture wasm')
+        (self.source / 'app.js').write_bytes(b'window.decoder = "openjoc-v0.2.1/";')
+        replace = publisher.os.replace
+
+        def switch(src, dest):
+            if Path(dest).name == 'index.html':
+                self.assertEqual((self.target / binary).read_bytes(), b'fixture wasm')
+            replace(src, dest)
+
+        with patch.object(publisher, 'ROOT', root), patch.object(publisher.os, 'replace', side_effect=switch):
+            publisher.deploy(self.source, self.target)
+        self.assertFalse((self.source / binary).exists())
+
     def test_compression_failure_keeps_live_files_untouched(self):
         publisher.deploy(self.source, self.target)
         before = {p.name: p.read_bytes() for p in self.target.iterdir()}
