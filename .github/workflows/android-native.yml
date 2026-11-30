@@ -38,6 +38,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/wrapper-validation@v4
       - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v3
       - name: 安装 Android SDK
         run: sdkmanager 'platforms;android-37' 'build-tools;36.0.0'
       - name: Lint、接口契约与 APK
@@ -80,6 +81,7 @@ jobs:
         with:
           name: engine-android-debug
           path: engine-apks
+      - uses: android-actions/setup-android@v3
       - name: Enable emulator hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
