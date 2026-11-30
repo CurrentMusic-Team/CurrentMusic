@@ -39,10 +39,14 @@ def deploy(source, target):
     auto_page = ROOT / 'web' / 'auto.html'
     if auto_page.is_file() and 'auto.html' not in files:
         files['auto.html'] = auto_page.read_bytes()
+    # OpenJOC is loaded on demand by the website. Keep its versioned assets out of the APK.
+    decoder = ROOT / 'web' / 'vendor' / 'openjoc-v0.2.1'
     names = sorted(files, key=lambda name: (name == 'index.html', name))
     # 全部先准备完，压缩失败时不动当前线上资源；首页最后切换。
     with tempfile.TemporaryDirectory(prefix='.web-stage-', dir=target) as staging:
         stage = Path(staging)
+        if decoder.name.encode() in files['app.js']:
+            shutil.copytree(decoder, stage / decoder.name)
         for name in names:
             dest = stage / name
             dest.write_bytes(files[name])
@@ -53,6 +57,12 @@ def deploy(source, target):
                 packed = stage / (name + '.gz')
                 packed.write_bytes(gzip.compress(files[name], compresslevel=9, mtime=0))
                 shutil.copystat(dest, packed)
+        if (stage / decoder.name).is_dir():
+            for asset in (stage / decoder.name).rglob('*'):
+                if asset.is_file():
+                    dest = target / asset.relative_to(stage)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(asset, dest)
         # 不删除旧的指纹文件：已打开的标签页或短暂滞后的 CDN 首页仍需加载对应资源。
         for name in names:
             packed_name = name + '.gz'

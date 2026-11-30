@@ -7,7 +7,8 @@ import { api, auth, settings, ncmSongs } from './api.js';
 import { toast, tierLabel } from './ui.js';
 import { isKugouSong, kugouQuality, kugouRequest } from './kugou.js';
 import { AndroidAtmosAudio, hasAndroidAtmos } from './android-atmos.js';
-import { attachBilibiliDashAudio, bilibiliQuality, isBilibiliSong, supportsBilibiliDolby, supportsDashDolby } from './bilibili.js';
+import { BinauralAudio, supportsBinauralAudio } from './binaural-audio.js';
+import { attachBilibiliDashAudio, BILI_BINAURAL, bilibiliQuality, isBilibiliSong, supportsBilibiliDolby, supportsDashDolby } from './bilibili.js';
 import { resolveSongUrl } from './songurl.js';   // 三级音源回退（P2）
 import { buildEqChain, removeEqChain } from './eq.js';   // 均衡器链（挂进音频图）
 import { updateBrowserMediaSession, updateBrowserMediaState } from './media-session.js';
@@ -151,7 +152,7 @@ function watchGraph() {
 /** 丢弃一个音频元素：停播 + 清源。监听器都有 el!==audio 守卫，不会误触发换歌。 */
 function disposeAudio(old) {
   songTraffic.detach(old);
-  if (old instanceof AndroidAtmosAudio) { old.dispose(); return; }
+  if (old instanceof AndroidAtmosAudio || old instanceof BinauralAudio) { old.dispose(); return; }
   try { old.pause(); } catch (e) { /* 忽略 */ }
   try { old.removeAttribute('src'); old.src = ''; old.load(); } catch (e) { /* 忽略 */ }
   old.remove();
@@ -261,25 +262,26 @@ function probeDolbyAudio(info) {
     : undefined);
 }
 
-function loadUrl(url, pos, preparedAtmos) {
+function loadUrl(url, pos, preparedAudio) {
   clearDashAudio();
   corsPending = null;
   const info = player.urlInfo;
   const isDash = info?.provider === 'bilibili' && info.format === 'dash';
-  if (info?.nativeAtmos || audio instanceof AndroidAtmosAudio) {
+  if (preparedAudio || info?.nativeAtmos || audio instanceof AndroidAtmosAudio || audio instanceof BinauralAudio) {
     const previous = audio;
     if (graphEl) teardownGraph({ keepContext: true });
-    audio = info?.nativeAtmos ? preparedAtmos || new AndroidAtmosAudio(url) : makeAudio();
+    audio = preparedAudio || (info?.nativeAtmos ? new AndroidAtmosAudio(url) : makeAudio());
     audio.volume = previous.volume;
     audio.muted = previous.muted;
     audio.defaultPlaybackRate = previous.defaultPlaybackRate;
     audio.playbackRate = previous.playbackRate;
     disposeAudio(previous);
-    if (info?.nativeAtmos) {
+    if (preparedAudio || info?.nativeAtmos) {
       bindAudio(audio);
       bufPct = 0;
-      if (pos > 0) audio.currentTime = pos;
-      // A prepared stream already emitted loadedmetadata during the preflight.
+      if (info.binaural) audio.align(pos || 0);
+      else if (pos > 0) audio.currentTime = pos;
+      // A prepared stream already loaded its metadata during preflight.
       if (audio.readyState > 0) audio.notify('loadedmetadata');
       return;
     }
@@ -987,19 +989,29 @@ export const player = {
       toast(hasAndroidAtmos() ? '当前设备未提供 Android 全景声解码器' : '当前浏览器不支持播放杜比全景声音轨');
       return;
     }
+    const binaural = bili && level === BILI_BINAURAL.key;
     let at = audio.currentTime;
     let wasPlaying = !audio.paused;
-    let nativeProbe;
+    let preparedAudio;
     try {
+      if (binaural) {
+        if (!supportsBinauralAudio()) throw new Error('当前浏览器无法使用软件双耳渲染');
+        preparedAudio = qualityProbe = new BinauralAudio();
+        toast('正在准备软件双耳音频');
+      }
       let info = await resolveSongUrl(track, level);
       if (!isCurrent()) return;
       if (bili) {
         // 旧版 iOS 可能在调用 play() 前只预载元数据，由正式播放时的错误处理回退。
-        if (info.level === 'dolby' && (!nativeIOSAudio || info.format === 'dash')) {
+        if (info.binaural) {
+          const ready = await preparedAudio.prepare(info.url, audio.currentTime || 0);
+          if (!isCurrent()) return;
+          if (!ready) throw new Error('软件双耳渲染启动失败，已保留原音质');
+        } else if (info.level === 'dolby' && (!nativeIOSAudio || info.format === 'dash')) {
           let ready;
           if (info.nativeAtmos) {
-            nativeProbe = qualityProbe = new AndroidAtmosAudio(info.url);
-            ready = await nativeProbe.prepared;
+            preparedAudio = qualityProbe = new AndroidAtmosAudio(info.url);
+            ready = await preparedAudio.prepared;
           } else {
             ready = await probeDolbyAudio(info);
           }
@@ -1018,30 +1030,31 @@ export const player = {
         if (!isCurrent()) return;
         at = audio.currentTime;
         wasPlaying = !audio.paused;
-        bilibiliQuality(level);
+        if (!binaural) bilibiliQuality(level);
       }
       if (isKugouSong(track)) kugouQuality(level);
       const betterQ = swapLine(info);        // 换档也落在锁定的最优线上
       if (betterQ) info.url = betterQ;
       this.urlInfo = info;
-      loadUrl(info.url, at, nativeProbe); // 换档保留播放位置
-      if (info.nativeAtmos) nativeProbe = qualityProbe = null;
+      loadUrl(info.url, at, preparedAudio); // 换档保留播放位置
+      if (preparedAudio) preparedAudio = qualityProbe = null;
       if (wasPlaying) {            // 换档同样先攒少量余量再续播
         emit('stalling', true);
         const cur = info;
-        (info.nativeAtmos ? Promise.resolve() : waitAhead(8, 6)).then(() => {
+        (info.nativeAtmos || info.binaural ? Promise.resolve() : waitAhead(8, 6)).then(() => {
           if (this.urlInfo !== cur) return;
           emit('stalling', false);
           audio.play().catch(() => {});
         });
       }
       emit('song');
-      const label = info.provider === 'bilibili' && info.level === 'standard' ? 'AAC'
+      const label = info.binaural ? BILI_BINAURAL.label
+        : info.provider === 'bilibili' && info.level === 'standard' ? 'AAC'
         : isKugouSong(track) ? info.type.toUpperCase() + (info.br ? ` · ${Math.round(info.br / 1000)} kbps` : '')
         : tierLabel(info.level);
       toast(`音质：${label}`);
     } catch (e) { if (isCurrent()) toast(e.message); }
-    finally { if (nativeProbe && qualityProbe === nativeProbe) discardQualityProbe(); }
+    finally { if (preparedAudio && qualityProbe === preparedAudio) discardQualityProbe(); }
   },
 
   persist() {
@@ -1199,7 +1212,7 @@ function armStallWatch() {
     stallTimer = 0;
     if (!player.wantPlaying || audio.paused) return;
     if (Math.abs((audio.currentTime || 0) - lastPos) < .3) recoverStalled();
-  }, 6000);
+  }, audio instanceof BinauralAudio ? 15000 : 6000);
 }
 function clearStallWatch() {
   if (stallTimer) { clearTimeout(stallTimer); stallTimer = 0; }
@@ -1209,6 +1222,7 @@ function clearStallWatch() {
 /** 卡顿自愈：重新解析地址并在**原位置**续播（比"卡住就跳下一首"体面得多）。 */
 async function recoverStalled() {
   if (recovering || player.loading || !player.meta || !player.urlInfo) return;
+  if (audio instanceof BinauralAudio) { audio.fail(); return; }
   const request = player._playRequest;
   recovering = true;
   if (!stallNotified) { stallNotified = true; emit('stalling', true); }
@@ -1370,6 +1384,11 @@ function bindAudio(el) {
       return;                       // 不计入连续失败熔断
     }
     if (!player.urlInfo) return;
+    if (el instanceof BinauralAudio) {
+      toast('软件双耳播放中断，正在切回 AAC');
+      player.changeQuality('standard');
+      return;
+    }
     if (player.starting) {
       player.starting = false;
       emit('stalling', false);

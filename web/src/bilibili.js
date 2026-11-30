@@ -1,9 +1,11 @@
 import { auth, call, settings } from './api.js';
 import { kugouScope } from './kugou.js';
+import { supportsBinauralAudio } from './binaural-audio.js';
 import { hasAndroidAtmos, supportsAndroidAtmos } from './android-atmos.js';
 
 export const BILIBILI_ID = /^BV[0-9a-zA-Z]{10}:[1-9][0-9]{0,17}$/;
 export const BILIBILI_DOLBY_MIME = 'audio/mp4; codecs="ec-3"';
+export const BILI_BINAURAL = { key: 'binaural', label: '空间音频（软件双耳）', spec: '建议使用耳机' };
 export const BILIBILI_QUALITIES = [
   { key: 'auto', label: '自动' }, { key: 'dolby', label: '杜比全景声' }, { key: 'standard', label: 'AAC' },
 ];
@@ -59,10 +61,12 @@ export function bilibiliSong(item) {
 
 export async function resolveBilibiliSong(song, quality, options = {}) {
   try {
-    const supportsDolby = options.supportsDolby ?? supportsBilibiliDolby();
-    const requestedQuality = quality === 'dolby' && !supportsDolby ? 'standard' : quality;
+    const binaural = quality === BILI_BINAURAL.key && supportsBinauralAudio() && options.supportsDolby !== false;
+    const supportsDolby = binaural || (options.supportsDolby ?? supportsBilibiliDolby());
+    const requestedQuality = quality === BILI_BINAURAL.key ? (binaural ? 'dolby' : 'standard')
+      : quality === 'dolby' && !supportsDolby ? 'standard' : quality;
     const native = hasAndroidAtmos() && supportsAndroidAtmos() && supportsDolby;
-    const useDash = !native && supportsDolby && requestedQuality !== 'standard' && supportsDashDolby() &&
+    const useDash = !binaural && !native && supportsDolby && requestedQuality !== 'standard' && supportsDashDolby() &&
       (options.preferDash || !supportsDirectDolby());
     let result = await bilibiliRequest('playback.resolve', {
       id: song.bilibili_id, quality: requestedQuality, supportsDolby, ...(useDash && { transport: 'dash' }),
@@ -71,7 +75,11 @@ export async function resolveBilibiliSong(song, quality, options = {}) {
       if (quality !== 'auto') throw new Error('当前服务器未支持哔哩哔哩 DASH 音频');
       result = await bilibiliRequest('playback.resolve', { id: song.bilibili_id, quality: 'standard' });
     }
+    if (binaural && (result.quality !== 'dolby' || result.format !== 'm4a' || result.codecs !== 'ec-3')) {
+      throw new Error('该歌曲没有可用于软件双耳渲染的音轨');
+    }
     if (result.format === 'dash') await loadDash();
+    if (binaural) result.binaural = true;
     return { ...result, url: bilibiliMediaUrl(result.url), level: result.quality, type: result.format, br: result.bitrate,
       nativeAtmos: native && result.quality === 'dolby' && result.format === 'm4a' && result.codecs === 'ec-3',
       autoSpatial: result.quality === 'dolby' ? 'dolby' : '' };
