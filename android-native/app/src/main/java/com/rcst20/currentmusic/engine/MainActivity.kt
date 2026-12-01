@@ -44,6 +44,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -379,26 +380,32 @@ private fun MiniPlayer(now: NowPlaying, model: EngineViewModel, open: () -> Unit
     qqAuthorized: Boolean, loggedIn: Boolean, withNavigation: Boolean) {
     val track = now.track ?: return
     Surface(tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
-        val insets = if (withNavigation) Modifier else Modifier.navigationBarsPadding()
-        Row(Modifier.fillMaxWidth().then(insets).clickable(onClick = open).padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Cover(track.artwork, 42.dp)
-            Column(Modifier.weight(1f)) {
-                Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                val subtitle = now.notice ?: track.artist
-                if (subtitle.isNotBlank()) Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall)
+        Column {
+            if (now.duration > 0) {
+                LinearProgressIndicator(progress = { (now.position.toFloat() / now.duration).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(2.dp))
             }
-            IconButton(onClick = {
-                when {
-                    !loggedIn -> login()
-                    track.provider == Provider.QQ && !qqAuthorized -> model.openQq()
-                    else -> model.toggle()
+            val insets = if (withNavigation) Modifier else Modifier.navigationBarsPadding()
+            Row(Modifier.fillMaxWidth().then(insets).clickable(onClick = open).padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Cover(track.artwork, 42.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                    val subtitle = now.notice ?: track.artist
+                    if (subtitle.isNotBlank()) Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall)
                 }
-            }, enabled = !now.loading) {
-                Icon(painterResource(if (now.playing) R.drawable.ic_pause else R.drawable.ic_play),
-                    if (now.playing) "暂停" else "播放")
+                IconButton(onClick = {
+                    when {
+                        !loggedIn -> login()
+                        track.provider == Provider.QQ && !qqAuthorized -> model.openQq()
+                        else -> model.toggle()
+                    }
+                }, enabled = !now.loading) {
+                    Icon(painterResource(if (now.playing) R.drawable.ic_pause else R.drawable.ic_play),
+                        if (now.playing) "暂停" else "播放")
+                }
             }
         }
     }
@@ -605,6 +612,10 @@ private fun PlayerBar(now: NowPlaying, model: EngineViewModel, loggedIn: Boolean
                     onValueChange = { dragging = true; seek = it },
                     onValueChangeFinished = { model.seek(seek.toLong()); dragging = false },
                     valueRange = 0f..now.duration.toFloat(), modifier = Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Status(playTime(if (dragging) seek.toLong() else now.position))
+                    Status(playTime(now.duration))
+                }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = { model.move(-1) }) { Text("上一首") }
@@ -629,6 +640,11 @@ private fun PlayerBar(now: NowPlaying, model: EngineViewModel, loggedIn: Boolean
             }
         }
     }
+}
+
+private fun playTime(position: Long): String {
+    val seconds = position.coerceAtLeast(0) / 1000
+    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }
 
 @Composable
