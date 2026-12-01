@@ -120,6 +120,13 @@ internal class EngineViewModel @JvmOverloads constructor(
                     }
                 }
 
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    val current = active ?: return
+                    if (player?.currentMediaItem?.mediaId == current.mediaId && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
+                        active = current.copy(autoplay = playWhenReady)
+                    }
+                }
+
                 override fun onPlayerError(error: PlaybackException) {
                     val current = active ?: return
                     if (player?.currentMediaItem?.mediaId != current.mediaId) return
@@ -473,7 +480,8 @@ internal class EngineViewModel @JvmOverloads constructor(
                     val media = player ?: return@startup
                     if (active?.mediaId == current.mediaId && !media.isPlaying &&
                         media.playbackState in setOf(Player.STATE_IDLE, Player.STATE_BUFFERING)) {
-                        recoverNetwork(current, stream, current.autoplay, media.currentPosition)
+                        val attempt = active ?: return@startup
+                        recoverNetwork(attempt, stream, attempt.autoplay, media.currentPosition)
                     }
                 }
             } catch (error: ApiError) {
@@ -547,6 +555,10 @@ internal class EngineViewModel @JvmOverloads constructor(
                     alternateHosts = stream.alternateHosts.drop(1)), fallback = "正在切换音源线路")
             !current.refreshed ->
                 current.copy(refreshed = true, resolvedStream = null, fallback = "正在刷新播放地址")
+            stream.tier == "dolby" -> {
+                recoverSpatial(current, "杜比音源暂时无法连接")
+                return
+            }
             current.requested == "auto" && !current.compatible && stream.tier != "standard" ->
                 current.copy(compatible = true, resolvedStream = null, dash = false, fallback = "正在尝试兼容音质")
             else -> null
@@ -558,8 +570,7 @@ internal class EngineViewModel @JvmOverloads constructor(
     private fun recoverSpatial(current: PlayRequest, reason: String, tryDash: Boolean = true) {
         val stream = _now.value.stream ?: return
         val position = player?.currentPosition?.coerceAtLeast(0) ?: current.position
-        val wasPlaying = if (player?.currentMediaItem?.mediaId == current.mediaId)
-            player?.playWhenReady == true else current.autoplay
+        val wasPlaying = current.autoplay
         val next = when {
             tryDash && _now.value.dolby && stream.tier == "dolby" &&
                 current.track.provider == Provider.BILIBILI && !stream.dash && !current.dash ->
