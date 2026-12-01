@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -44,6 +45,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -106,11 +110,22 @@ class MainActivity : ComponentActivity() {
 
 private val Light = lightColorScheme(
     primary = Color(0xFF17664F), onPrimary = Color.White, primaryContainer = Color(0xFFB7F0D3),
-    onPrimaryContainer = Color(0xFF0B3227), surface = Color(0xFFF7FAF6), background = Color(0xFFF7FAF6)
+    onPrimaryContainer = Color(0xFF0B3227), secondaryContainer = Color(0xFFD7E9DF),
+    onSecondaryContainer = Color(0xFF162D24), surface = Color(0xFFF7FAF6), background = Color(0xFFF7FAF6),
+    surfaceContainer = Color(0xFFE9F1EB), surfaceContainerHigh = Color(0xFFE2ECE5)
 )
 private val Dark = darkColorScheme(
     primary = Color(0xFF95D8B7), onPrimary = Color(0xFF14372A), primaryContainer = Color(0xFF225541),
-    onPrimaryContainer = Color(0xFFC8F5DA), surface = Color(0xFF101814), background = Color(0xFF101814)
+    onPrimaryContainer = Color(0xFFC8F5DA), secondaryContainer = Color(0xFF2B4739),
+    onSecondaryContainer = Color(0xFFD3EBDA), surface = Color(0xFF101814), background = Color(0xFF101814),
+    surfaceContainer = Color(0xFF19261F), surfaceContainerHigh = Color(0xFF213128)
+)
+
+private val EngineShapes = Shapes(
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(32.dp)
 )
 
 private enum class MainTab(val label: String, val icon: Int) {
@@ -132,6 +147,7 @@ internal fun EngineScreen(model: EngineViewModel) {
     var route by rememberSaveable { mutableStateOf<Subpage?>(null) }
     var playerOpen by rememberSaveable { mutableStateOf(false) }
     var showLyrics by rememberSaveable { mutableStateOf(false) }
+    var showCommunity by rememberSaveable { mutableStateOf(false) }
     var devicesFromSettings by rememberSaveable { mutableStateOf(false) }
     var entry by remember { mutableStateOf<CatalogEntry?>(null) }
     var playlist by remember { mutableStateOf<CloudPlaylist?>(null) }
@@ -186,7 +202,7 @@ internal fun EngineScreen(model: EngineViewModel) {
 
     BackHandler(enabled = subpage, onBack = back)
 
-    MaterialTheme(colorScheme = if (dark) Dark else Light) {
+    MaterialTheme(colorScheme = if (dark) Dark else Light, shapes = EngineShapes) {
         Scaffold(
             modifier = Modifier.imePadding(),
             bottomBar = {
@@ -228,12 +244,13 @@ internal fun EngineScreen(model: EngineViewModel) {
                     tab == MainTab.HOME -> "流声引擎"
                     else -> tab.label
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    if (subpage) IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_back), "返回") }
-                    Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 4.dp))
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (subpage) FilledTonalIconButton(onClick = back) { Icon(painterResource(R.drawable.ic_back), "返回") }
+                    Text(title, style = if (subpage) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (!subpage) {
-                        IconButton(onClick = { openSearch("") }) { Icon(painterResource(R.drawable.ic_search), "搜索") }
+                        FilledTonalIconButton(onClick = { openSearch("") }) { Icon(painterResource(R.drawable.ic_search), "搜索") }
                         IconButton(onClick = { route = Subpage.SETTINGS }) { Icon(painterResource(R.drawable.ic_settings), "设置") }
                     }
                 }
@@ -243,8 +260,8 @@ internal fun EngineScreen(model: EngineViewModel) {
                     playerOpen -> now.track?.let { track ->
                         Column(Modifier.fillMaxSize()) {
                             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(!showLyrics, { showLyrics = false }, { Text("封面") })
-                                FilterChip(showLyrics, { showLyrics = true }, { Text("歌词") },
+                                FilterChip(!showLyrics, { showLyrics = false }, { ActionLabel(R.drawable.ic_disc, "封面") })
+                                FilterChip(showLyrics, { showLyrics = true }, { ActionLabel(R.drawable.ic_lyrics, "歌词") },
                                     enabled = track.provider != Provider.BILIBILI)
                             }
                             if (showLyrics && track.provider != Provider.BILIBILI) LyricPage(track, now.position, model)
@@ -264,7 +281,16 @@ internal fun EngineScreen(model: EngineViewModel) {
                         route = Subpage.DEVICES
                     })
                     tab == MainTab.HOME -> HomePage(catalog.provider, account.user, model, { openSearch("") }, { entry = it })
-                    tab == MainTab.DISCOVER -> DiscoverPage(catalog.provider, model, openSearch, { entry = it })
+                    tab == MainTab.DISCOVER -> Column(Modifier.fillMaxSize()) {
+                        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(!showCommunity, { showCommunity = false },
+                                { ActionLabel(R.drawable.ic_explore, "音乐") })
+                            FilterChip(showCommunity, { showCommunity = true },
+                                { ActionLabel(R.drawable.ic_messages, "动态") })
+                        }
+                        if (showCommunity) CommunityPage(account.user, model)
+                        else DiscoverPage(catalog.provider, model, openSearch, { entry = it })
+                    }
                     tab == MainTab.LIBRARY -> CloudPage(account.user, model, login, { playlist = it }, trackActions)
                     tab == MainTab.PROFILE -> Box(Modifier.padding(horizontal = 16.dp)) {
                         AccountPanel(account, qq, mode, { model.clearChallenge(); mode = it }, model,
@@ -293,7 +319,10 @@ private fun SettingsPage(theme: ThemeChoice, change: (ThemeChoice) -> Unit, sign
         UpdateEntry()
         if (signedIn) {
             SectionTitle("账户与安全")
-            ListItem(headlineContent = { Text("设备管理") }, modifier = Modifier.clickable(onClick = openDevices))
+            ListItem(headlineContent = { Text("设备管理") },
+                leadingContent = { Icon(painterResource(R.drawable.ic_devices), null) },
+                trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) },
+                modifier = Modifier.clickable(onClick = openDevices))
         }
     }
 }
@@ -335,7 +364,9 @@ private fun SearchPanel(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { submit(keyword) }),
             modifier = Modifier.weight(1f).testTag("search-input"))
-        Button(onClick = { submit(keyword) }, enabled = keyword.isNotBlank()) { Text("搜索") }
+        FilledIconButton(onClick = { submit(keyword) }, enabled = keyword.isNotBlank()) {
+            Icon(painterResource(R.drawable.ic_search), "执行搜索")
+        }
     }
     SearchCategories(state.provider, category) { selected ->
         category = selected
@@ -418,7 +449,7 @@ private fun PlayerArtwork(track: Track, actions: (Track) -> Unit) {
         Cover(track.artwork, 220.dp)
         Text(track.title, style = MaterialTheme.typography.headlineSmall)
         if (track.artist.isNotBlank()) Status(track.artist)
-        if (track.provider != Provider.BILIBILI) TextButton(onClick = { actions(track) }) { Text("曲目操作") }
+        if (track.provider != Provider.BILIBILI) TextButton(onClick = { actions(track) }) { ActionLabel(R.drawable.ic_more, "曲目操作") }
     }
 }
 
@@ -439,14 +470,20 @@ private fun AccountPanel(
         }
         state.user?.let {
             Text(it.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 12.dp))
-            ListItem(headlineContent = { Text("设备管理") }, modifier = Modifier.clickable(onClick = devices))
-            ListItem(headlineContent = { Text("网易云账号") }, modifier = Modifier.clickable { platform(Provider.NETEASE) })
-            ListItem(headlineContent = { Text("酷狗概念版账号") }, modifier = Modifier.clickable { platform(Provider.KUGOU) })
-            TextButton(onClick = model::logout, enabled = !state.busy) { Text("退出流声账号") }
+            ListItem(headlineContent = { Text("设备管理") },
+                leadingContent = { Icon(painterResource(R.drawable.ic_devices), null) },
+                trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) }, modifier = Modifier.clickable(onClick = devices))
+            ListItem(headlineContent = { Text("网易云账号") },
+                leadingContent = { Icon(painterResource(R.drawable.ic_music), null) },
+                trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) }, modifier = Modifier.clickable { platform(Provider.NETEASE) })
+            ListItem(headlineContent = { Text("酷狗概念版账号") },
+                leadingContent = { Icon(painterResource(R.drawable.ic_music), null) },
+                trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) }, modifier = Modifier.clickable { platform(Provider.KUGOU) })
+            TextButton(onClick = model::logout, enabled = !state.busy) { ActionLabel(R.drawable.ic_logout, "退出流声账号") }
             if (qq.authorized) {
                 Status("QQ 音乐已连接")
                 TextButton(onClick = model::disconnectQq) { Text("断开 QQ 音乐") }
-            } else Button(onClick = model::openQq) { Text("扫码连接 QQ 音乐") }
+            } else Button(onClick = model::openQq) { ActionLabel(R.drawable.ic_qr, "扫码连接 QQ 音乐") }
             state.message?.let { text -> Status(text) }
             return@Column
         }
@@ -618,22 +655,31 @@ private fun PlayerBar(now: NowPlaying, model: EngineViewModel, loggedIn: Boolean
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { model.move(-1) }) { Text("上一首") }
-                TextButton(onClick = {
+                FilledTonalIconButton(onClick = { model.move(-1) }) {
+                    Icon(painterResource(R.drawable.ic_previous), "上一首")
+                }
+                FilledIconButton(modifier = Modifier.size(58.dp), onClick = {
                     if (!loggedIn) account() else if (track.provider == Provider.QQ && !qq) model.openQq() else model.toggle()
                 }, enabled = !now.loading) {
-                    Text(if (!loggedIn) "登录播放" else if (track.provider == Provider.QQ && !qq) "连接 QQ"
-                        else if (now.playing) "暂停" else "播放")
+                    val (icon, action) = when {
+                        !loggedIn -> R.drawable.ic_login to "登录播放"
+                        track.provider == Provider.QQ && !qq -> R.drawable.ic_qr to "连接 QQ"
+                        now.playing -> R.drawable.ic_pause to "暂停"
+                        else -> R.drawable.ic_play to "播放"
+                    }
+                    Icon(painterResource(icon), action, Modifier.size(28.dp))
                 }
-                TextButton(onClick = { model.move(1) }) { Text("下一首") }
+                FilledTonalIconButton(onClick = { model.move(1) }) {
+                    Icon(painterResource(R.drawable.ic_next), "下一首")
+                }
                 Box {
-                    TextButton(onClick = { menu = true }) { Text("音质") }
+                    IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_quality), "音质") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         (listOf("auto") + track.provider.tiers).forEach {
-                            val available = it != "dolby" || now.dolby
+                            val available = it != "vivid" && (it != "dolby" || now.dolby)
                             val name = qualityName(it, track.provider)
                             DropdownMenuItem(onClick = { menu = false; model.quality(it) }, enabled = available,
-                                text = { Text(name + if (!available) "（当前输出不可用）" else if (it == now.requested) " ✓" else "") })
+                                text = { Text(name + if (it == "vivid") "（AV3A 暂不可用）" else if (!available) "（当前输出不可用）" else if (it == now.requested) " ✓" else "") })
                         }
                     }
                 }

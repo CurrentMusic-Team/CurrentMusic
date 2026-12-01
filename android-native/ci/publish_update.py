@@ -43,6 +43,12 @@ def publish(artifact, releases, web):
             raise ValueError("A different APK already uses this version")
         if not target.exists():
             atomic_copy(apk, target)
+        mirror = web / "engine-download" / name
+        mirror.parent.mkdir(parents=True, exist_ok=True)
+        if mirror.exists() and sha256(mirror) != info["sha256"]:
+            raise ValueError("A different APK already exists on the download mirror")
+        if not mirror.exists():
+            atomic_copy(apk, mirror)
         atomic_copy(update, current)
     print(f"Published v{version} ({code}) to the Engine Pocket channel")
 

@@ -28,6 +28,9 @@ internal data class HomeContent(
 internal data class DiscoverContent(val keywords: List<String>, val charts: List<CatalogEntry>)
 internal data class CloudPlaylist(val id: String, val name: String, val cover: String, val version: Int?, val description: String)
 internal data class CloudPlaylistDetail(val playlist: CloudPlaylist, val tracks: Page<Track>)
+internal data class CommunityPost(
+    val id: Long, val title: String, val body: String, val author: String, val likes: Int, val comments: Int
+)
 internal data class LyricLine(val start: Long, val text: String, val translation: String)
 internal data class DeviceSession(val id: String, val name: String, val current: Boolean)
 internal data class PlatformConnection(val enabled: Boolean, val bound: Boolean, val name: String)
@@ -106,6 +109,18 @@ internal class BrowseApi(private val api: EngineApi) {
             Provider.BILIBILI -> return Page(emptyList(), null)
         }
         return Page(tracks(entry.provider, result.rows("tracks").ifEmpty { result.rows("songs") }), result.next(offset))
+    }
+
+    suspend fun community(offset: Int, token: String?): Page<CommunityPost> {
+        val data = api.request("/posts", mapOf("offset" to "$offset", "limit" to "20"), token = token)
+        val rows = data.rows("posts")
+        val posts = rows.mapNotNull { row ->
+            val id = row.optLong("id")
+            if (id <= 0) null else CommunityPost(id, row.value("title"), row.value("content"),
+                row.optJSONObject("author")?.value("nickname").orEmpty().ifBlank { "流声用户" },
+                row.optInt("likeCount").coerceAtLeast(0), row.optInt("commentCount").coerceAtLeast(0))
+        }
+        return Page(posts, (offset + rows.size).takeIf { rows.isNotEmpty() && it < data.optInt("total") })
     }
 
     suspend fun lyrics(track: Track): List<LyricLine> {

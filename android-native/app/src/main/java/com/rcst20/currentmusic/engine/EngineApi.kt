@@ -77,7 +77,8 @@ internal data class Stream(
     val sourceTitle: String,
     val dash: Boolean,
     val codec: String,
-    val expiresAt: Long?
+    val expiresAt: Long?,
+    val alternateHosts: List<String>
 )
 
 internal class ApiError(val status: Int, val code: String, val retryAfter: Long?, message: String) : IOException(message)
@@ -204,6 +205,7 @@ internal class EngineApi(
                     put("supportsDolby", "1")
                     put("allowBilibili", "1")
                 }
+                put("alts", "1")
                 if (!vivid) put("supportsVivid", "0")
                 if (refresh) put("refresh", "1")
             }, token = token)
@@ -222,6 +224,7 @@ internal class EngineApi(
     companion object {
         val ROOT = "https://music.20110208.xyz/cm".toHttpUrl()
         private val JSON = "application/json; charset=utf-8".toMediaType()
+        private val neteaseEdge = Regex("m[0-9]{1,3}\\.music\\.126\\.net")
         private const val MAX_RESPONSE_BYTES = 4L * 1024 * 1024
 
         internal fun parseUser(data: JSONObject): User {
@@ -282,10 +285,15 @@ internal class EngineApi(
             }
             val expiry = data.optLong("expireAt").takeIf { it > 0 }
                 ?: data.optLong("expiresIn").takeIf { it in 1..86400 }?.let { System.currentTimeMillis() + it * 1000 }
+            val hosts = data.optJSONArray("hosts")
+            val edges = if (source == Provider.NETEASE && neteaseEdge.matches(url.host) && hosts != null) {
+                (0 until minOf(hosts.length(), 8)).map { hosts.optString(it) }
+                    .filter { it != url.host && neteaseEdge.matches(it) }.distinct().take(2)
+            } else emptyList()
             return Stream(
                 url, data.value("level").ifBlank { data.value("quality") }, source,
                 data.value("sourceTitle"), data.value("format").equals("dash", ignoreCase = true),
-                data.value("codecs"), expiry
+                data.value("codecs").ifBlank { data.value("type") }, expiry, edges
             )
         }
     }

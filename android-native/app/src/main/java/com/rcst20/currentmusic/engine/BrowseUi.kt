@@ -24,6 +24,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -231,8 +232,8 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
         LazyColumn(Modifier.fillMaxSize()) {
             if (!selected) item {
                 Row(Modifier.padding(horizontal = 12.dp)) {
-                    TextButton(onClick = { form = "new" }) { Text("新建歌单") }
-                    TextButton(onClick = { form = "import" }) { Text("导入歌单") }
+                    TextButton(onClick = { form = "new" }) { ActionLabel(R.drawable.ic_add, "新建歌单") }
+                    TextButton(onClick = { form = "import" }) { ActionLabel(R.drawable.ic_import, "导入歌单") }
                 }
             }
             if (result.pending || result.error != null) item { LoadNotice(result.pending, result.error) { retry++ } }
@@ -342,11 +343,11 @@ internal fun TrackActions(track: Track, model: EngineViewModel, dismiss: () -> U
     AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(track.title, maxLines = 2) }, text = {
         Column {
             if (!choosing && track.provider in listOf(Provider.NETEASE, Provider.KUGOU)) {
-                TextButton(enabled = !busy, onClick = { submit { model.setFavorite(track, true) } }) { Text("加入我喜欢") }
+                TextButton(enabled = !busy, onClick = { submit { model.setFavorite(track, true) } }) { ActionLabel(R.drawable.ic_heart, "加入我喜欢") }
                 TextButton(enabled = !busy, onClick = { submit { model.setFavorite(track, false) } }) { Text("移出我喜欢") }
             }
             if (!choosing) {
-                TextButton(onClick = { choosing = true }, enabled = !busy) { Text("添加到流声聚合歌单") }
+                TextButton(onClick = { choosing = true }, enabled = !busy) { ActionLabel(R.drawable.ic_add, "添加到流声聚合歌单") }
             } else {
                 LazyColumn(Modifier.height(220.dp)) {
                     if (result.pending || result.error != null) item { LoadNotice(result.pending, result.error) }
@@ -406,11 +407,14 @@ private fun LazyListScope.section(title: String, tracks: List<Track>, model: Eng
     item {
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(tracks.take(16)) { track ->
-                Column(Modifier.width(132.dp).clip(RoundedCornerShape(14.dp)).clickable { model.chooseFrom(track, tracks) }
-                    .padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Cover(track.artwork, 132.dp)
-                    Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (track.artist.isNotBlank()) Status(track.artist)
+                Surface(onClick = { model.chooseFrom(track, tracks) }, shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.width(146.dp)) {
+                    Column(Modifier.padding(7.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Cover(track.artwork, 132.dp)
+                        Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 5.dp))
+                        if (track.artist.isNotBlank()) Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 5.dp))
+                    }
                 }
             }
         }
@@ -419,7 +423,20 @@ private fun LazyListScope.section(title: String, tracks: List<Track>, model: Eng
 
 @Composable
 internal fun SectionTitle(title: String) {
-    Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 10.dp))
+    val icon = when (title) {
+        "最近播放" -> R.drawable.ic_clock
+        "排行榜" -> R.drawable.ic_chart
+        "推荐歌单" -> R.drawable.ic_library
+        "外观" -> R.drawable.ic_settings
+        "账户与安全" -> R.drawable.ic_shield
+        "应用" -> R.drawable.ic_download
+        else -> null
+    }
+    Row(Modifier.padding(start = 16.dp, top = 16.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (icon != null) Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.primary)
+        Text(title, style = MaterialTheme.typography.headlineSmall)
+    }
 }
 
 @Composable
@@ -450,7 +467,7 @@ internal fun TrackRow(track: Track, play: () -> Unit, actions: ((Track) -> Unit)
             Row {
                 IconButton(onClick = play) { Icon(painterResource(R.drawable.ic_play), "播放") }
                 if (actions != null && track.provider != Provider.BILIBILI) {
-                    TextButton(onClick = { actions(track) }) { Text("更多") }
+                    IconButton(onClick = { actions(track) }) { Icon(painterResource(R.drawable.ic_more), "曲目操作") }
                 }
             }
         })
@@ -576,5 +593,44 @@ internal fun LyricPage(track: Track, position: Long, model: EngineViewModel) {
             LoadNotice(result.pending, result.error ?: "这首曲目暂无歌词",
                 if (result.error != null) ({ retry++ }) else null)
         }
+    }
+}
+
+@Composable
+internal fun CommunityPage(user: User?, model: EngineViewModel) {
+    var retry by remember(user) { mutableIntStateOf(0) }
+    var limit by remember(user) { mutableIntStateOf(1) }
+    var expanded by remember { mutableStateOf<CommunityPost?>(null) }
+    val result = Load(user to limit, retry) { loadPages(limit, model::community) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (result.pending || result.error != null) item { LoadNotice(result.pending, result.error) { retry++ } }
+        result.data?.let { page ->
+            items(page.items.distinctBy { it.id }, key = { it.id }) { post ->
+                Surface(onClick = { expanded = post }, shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ActionLabel(R.drawable.ic_user, post.author)
+                        if (post.title.isNotBlank()) Text(post.title, style = MaterialTheme.typography.titleMedium)
+                        if (post.body.isNotBlank()) Text(post.body, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                            ActionLabel(R.drawable.ic_heart, "${post.likes} 赞")
+                            ActionLabel(R.drawable.ic_messages, "${post.comments} 评论")
+                        }
+                    }
+                }
+            }
+            if (page.items.isEmpty()) item { LoadNotice(false, "暂时没有动态") }
+            if (page.next != null) item { MoreButton { limit++ } }
+        }
+    }
+    expanded?.let { post ->
+        AlertDialog(onDismissRequest = { expanded = null }, title = { Text(post.title.ifBlank { "动态" }) },
+            text = {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    item { ActionLabel(R.drawable.ic_user, post.author) }
+                    item { Text(post.body) }
+                }
+            }, confirmButton = { TextButton(onClick = { expanded = null }) { Text("关闭") } })
     }
 }

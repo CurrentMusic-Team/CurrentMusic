@@ -35,7 +35,7 @@ internal fun UpdateEntry() {
                 message = "检查更新失败，请稍后重试"
             } finally { loading = false }
         }
-    }) { Text("检查更新 · v${updates.versionName}") }
+    }) { ActionLabel(R.drawable.ic_download, "检查更新 · v${updates.versionName}") }
 
     val release = latest
     if (release != null || message != null) AlertDialog(

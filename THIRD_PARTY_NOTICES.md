@@ -159,3 +159,7 @@ be imported without installing the Qt GUI stack.
 - OkHttp and MockWebServer (Apache-2.0), https://github.com/square/okhttp.
 - Coil 2.7.0 (Apache-2.0), https://github.com/coil-kt/coil.
 - JUnit 4 (EPL-1.0) and JSON-java (public domain), test dependencies.
+
+- Android vector icons adapted from Lucide 0.468.0 (ISC; Feather-derived icons MIT),
+  https://github.com/lucide-icons/lucide/tree/f12b0de177fbc2a6795e99be065887e72b237123.
+  The original notice is included in the APK under `assets/licenses/lucide.txt`.
