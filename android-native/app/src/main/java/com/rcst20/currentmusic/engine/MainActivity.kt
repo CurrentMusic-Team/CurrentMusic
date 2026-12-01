@@ -11,9 +11,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -47,8 +49,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.Shapes
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -57,8 +59,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -69,8 +69,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -107,26 +108,6 @@ class MainActivity : ComponentActivity() {
         setContent { EngineScreen(model) }
     }
 }
-
-private val Light = lightColorScheme(
-    primary = Color(0xFF17664F), onPrimary = Color.White, primaryContainer = Color(0xFFB7F0D3),
-    onPrimaryContainer = Color(0xFF0B3227), secondaryContainer = Color(0xFFD7E9DF),
-    onSecondaryContainer = Color(0xFF162D24), surface = Color(0xFFF7FAF6), background = Color(0xFFF7FAF6),
-    surfaceContainer = Color(0xFFE9F1EB), surfaceContainerHigh = Color(0xFFE2ECE5)
-)
-private val Dark = darkColorScheme(
-    primary = Color(0xFF95D8B7), onPrimary = Color(0xFF14372A), primaryContainer = Color(0xFF225541),
-    onPrimaryContainer = Color(0xFFC8F5DA), secondaryContainer = Color(0xFF2B4739),
-    onSecondaryContainer = Color(0xFFD3EBDA), surface = Color(0xFF101814), background = Color(0xFF101814),
-    surfaceContainer = Color(0xFF19261F), surfaceContainerHigh = Color(0xFF213128)
-)
-
-private val EngineShapes = Shapes(
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(32.dp)
-)
 
 private enum class MainTab(val label: String, val icon: Int) {
     HOME("首页", R.drawable.ic_home), DISCOVER("发现", R.drawable.ic_explore),
@@ -202,7 +183,7 @@ internal fun EngineScreen(model: EngineViewModel) {
 
     BackHandler(enabled = subpage, onBack = back)
 
-    MaterialTheme(colorScheme = if (dark) Dark else Light, shapes = EngineShapes) {
+    MaterialTheme(colorScheme = if (dark) Dark else Light, shapes = EngineShapes, typography = EngineTypography) {
         Scaffold(
             modifier = Modifier.imePadding(),
             bottomBar = {
@@ -214,7 +195,7 @@ internal fun EngineScreen(model: EngineViewModel) {
                             qqAuthorized = qq.authorized, loggedIn = account.user != null, withNavigation = !subpage)
                     }
                     if (!subpage) {
-                        NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                        NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
                             MainTab.entries.forEach { destination ->
                                 NavigationBarItem(
                                     selected = tab == destination,
@@ -224,7 +205,12 @@ internal fun EngineScreen(model: EngineViewModel) {
                                     },
                                     icon = { Icon(painterResource(destination.icon), null) },
                                     label = { Text(destination.label) },
-                                    colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.secondaryContainer)
+                                    colors = NavigationBarItemDefaults.colors(
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant)
                                 )
                             }
                         }
@@ -319,7 +305,8 @@ private fun SettingsPage(theme: ThemeChoice, change: (ThemeChoice) -> Unit, sign
         UpdateEntry()
         if (signedIn) {
             SectionTitle("账户与安全")
-            ListItem(headlineContent = { Text("设备管理") },
+            ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                headlineContent = { Text("设备管理") },
                 leadingContent = { Icon(painterResource(R.drawable.ic_devices), null) },
                 trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) },
                 modifier = Modifier.clickable(onClick = openDevices))
@@ -360,7 +347,8 @@ private fun SearchPanel(
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(value = keyword, onValueChange = { keyword = it.take(state.provider.searchLimit) },
-            label = { Text("搜索音乐") }, singleLine = true,
+            placeholder = { Text("搜索歌曲、歌手、专辑") }, singleLine = true,
+            shape = RoundedCornerShape(28.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { submit(keyword) }),
             modifier = Modifier.weight(1f).testTag("search-input"))
@@ -410,7 +398,8 @@ private fun SearchPanel(
 private fun MiniPlayer(now: NowPlaying, model: EngineViewModel, open: () -> Unit, login: () -> Unit,
     qqAuthorized: Boolean, loggedIn: Boolean, withNavigation: Boolean) {
     val track = now.track ?: return
-    Surface(tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Column {
             if (now.duration > 0) {
                 LinearProgressIndicator(progress = { (now.position.toFloat() / now.duration).coerceIn(0f, 1f) },
@@ -446,8 +435,16 @@ private fun MiniPlayer(now: NowPlaying, model: EngineViewModel, open: () -> Unit
 private fun PlayerArtwork(track: Track, actions: (Track) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 18.dp, horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Cover(track.artwork, 220.dp)
-        Text(track.title, style = MaterialTheme.typography.headlineSmall)
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val coverSize = (maxWidth - 48.dp).coerceIn(148.dp, 300.dp)
+            Box(Modifier.clip(MaterialTheme.shapes.extraLarge)
+                .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer,
+                    MaterialTheme.colorScheme.tertiaryContainer))).padding(18.dp)) {
+                Cover(track.artwork, coverSize)
+            }
+        }
+        Text(track.title, style = MaterialTheme.typography.headlineSmall,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         if (track.artist.isNotBlank()) Status(track.artist)
         if (track.provider != Provider.BILIBILI) TextButton(onClick = { actions(track) }) { ActionLabel(R.drawable.ic_more, "曲目操作") }
     }
@@ -469,16 +466,30 @@ private fun AccountPanel(
             return@Column
         }
         state.user?.let {
-            Text(it.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 12.dp))
-            ListItem(headlineContent = { Text("设备管理") },
+            Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)) {
+                        Icon(painterResource(R.drawable.ic_user), null, modifier = Modifier.padding(14.dp).size(32.dp),
+                            tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Text(it.name, style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
+                }
+            }
+            ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                headlineContent = { Text("设备管理") },
                 leadingContent = { Icon(painterResource(R.drawable.ic_devices), null) },
-                trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) }, modifier = Modifier.clickable(onClick = devices))
-            ListItem(headlineContent = { Text("网易云账号") },
+                trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) }, modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = devices))
+            ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                headlineContent = { Text("网易云账号") },
                 leadingContent = { Icon(painterResource(R.drawable.ic_music), null) },
-                trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) }, modifier = Modifier.clickable { platform(Provider.NETEASE) })
-            ListItem(headlineContent = { Text("酷狗概念版账号") },
+                trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) }, modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable { platform(Provider.NETEASE) })
+            ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                headlineContent = { Text("酷狗概念版账号") },
                 leadingContent = { Icon(painterResource(R.drawable.ic_music), null) },
-                trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) }, modifier = Modifier.clickable { platform(Provider.KUGOU) })
+                trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) }, modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable { platform(Provider.KUGOU) })
             TextButton(onClick = model::logout, enabled = !state.busy) { ActionLabel(R.drawable.ic_logout, "退出流声账号") }
             if (qq.authorized) {
                 Status("QQ 音乐已连接")
@@ -635,8 +646,9 @@ private fun PlayerBar(now: NowPlaying, model: EngineViewModel, loggedIn: Boolean
     var dragging by remember(track) { mutableStateOf(false) }
     var seek by remember(track) { mutableFloatStateOf(0f) }
     val stream = now.stream
-    Surface(tonalElevation = 5.dp, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 10.dp)) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.navigationBarsPadding().padding(horizontal = 24.dp).padding(top = 18.dp, bottom = 16.dp)) {
             Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 2)
             if (stream != null && now.ready && !now.loading) {
                 val tier = if (stream.tier == "dolby") "杜比全景声源" else qualityName(stream.tier, stream.source)
@@ -654,7 +666,7 @@ private fun PlayerBar(now: NowPlaying, model: EngineViewModel, loggedIn: Boolean
                     Status(playTime(now.duration))
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalIconButton(onClick = { model.move(-1) }) {
                     Icon(painterResource(R.drawable.ic_previous), "上一首")
                 }

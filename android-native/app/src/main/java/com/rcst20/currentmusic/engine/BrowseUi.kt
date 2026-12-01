@@ -27,6 +27,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -57,7 +58,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 @Composable
 internal fun Cover(url: String, size: Dp, modifier: Modifier = Modifier) {
     val parsed = remember(url) { url.toHttpUrlOrNull()?.takeIf { it.isHttps && it.username.isBlank() && it.password.isBlank() } }
-    val shape = RoundedCornerShape(if (size > 80.dp) 18.dp else 10.dp)
+    val shape = RoundedCornerShape(if (size > 180.dp) 22.dp else if (size > 80.dp) 16.dp else 12.dp)
     Box(modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center) {
         Icon(painterResource(R.drawable.ic_music), null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
@@ -84,7 +85,8 @@ internal fun PlatformTabs(provider: Provider, change: (Provider) -> Unit, option
     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(horizontal = 16.dp)) {
         items(options) { item ->
-            FilterChip(selected = item == provider, onClick = { change(item) }, label = { Text(item.label) })
+            FilterChip(selected = item == provider, onClick = { change(item) },
+                shape = RoundedCornerShape(18.dp), label = { Text(item.label) })
         }
     }
 }
@@ -390,13 +392,16 @@ private fun TextFormDialog(title: String, label: String, limit: Int, close: () -
 
 @Composable
 private fun CoverHeader(title: String, description: String, url: String) {
-    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Cover(url, 92.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge)
-            if (description.isNotBlank()) Text(description, style = MaterialTheme.typography.bodySmall, maxLines = 4,
-                overflow = TextOverflow.Ellipsis)
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Row(Modifier.padding(18.dp), horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Cover(url, 92.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                if (description.isNotBlank()) Text(description, style = MaterialTheme.typography.bodySmall, maxLines = 4,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -408,9 +413,9 @@ private fun LazyListScope.section(title: String, tracks: List<Track>, model: Eng
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(tracks.take(16)) { track ->
                 Surface(onClick = { model.chooseFrom(track, tracks) }, shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.width(146.dp)) {
-                    Column(Modifier.padding(7.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Cover(track.artwork, 132.dp)
+                    color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(156.dp)) {
+                    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Cover(track.artwork, 140.dp)
                         Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 5.dp))
                         if (track.artist.isNotBlank()) Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 5.dp))
@@ -443,10 +448,13 @@ internal fun SectionTitle(title: String) {
 private fun CatalogShelf(rows: List<CatalogEntry>, open: (CatalogEntry) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(rows.take(18)) { entry ->
-            Column(Modifier.width(132.dp).clip(RoundedCornerShape(14.dp)).clickable { open(entry) }.padding(bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Cover(entry.artwork, 132.dp)
-                Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Surface(onClick = { open(entry) }, shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(156.dp)) {
+                Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Cover(entry.artwork, 140.dp)
+                    Text(entry.name, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 4.dp))
+                }
             }
         }
     }
@@ -454,15 +462,22 @@ private fun CatalogShelf(rows: List<CatalogEntry>, open: (CatalogEntry) -> Unit)
 
 @Composable
 private fun CatalogRow(entry: CatalogEntry, open: (CatalogEntry) -> Unit) {
-    ListItem(headlineContent = { Text(entry.name) }, leadingContent = { Cover(entry.artwork, 48.dp) },
-        supportingContent = { Text(entry.category.label) }, modifier = Modifier.clickable { open(entry) })
+    ListItem(headlineContent = { Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        leadingContent = { Cover(entry.artwork, 48.dp) },
+        supportingContent = { Text(entry.category.label) },
+        trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null, tint = MaterialTheme.colorScheme.outline) },
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 3.dp).clip(MaterialTheme.shapes.medium)
+            .clickable { open(entry) })
 }
 
 @Composable
 internal fun TrackRow(track: Track, play: () -> Unit, actions: ((Track) -> Unit)? = null) {
     ListItem(headlineContent = { Text(track.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         supportingContent = { if (track.artist.isNotBlank()) Text(track.artist, maxLines = 1) },
-        leadingContent = { Cover(track.artwork, 44.dp) }, modifier = Modifier.clickable(onClick = play),
+        leadingContent = { Cover(track.artwork, 48.dp) },
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp).clip(MaterialTheme.shapes.medium).clickable(onClick = play),
         trailingContent = {
             Row {
                 IconButton(onClick = play) { Icon(painterResource(R.drawable.ic_play), "播放") }
