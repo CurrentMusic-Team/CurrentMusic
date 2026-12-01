@@ -214,7 +214,6 @@ internal fun EngineScreen(model: EngineViewModel) {
                 }
             } else Column(Modifier.fillMaxSize().padding(padding)) {
                 val title = when {
-                    playerOpen -> "正在播放"
                     entry != null -> entry?.category?.label.orEmpty()
                     playlist != null -> "歌单"
                     route == Subpage.SEARCH -> "搜索"
