@@ -357,8 +357,8 @@ internal fun TrackActions(track: Track, model: EngineViewModel, dismiss: () -> U
                 TextButton(enabled = !busy, onClick = { submit { model.setFavorite(track, true) } }, modifier = Modifier.apiHelp(ApiTopic.FAVORITES)) { ActionLabel(R.drawable.ic_heart, "加入我喜欢") }
                 TextButton(enabled = !busy, onClick = { submit { model.setFavorite(track, false) } }, modifier = Modifier.apiHelp(ApiTopic.FAVORITES)) { Text("移出我喜欢") }
             }
-            if (!choosing && track.provider != Provider.BILIBILI) {
-                TextButton(onClick = { choosing = true }, enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.ADD_TRACK)) { ActionLabel(R.drawable.ic_add, "添加到流声聚合歌单") }
+            if (!choosing) {
+                if (track.provider != Provider.BILIBILI) TextButton(onClick = { choosing = true }, enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.ADD_TRACK)) { ActionLabel(R.drawable.ic_add, "添加到流声聚合歌单") }
             } else {
                 LazyColumn(Modifier.height(220.dp)) {
                     if (result.pending || result.error != null) item { LoadNotice(result.pending, result.error) }

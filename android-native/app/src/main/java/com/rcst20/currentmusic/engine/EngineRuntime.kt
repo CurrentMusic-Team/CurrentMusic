@@ -385,7 +385,10 @@ internal class EngineRuntime(
     fun chooseFrom(track: Track, tracks: List<Track>) {
         if (token == null) { failPlayback("登录流声账号后可以播放"); return }
         val same = _now.value.track?.key == track.key
-        queue = (tracks.ifEmpty { listOf(track) }).distinctBy { it.key }.take(QueueStore.MAX_TRACKS)
+        val incoming = (tracks.ifEmpty { listOf(track) }).distinctBy { it.key }
+        queue = incoming.take(QueueStore.MAX_TRACKS)
+        _queueState.update { it.copy(notice = if (incoming.size > QueueStore.MAX_TRACKS)
+            "已载入前 ${QueueStore.MAX_TRACKS} 首，队列达到容量上限" else null) }
         if (queue.none { it.key == track.key }) queue = (queue.dropLast(1) + track)
         shuffleTrail = mutableListOf(track.key)
         shuffleCursor = 0

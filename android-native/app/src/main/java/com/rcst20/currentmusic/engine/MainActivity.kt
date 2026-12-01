@@ -173,6 +173,7 @@ internal fun EngineScreen(model: EngineViewModel) {
     }
     val subpage = playerOpen || route != null || entry != null || playlist != null
 
+    LaunchedEffect(now.track) { if (now.track == null) playerOpen = false }
     BackHandler(enabled = subpage, onBack = back)
 
     MaterialTheme(colorScheme = if (dark) Dark else Light, shapes = EngineShapes, typography = EngineTypography) {
