@@ -7,9 +7,9 @@ AUTH-05,1,Web 功能对齐,P0,用户,站内,#/user,会话恢复、过期提示�
 AUTH-06,1,Web 功能对齐,P0,用户,QQ,#/qqmusic,扫码登录、等待、取消、过期和断开,代码已接入,qq-login.js,EngineViewModel.kt:openQq/startQq/disconnectQq,核对退出、换号与播放授权边界，不持久保存可转用上游凭据,B1,待实际使用证据
 PLAY-01,1,Web 功能对齐,P0,用户,网易云、酷狗、QQ、B站,#/search,歌曲搜索、分页和点播,代码已接入,pages/search.js;pages/qqmusic.js,EngineApi.kt:search;MainActivity.kt:SearchPanel,四平台按各自能力分别记录；不把统一页签视为平台全部功能完成,B1,待实际使用证据
 PLAY-02,1,Web 功能对齐,P1,用户,B站,#/search;#/bilibili/mv/:id,BV 分 P 列表与音轨切换,未接入,pages/search.js;pages/bilibili.js,EngineApi.kt:Track（仅曲目标识）；MainActivity.kt:Subpage,补视频详情、分 P 选择、标题与音轨映射；当前没有独立分 P 选择界面,C3,待实际使用证据
-PLAY-03,1,Web 功能对齐,P0,用户,全平台,播放器,播放暂停、进度跳转、上一首和下一首,代码已接入,player.js,EngineViewModel.kt:toggle/move/seek,保留现有控制并统一到服务持有的队列状态,A1,待实际使用证据
-PLAY-04,1,Android 等效实现,P0,用户,全平台,播放器,后台、通知与锁屏的完整队列控制,部分接入,player.js;player-ui.js,PlaybackService.kt:onCreate;EngineViewModel.kt:queue/enqueue,MediaSession 当前只收到单个媒体项；补系统跳曲与播放服务持有的队列状态一致性,A1,待实际使用证据
-PLAY-05,1,Web 功能对齐,P0,用户,全平台,播放器,票据刷新、网络重试与降档说明,代码已接入,songurl.js;player.js,EngineViewModel.kt:recoverNetwork/recoverSpatial,保留授权主机限制、当前位置与错误说明；按真实上游使用反馈补证据,A1,待实际使用证据
+PLAY-03,1,Web 功能对齐,P0,用户,全平台,播放器,播放暂停、进度跳转、上一首和下一首,代码已接入,player.js,EngineRuntime.kt:toggle/move/seek;QueueSessionPlayer.kt,A1 统一应用和系统控制；行为证据待实际使用记录,A1,待实际使用证据
+PLAY-04,1,Android 等效实现,P0,用户,全平台,播放器,后台、通知与锁屏的完整队列控制,代码已接入,player.js;player-ui.js,QueueSessionPlayer.kt;PlaybackService.kt;EngineRuntime.kt,A1 已暴露完整逻辑队列与系统跳曲动作；后台、通知、锁屏和蓝牙运行表现待验收,A1,待实际使用证据
+PLAY-05,1,Web 功能对齐,P0,用户,全平台,播放器,票据刷新、网络重试与降档说明,代码已接入,songurl.js;player.js,EngineRuntime.kt:play/recoverNetwork/recoverSpatial,A1 迁移并保留恢复链路；取流中暂停遵循最新播放意图；真实上游仍待验收,A1,待实际使用证据
 PLAY-06,1,Web 功能对齐,P0,用户,网易云、酷狗、B站,播放器/音质,原生或关联 B 站杜比音源选择和实际来源展示,部分接入,songurl.js;android-atmos.js,PlaybackService.kt:supportsJoc;EngineViewModel.kt:onTracksChanged,取流、JOC 音轨选择与接收端 Atmos 输出分开登记；当前缺真实输出证据,X,缺少兼容真机与接收端证据
 QUALITY-01,1,音质逐档登记,P0,用户,网易云,播放器/音质,手动音质 dolby,代码已接入,songurl.js;music-platform.js,EngineApi.kt:Provider/resolve;EngineViewModel.kt:quality,需分别记录取流档位、实际编码、播放与输出；菜单枚举和构建成功均不能替代真实样本证据,X,缺少兼容真机与接收端证据
 QUALITY-02,1,音质逐档登记,P0,用户,网易云,播放器/音质,手动音质 vivid,受阻,songurl.js;music-platform.js,EngineApi.kt:Provider/resolve;EngineViewModel.kt:quality,当前显式禁用并发送 supportsVivid=0；先核查解码可行性、许可与接入，不能用降档宣称全档完成,X,缺少 AV3A 解码实现与样本证据
@@ -30,7 +30,7 @@ QUALITY-16,1,音质逐档登记,P0,用户,QQ,播放器/音质,手动音质 stand
 QUALITY-17,1,音质逐档登记,P0,用户,B站,播放器/音质,手动音质 dolby,代码已接入,songurl.js;music-platform.js,EngineApi.kt:Provider/resolve;EngineViewModel.kt:quality,需分别记录取流档位、实际编码、播放与输出；菜单枚举和构建成功均不能替代真实样本证据,X,缺少兼容真机与接收端证据
 QUALITY-18,1,音质逐档登记,P0,用户,B站,播放器/音质,手动音质 standard,代码已接入,songurl.js;music-platform.js,EngineApi.kt:Provider/resolve;EngineViewModel.kt:quality,需分别记录取流档位、实际编码、播放与输出；菜单枚举和构建成功均不能替代真实样本证据,X,待授权真实样本的使用证据
 ACCOUNT-01,2,Web 功能对齐,P0,用户,站内,#/welcome,新用户欢迎、安全引导与重看引导,未接入,pages/welcome.js;auth-flow.js,MainActivity.kt:Subpage,接上引导状态、返回及账号安全入口,A2,待实际使用证据
-ACCOUNT-02,2,Web 功能对齐,P0,用户,站内,#/user,账号完整资料、唯一 ID 与权限模型,部分接入,pages/user.js:renderProfile,EngineApi.kt:User,当前 User 只有 name；补唯一 ID、资料与服务端权限，为数据隔离和后续管理界面提供基础,A1,待实际使用证据
+ACCOUNT-02,2,Web 功能对齐,P0,用户,站内,#/user,账号完整资料、唯一 ID 与权限模型,部分接入,pages/user.js:renderProfile,EngineApi.kt:User/parseUser;EngineRuntime.kt:activateOwner,已保留稳定账号 ID 并用于队列隔离；完整资料和服务端细分权限仍待 A2,A2,待实际使用证据
 ACCOUNT-03,2,Web 功能对齐,P0,用户,站内,#/user,昵称、头像和个人资料修改,未接入,pages/user.js:renderProfile,MainActivity.kt:AccountPanel,补资料读写、上传、错误和取消；不只显示名字,A2,待实际使用证据
 ACCOUNT-04,2,Web 功能对齐,P0,用户,站内,#/settings,绑定邮箱与已登录修改密码,未接入,pages/settings.js;api.js,EngineViewModel.kt:reset（仅未登录找回）,接入绑定验证码、保存和已登录改密；与找回密码区分,A2,待实际使用证据
 ACCOUNT-05,2,Web 功能对齐,P0,用户,站内,#/two-factor;#/security-question,启停两步验证、恢复码与密保管理,未接入,twofactor.js;pages/security-question.js,MainActivity.kt:Subpage,补设置流程、服务端互斥条件和恢复码一次性展示；已有挑战登录不能计为管理完成,A2,待实际使用证据
@@ -68,10 +68,10 @@ HIST-03,2,Web 功能对齐,P1,用户,站内,#/search,搜索历史保存、删除
 ASSET-01,2,Web 功能对齐,P1,用户,网易云,#/assets,音乐资产统计与详情,未接入,pages/assets.js,MainActivity.kt:Subpage,按 Web 展示统计及可访问资源,B2,待实际使用证据
 ASSET-02,2,Web 功能对齐,P1,用户,网易云,#/cloud,云盘分页、播放和已有管理动作,未接入,pages/cloud.js,MainActivity.kt:Subpage,先核对 Web 可执行的读写动作及上游权限后逐项接入,B2,待实际使用证据
 ASSET-03,2,Web 功能对齐,P1,用户,网易云,#/member;#/services;#/rep;#/ugc,会员云贝、上游服务、云小编和百科贡献,未接入,pages/member.js;pages/services.js;pages/rep.js;pages/ugc.js,MainActivity.kt:Subpage,四个入口分别保留完成清单；不得用只读概要替代 Web 已有写入流程,B2,待实际使用证据
-PLAYER-01,3,Web 功能对齐,P0,用户,全平台或 Web 实际支持平台,播放器,队列增删、清空、排序和立即下一首,未接入,player-ui.js:openQueue,NowPlayingScreen.kt:queueOpen（仅展示与点播）,接可编辑队列并同步系统会话，不再只有列表点播,A1,待实际使用证据
-PLAYER-02,3,Web 功能对齐,P0,用户,全平台或 Web 实际支持平台,播放器,播放模式：列表循环、单曲、顺序和随机,未接入,player.js:setPlayMode;player-ui.js,EngineViewModel.kt:move（仅顺序）,同一状态驱动自动续播、UI、系统跳曲和随机前后历史,A1,待实际使用证据
-PLAYER-03,3,Web 功能对齐,P0,用户,全平台或 Web 实际支持平台,播放器;#/settings,队列、位置、音质偏好与重启恢复,未接入,player.js:restoreQueue;pages/settings.js,EngineViewModel.kt:queue（仅内存）,按账号保存曲目标识与进度，重新取流，不保存临时媒体 URL 或明文凭据,A1,待实际使用证据
-PLAYER-04,3,Web 功能对齐,P0,用户,全平台或 Web 实际支持平台,播放器,定时关闭、取消与本曲结束后停止,未接入,sleep-timer.js;player-ui.js,PlaybackService.kt:onCreate,计时由后台服务持有，与 Activity 生命周期分离,A1,待实际使用证据
+PLAYER-01,3,Web 功能对齐,P0,用户,全平台或 Web 实际支持平台,播放器,队列增删、清空、排序和立即下一首,代码已接入,player-ui.js:openQueue,EngineRuntime.kt:enqueueTrack/removeQueue/reorderQueue/clearQueue;QueueUi.kt,A1 已接增删、指定下一首、清空与排序；最多 500 首，编辑当前曲目的运行结果待验收,A1,待实际使用证据
+PLAYER-02,3,Web 功能对齐,P0,用户,全平台或 Web 实际支持平台,播放器,播放模式：列表循环、单曲、顺序和随机,代码已接入,player.js:setPlayMode;player-ui.js,PlaybackQueue.kt:PlayMode;EngineRuntime.kt:move/onTrackEnded;QueueSessionPlayer.kt,A1 已接 list/one/order/shuffle，随机前后历史和指定下一首；运行行为待验收,A1,待实际使用证据
+PLAYER-03,3,Web 功能对齐,P0,用户,全平台或 Web 实际支持平台,播放器;#/settings,队列、位置、音质偏好与重启恢复,代码已接入,player.js:restoreQueue;pages/settings.js,PlaybackQueue.kt:QueueStore;EngineRuntime.kt:activateOwner/checkpoint,A1 按账号保存标识、顺序、模式、进度和音质；恢复保持暂停且重新取流；实际恢复和隔离待验收,A1,待实际使用证据
+PLAYER-04,3,Web 功能对齐,P0,用户,全平台或 Web 实际支持平台,播放器,定时关闭、取消与本曲结束后停止,代码已接入,sleep-timer.js;player-ui.js,EngineRuntime.kt:setSleep/tickSleep/onTrackEnded;QueueUi.kt:SleepSheet,A1 运行层计时、取消和曲终停止；服务/进程重启取消定时；休眠下实际行为待验收,A1,待实际使用证据
 PLAYER-05,3,Web 功能对齐,P1,用户,全平台或 Web 实际支持平台,播放器,音量、均衡器、音效和下一曲预取,未接入,eq.js;binaural-audio.js;player.js;player-ui.js,PlaybackService.kt:onCreate,核对真实存在的音效模块和路由能力；不宣称普通音效等于 Atmos,C2,待实际使用证据
 LYRIC-01,3,Web 功能对齐,P1,用户,全平台或 Web 实际支持平台,播放器,同步逐行歌词、译文与点按跳转,代码已接入,lyric-manager.js;player-ui.js,Browse.kt:lyrics;BrowseUi.kt:LyricPage,保留并补歌词形态差异、缺失和偏移场景说明,C1,待实际使用证据
 LYRIC-02,3,Web 功能对齐,P1,用户,全平台或 Web 实际支持平台,播放器,逐字歌词、语言切换、字体与偏移,未接入,lyric-manager.js;player-ui.js,Browse.kt:LyricLine（只有行级 t/txt/trans）,补逐字时间模型和渲染，区分原始逐字与估算结果,C1,待实际使用证据

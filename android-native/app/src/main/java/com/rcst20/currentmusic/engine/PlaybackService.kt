@@ -64,12 +64,16 @@ class PlaybackService : MediaSessionService() {
             .build()
         val intent = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        session = MediaSession.Builder(this, player).setSessionActivity(intent).build()
+        val runtime = (application as EngineApplication).runtime
+        val controls = QueueSessionPlayer(player, runtime)
+        runtime.attachPlayer(player, controls::refresh)
+        session = MediaSession.Builder(this, controls).setSessionActivity(intent).build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onDestroy() {
+        (application as EngineApplication).runtime.detachPlayer()
         session?.let {
             it.player.release()
             it.release()

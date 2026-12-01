@@ -62,7 +62,7 @@ internal data class Track(
     val artwork: String = ""
 )
 internal data class SearchPage(val tracks: List<Track>, val nextOffset: Int?)
-internal data class User(val name: String)
+internal data class User(val name: String, val id: Long = 0)
 internal data class Session(val token: String, val user: User)
 internal data class Challenge(val token: String, val question: String?, val expiresInSeconds: Int)
 internal sealed interface LoginOutcome {
@@ -230,7 +230,7 @@ internal class EngineApi(
         internal fun parseUser(data: JSONObject): User {
             val name = data.value("nickname").ifBlank { data.value("username") }
             if (name.isBlank()) throw ApiError(200, "invalid_user", null, "服务未返回用户资料")
-            return User(name)
+            return User(name, data.optLong("id").coerceAtLeast(0))
         }
 
         internal fun parseLogin(data: JSONObject): LoginOutcome {

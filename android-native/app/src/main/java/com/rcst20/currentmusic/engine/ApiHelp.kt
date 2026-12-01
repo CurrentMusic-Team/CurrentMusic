@@ -36,6 +36,7 @@ internal enum class ApiTopic(val title: String, val page: String, val anchor: St
     PLAYBACK("歌曲播放", "guide-playback-sources"),
     QUALITY("播放音质与杜比音源", "guide-playback-sources", "自动最高音质"),
     LYRICS("同步歌词", "guide-lyrics-api"),
+    SLEEP("后台定时关闭", "guide-playback-sources", local = "sleep"),
     QUEUE("播放队列与进度", "guide-playback-sources", local = "queue"),
     LIBRARY("我的歌单", "backend-26", "get-cmlibraryv2playlists"),
     PLAYLIST_DETAIL("歌单详情", "backend-26", "get-cmlibraryv2playlistsid"),

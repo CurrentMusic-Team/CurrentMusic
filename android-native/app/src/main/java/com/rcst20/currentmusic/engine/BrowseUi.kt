@@ -345,13 +345,19 @@ internal fun TrackActions(track: Track, model: EngineViewModel, dismiss: () -> U
 
     AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(track.title, maxLines = 2) }, text = {
         Column {
+            TextButton(onClick = { model.enqueueTrack(track, next = true); dismiss() }, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
+                ActionLabel(R.drawable.ic_next, "下一首播放")
+            }
+            TextButton(onClick = { model.enqueueTrack(track); dismiss() }, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
+                ActionLabel(R.drawable.ic_add, "加入播放队列")
+            }
             TextButton(onClick = { docsContext.openApiDocs(ApiTopic.PLAYBACK) },
                 modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) { ActionLabel(R.drawable.ic_book, "如何调用它？") }
             if (!choosing && track.provider in listOf(Provider.NETEASE, Provider.KUGOU)) {
                 TextButton(enabled = !busy, onClick = { submit { model.setFavorite(track, true) } }, modifier = Modifier.apiHelp(ApiTopic.FAVORITES)) { ActionLabel(R.drawable.ic_heart, "加入我喜欢") }
                 TextButton(enabled = !busy, onClick = { submit { model.setFavorite(track, false) } }, modifier = Modifier.apiHelp(ApiTopic.FAVORITES)) { Text("移出我喜欢") }
             }
-            if (!choosing) {
+            if (!choosing && track.provider != Provider.BILIBILI) {
                 TextButton(onClick = { choosing = true }, enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.ADD_TRACK)) { ActionLabel(R.drawable.ic_add, "添加到流声聚合歌单") }
             } else {
                 LazyColumn(Modifier.height(220.dp)) {
@@ -484,7 +490,7 @@ internal fun TrackRow(track: Track, play: () -> Unit, actions: ((Track) -> Unit)
         trailingContent = {
             Row {
                 IconButton(onClick = play, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) { Icon(painterResource(R.drawable.ic_play), "播放") }
-                if (actions != null && track.provider != Provider.BILIBILI) {
+                if (actions != null) {
                     IconButton(onClick = { actions(track) }, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) { Icon(painterResource(R.drawable.ic_more), "曲目操作") }
                 }
             }

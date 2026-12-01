@@ -89,6 +89,7 @@ import kotlinx.coroutines.delay
 
 class EngineApplication : Application(), ViewModelStoreOwner {
     override val viewModelStore = ViewModelStore()
+    internal val runtime by lazy { EngineRuntime(this) }
 }
 
 class MainActivity : ComponentActivity() {
@@ -258,7 +259,7 @@ internal fun EngineScreen(model: EngineViewModel) {
                         route == Subpage.SEARCH -> SearchPanel(catalog, searchSeed, model, { entry = it }, trackActions)
                         route == Subpage.DEVICES -> DevicesPage(account.user, model)
                         route == Subpage.PLATFORM -> PlatformAccountPage(binding, account.user, model)
-                        route == Subpage.SETTINGS -> SettingsPage(theme, {
+                        route == Subpage.SETTINGS -> SettingsPage(model, theme, {
                             theme = it
                             preferences.edit().putString("theme", it.name).apply()
                         }, account.user != null, openDevices = {
@@ -293,8 +294,9 @@ internal fun EngineScreen(model: EngineViewModel) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SettingsPage(theme: ThemeChoice, change: (ThemeChoice) -> Unit, signedIn: Boolean, openDevices: () -> Unit) {
+private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (ThemeChoice) -> Unit, signedIn: Boolean, openDevices: () -> Unit) {
     val context = LocalContext.current
+    val playback by model.queueState.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         SectionTitle("外观")
         FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -302,6 +304,13 @@ private fun SettingsPage(theme: ThemeChoice, change: (ThemeChoice) -> Unit, sign
                 FilterChip(theme == option, { change(option) }, { Text(option.label) }, modifier = Modifier.apiHelp(ApiTopic.THEME))
             }
         }
+        SectionTitle("播放")
+        ListItem(headlineContent = { Text("恢复播放队列") },
+            supportingContent = { Text("按账号保存队列与进度，重开应用后点击播放继续") },
+            leadingContent = { Icon(painterResource(R.drawable.ic_library), null) },
+            trailingContent = { androidx.compose.material3.Switch(playback.restoreEnabled, model::setRestoreEnabled,
+                enabled = signedIn, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) },
+            modifier = Modifier.helpClickable(ApiTopic.QUEUE) { if (signedIn) model.setRestoreEnabled(!playback.restoreEnabled) })
         SectionTitle("应用")
         UpdateEntry()
         SectionTitle("开发者")
@@ -432,9 +441,9 @@ private fun MiniPlayer(now: NowPlaying, model: EngineViewModel, open: () -> Unit
                         track.provider == Provider.QQ && !qqAuthorized -> model.openQq()
                         else -> model.toggle()
                     }
-                }, enabled = !now.loading, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) {
-                    Icon(painterResource(if (now.playing) R.drawable.ic_pause else R.drawable.ic_play),
-                        if (now.playing) "暂停" else "播放")
+                }, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) {
+                    Icon(painterResource(if (now.playing || (now.loading && now.wantsPlay)) R.drawable.ic_pause else R.drawable.ic_play),
+                        if (now.playing || (now.loading && now.wantsPlay)) "暂停" else "播放")
                 }
             }
         }

@@ -179,7 +179,8 @@ private fun DocumentationPage(topic: ApiTopic, close: () -> Unit) {
 @Composable
 private fun LocalClientChapter(topic: ApiTopic, related: () -> Unit) {
     val text = when (topic.local) {
-        "queue" -> "播放队列、上一首、下一首、暂停和进度由 Android Media3 在本机管理，没有独立的服务端控制接口。第三方客户端先通过播放 API 取得音源，再将媒体项加入自己的队列。拖动进度使用本机播放器 seekTo；播放地址过期时重新取流。"
+        "queue" -> "播放队列由 Android 播放服务统一管理，应用、通知、锁屏与蓝牙共享队列及控制状态。支持列表循环、单曲循环、顺序和随机模式，以及加歌、下一首播放、移除、清空和排序。这些操作没有独立的服务端控制接口。第三方客户端可用 Media3 Player 的播放列表及对应模式/跳曲接口实现；播放源按歌曲 provider 与 id 重新取流。队列按流声账号 ID 保存曲目标识、进度、模式和音质，恢复后保持暂停；不保存临时媒体 URL 或明文凭据。退出账号清除其保存队列，关闭恢复开关同样删除保存的队列。"
+        "sleep" -> "定时关闭由 Android 播放运行层计时，支持 1–1440 分钟、取消及到时等待当前歌曲结束。使用单调时间计算截止点，播放页面关闭后仍由后台播放服务负责暂停。第三方客户端可以在后台服务中维护截止点，并在到时调用 Player.pause()；等待本曲结束时在结束事件中暂停并阻止自动跳曲。此操作没有独立服务端 API。进程结束或服务重建会取消未完成的定时，不在恢复队列后自动恢复计时。"
         "theme" -> "跟随系统、浅色和深色属于客户端本地设置，不会修改流声账号，也没有对应的服务端 API。第三方 Android 客户端可用系统深色模式和本地偏好存储实现；所有网络接口继续使用相同的账号认证约定。"
         else -> "掌上客户端更新源：GET https://music.20110208.xyz/app/engine-android.json。字段包括 packageName、versionCode、versionName、fileName、size 和 sha256。下载地址为 /cm/download/{fileName}。安装前须核验文件大小、SHA-256、包名、递增版本和原签名，再交由 Android 系统安装器确认。该更新源独立于 WebView 客户端版本接口。"
     }

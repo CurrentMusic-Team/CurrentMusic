@@ -97,3 +97,8 @@
 `app/src/main/AndroidManifest.xml` 与 `app/build.gradle.kts` 相对 `android-native/`。
 冒号后的内容是查阅符号或说明，不保证以后代码编辑后行号不变。
 工作区增补的证据文件可能尚未出现在公开 main；其状态由路由表和本节基准约束。
+
+## 后续实施记录
+
+本审计保留 v0.2.6 的原始快照与统计。A1 的 v0.2.7 实现见
+[交付记录](android-native-a1-delivery.md)，当前状态以功能矩阵为准；原始审计数值不回填为运行验收结果。
