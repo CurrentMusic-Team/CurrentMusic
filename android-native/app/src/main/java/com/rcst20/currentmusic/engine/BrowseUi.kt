@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -593,14 +594,14 @@ internal fun LyricPage(track: Track, position: Long, model: EngineViewModel) {
     androidx.compose.runtime.LaunchedEffect(current, lines) {
         if (current >= 0) scroll.animateScrollToItem((current - 2).coerceAtLeast(0))
     }
-    LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)) {
         items(lines.size) { i ->
             val line = lines[i]
-            val palette = if (i == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            val palette = if (i == current) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
             Column(Modifier.fillMaxWidth().clickable { model.seek(line.start) }.padding(vertical = 6.dp)) {
-                Text(line.text, color = palette, style = if (i == current) MaterialTheme.typography.titleLarge
-                    else MaterialTheme.typography.bodyLarge)
+                Text(line.text, color = palette, style = MaterialTheme.typography.titleLarge,
+                    fontWeight = if (i == current) FontWeight.Bold else FontWeight.Normal)
                 if (line.translation.isNotBlank()) Text(line.translation, color = palette, style = MaterialTheme.typography.bodySmall)
             }
         }

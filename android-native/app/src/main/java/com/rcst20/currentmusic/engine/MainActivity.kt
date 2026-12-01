@@ -11,11 +11,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -44,8 +42,6 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -55,7 +51,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,7 +58,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -71,7 +65,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -127,7 +120,6 @@ internal fun EngineScreen(model: EngineViewModel) {
     var tab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     var route by rememberSaveable { mutableStateOf<Subpage?>(null) }
     var playerOpen by rememberSaveable { mutableStateOf(false) }
-    var showLyrics by rememberSaveable { mutableStateOf(false) }
     var showCommunity by rememberSaveable { mutableStateOf(false) }
     var devicesFromSettings by rememberSaveable { mutableStateOf(false) }
     var entry by remember { mutableStateOf<CatalogEntry?>(null) }
@@ -188,9 +180,7 @@ internal fun EngineScreen(model: EngineViewModel) {
             modifier = Modifier.imePadding(),
             bottomBar = {
                 Column {
-                    if (playerOpen && now.track != null) {
-                        PlayerBar(now, model, account.user != null, qq.authorized, account = login)
-                    } else if (now.track != null) {
+                    if (!playerOpen && now.track != null) {
                         MiniPlayer(now, model, open = { playerOpen = true }, login = login,
                             qqAuthorized = qq.authorized, loggedIn = account.user != null, withNavigation = !subpage)
                     }
@@ -218,7 +208,11 @@ internal fun EngineScreen(model: EngineViewModel) {
                 }
             }
         ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding)) {
+            if (playerOpen && now.track != null) {
+                Box(Modifier.fillMaxSize().padding(padding)) {
+                    NowPlayingScreen(now, model, account.user != null, qq.authorized, back, login, trackActions)
+                }
+            } else Column(Modifier.fillMaxSize().padding(padding)) {
                 val title = when {
                     playerOpen -> "正在播放"
                     entry != null -> entry?.category?.label.orEmpty()
@@ -243,17 +237,6 @@ internal fun EngineScreen(model: EngineViewModel) {
                 val catalogEntry = entry
                 val cloudPlaylist = playlist
                 when {
-                    playerOpen -> now.track?.let { track ->
-                        Column(Modifier.fillMaxSize()) {
-                            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(!showLyrics, { showLyrics = false }, { ActionLabel(R.drawable.ic_disc, "封面") })
-                                FilterChip(showLyrics, { showLyrics = true }, { ActionLabel(R.drawable.ic_lyrics, "歌词") },
-                                    enabled = track.provider != Provider.BILIBILI)
-                            }
-                            if (showLyrics && track.provider != Provider.BILIBILI) LyricPage(track, now.position, model)
-                            else PlayerArtwork(track, trackActions)
-                        }
-                    }
                     catalogEntry != null -> CatalogDetailPage(catalogEntry, model, trackActions)
                     cloudPlaylist != null -> CloudDetailPage(cloudPlaylist, model, trackActions)
                     route == Subpage.SEARCH -> SearchPanel(catalog, searchSeed, model, { entry = it }, trackActions)
@@ -428,25 +411,6 @@ private fun MiniPlayer(now: NowPlaying, model: EngineViewModel, open: () -> Unit
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PlayerArtwork(track: Track, actions: (Track) -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 18.dp, horizontal = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val coverSize = (maxWidth - 48.dp).coerceIn(148.dp, 300.dp)
-            Box(Modifier.clip(MaterialTheme.shapes.extraLarge)
-                .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer,
-                    MaterialTheme.colorScheme.tertiaryContainer))).padding(18.dp)) {
-                Cover(track.artwork, coverSize)
-            }
-        }
-        Text(track.title, style = MaterialTheme.typography.headlineSmall,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        if (track.artist.isNotBlank()) Status(track.artist)
-        if (track.provider != Provider.BILIBILI) TextButton(onClick = { actions(track) }) { ActionLabel(R.drawable.ic_more, "曲目操作") }
     }
 }
 
@@ -637,72 +601,6 @@ private fun QqDialog(state: QqState, model: EngineViewModel) {
             TextButton(onClick = { model.startQq(channel) }) { Text("生成二维码") }
         }
     }, dismissButton = { TextButton(onClick = model::closeQq) { Text("取消") } })
-}
-
-@Composable
-private fun PlayerBar(now: NowPlaying, model: EngineViewModel, loggedIn: Boolean, qq: Boolean, account: () -> Unit) {
-    val track = now.track ?: return
-    var menu by remember { mutableStateOf(false) }
-    var dragging by remember(track) { mutableStateOf(false) }
-    var seek by remember(track) { mutableFloatStateOf(0f) }
-    val stream = now.stream
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.navigationBarsPadding().padding(horizontal = 24.dp).padding(top = 18.dp, bottom = 16.dp)) {
-            Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 2)
-            if (stream != null && now.ready && !now.loading) {
-                val tier = if (stream.tier == "dolby") "杜比全景声源" else qualityName(stream.tier, stream.source)
-                Status(listOf(stream.source.label, tier, stream.sourceTitle).filter { it.isNotBlank() }.joinToString(" · "))
-            }
-            if (now.loading) Status("正在加载音源")
-            now.notice?.let { Status(it) }
-            if (now.duration > 0) {
-                Slider(value = if (dragging) seek else now.position.toFloat().coerceIn(0f, now.duration.toFloat()),
-                    onValueChange = { dragging = true; seek = it },
-                    onValueChangeFinished = { model.seek(seek.toLong()); dragging = false },
-                    valueRange = 0f..now.duration.toFloat(), modifier = Modifier.fillMaxWidth())
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Status(playTime(if (dragging) seek.toLong() else now.position))
-                    Status(playTime(now.duration))
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalIconButton(onClick = { model.move(-1) }) {
-                    Icon(painterResource(R.drawable.ic_previous), "上一首")
-                }
-                FilledIconButton(modifier = Modifier.size(58.dp), onClick = {
-                    if (!loggedIn) account() else if (track.provider == Provider.QQ && !qq) model.openQq() else model.toggle()
-                }, enabled = !now.loading) {
-                    val (icon, action) = when {
-                        !loggedIn -> R.drawable.ic_login to "登录播放"
-                        track.provider == Provider.QQ && !qq -> R.drawable.ic_qr to "连接 QQ"
-                        now.playing -> R.drawable.ic_pause to "暂停"
-                        else -> R.drawable.ic_play to "播放"
-                    }
-                    Icon(painterResource(icon), action, Modifier.size(28.dp))
-                }
-                FilledTonalIconButton(onClick = { model.move(1) }) {
-                    Icon(painterResource(R.drawable.ic_next), "下一首")
-                }
-                Box {
-                    IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_quality), "音质") }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        (listOf("auto") + track.provider.tiers).forEach {
-                            val available = it != "vivid" && (it != "dolby" || now.dolby)
-                            val name = qualityName(it, track.provider)
-                            DropdownMenuItem(onClick = { menu = false; model.quality(it) }, enabled = available,
-                                text = { Text(name + if (it == "vivid") "（AV3A 暂不可用）" else if (!available) "（当前输出不可用）" else if (it == now.requested) " ✓" else "") })
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun playTime(position: Long): String {
-    val seconds = position.coerceAtLeast(0) / 1000
-    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }
 
 @Composable

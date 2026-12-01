@@ -366,6 +366,8 @@ internal class EngineViewModel @JvmOverloads constructor(
         play(PlayRequest(track))
     }
 
+    fun playbackQueue(): List<Track> = queue.toList()
+
     fun choose(track: Track) {
         val found = _catalog.value.tracks
         chooseFrom(track, if (track in found) found else listOf(track))

@@ -11,53 +11,54 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+// Neutral surfaces and restrained contrast, informed by shadcn/ui's visual language.
 internal val Light = lightColorScheme(
-    primary = Color(0xFF226B57), onPrimary = Color.White,
-    primaryContainer = Color(0xFFD1EEDD), onPrimaryContainer = Color(0xFF103D2E),
-    inversePrimary = Color(0xFF9DD5BB),
-    secondary = Color(0xFF50665B), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE0EBE2), onSecondaryContainer = Color(0xFF243D30),
-    tertiary = Color(0xFF965445), onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFFADDD2), onTertiaryContainer = Color(0xFF5F2D22),
-    background = Color(0xFFF8FAF5), onBackground = Color(0xFF1B211D),
-    surface = Color(0xFFF8FAF5), onSurface = Color(0xFF1B211D),
-    surfaceVariant = Color(0xFFDEE6DD), onSurfaceVariant = Color(0xFF526057),
-    surfaceTint = Color(0xFF226B57),
-    surfaceBright = Color(0xFFF8FAF5), surfaceDim = Color(0xFFD8DED6),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF1F5EE),
-    surfaceContainer = Color(0xFFEBF0E8), surfaceContainerHigh = Color(0xFFE5EBE2),
-    surfaceContainerHighest = Color(0xFFDEE5DC),
-    outline = Color(0xFF77877C), outlineVariant = Color(0xFFC6D2C7),
-    inverseSurface = Color(0xFF2D352F), inverseOnSurface = Color(0xFFF0F5ED),
+    primary = Color(0xFF18181B), onPrimary = Color.White,
+    primaryContainer = Color(0xFFE8EBF2), onPrimaryContainer = Color(0xFF202534),
+    inversePrimary = Color(0xFFD4D4D8),
+    secondary = Color(0xFF52525B), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFF0F1F4), onSecondaryContainer = Color(0xFF27272A),
+    tertiary = Color(0xFF345DC7), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFE5EBFC), onTertiaryContainer = Color(0xFF173468),
+    background = Color(0xFFFAFAFB), onBackground = Color(0xFF18181B),
+    surface = Color(0xFFFAFAFB), onSurface = Color(0xFF18181B),
+    surfaceVariant = Color(0xFFF0F0F3), onSurfaceVariant = Color(0xFF65656F),
+    surfaceTint = Color(0xFF71717A),
+    surfaceBright = Color.White, surfaceDim = Color(0xFFE1E1E6),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF5F5F7),
+    surfaceContainer = Color(0xFFF0F0F3), surfaceContainerHigh = Color(0xFFEAEAEF),
+    surfaceContainerHighest = Color(0xFFE2E2E8),
+    outline = Color(0xFF85858F), outlineVariant = Color(0xFFE1E1E7),
+    inverseSurface = Color(0xFF27272A), inverseOnSurface = Color(0xFFFAFAFA),
     error = Color(0xFFBA1A1A), onError = Color.White,
     errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002)
 )
 
 internal val Dark = darkColorScheme(
-    primary = Color(0xFF9DD5BB), onPrimary = Color(0xFF073B29),
-    primaryContainer = Color(0xFF24513E), onPrimaryContainer = Color(0xFFBCEBD0),
-    inversePrimary = Color(0xFF226B57),
-    secondary = Color(0xFFB8CCBD), onSecondary = Color(0xFF24392D),
-    secondaryContainer = Color(0xFF354B3E), onSecondaryContainer = Color(0xFFD8E9DB),
-    tertiary = Color(0xFFF2B5A3), onTertiary = Color(0xFF592C20),
-    tertiaryContainer = Color(0xFF723F32), onTertiaryContainer = Color(0xFFFFDCD0),
-    background = Color(0xFF101712), onBackground = Color(0xFFE1E9DF),
-    surface = Color(0xFF101712), onSurface = Color(0xFFE1E9DF),
-    surfaceVariant = Color(0xFF404D43), onSurfaceVariant = Color(0xFFB9C6BA),
-    surfaceTint = Color(0xFF9DD5BB),
-    surfaceBright = Color(0xFF354037), surfaceDim = Color(0xFF101712),
-    surfaceContainerLowest = Color(0xFF0C120E), surfaceContainerLow = Color(0xFF182019),
-    surfaceContainer = Color(0xFF1D271F), surfaceContainerHigh = Color(0xFF283229),
-    surfaceContainerHighest = Color(0xFF333E34),
-    outline = Color(0xFF84978A), outlineVariant = Color(0xFF3F5044),
-    inverseSurface = Color(0xFFE1E9DF), inverseOnSurface = Color(0xFF2B342D),
+    primary = Color(0xFFFAFAFA), onPrimary = Color(0xFF18181B),
+    primaryContainer = Color(0xFF2B3040), onPrimaryContainer = Color(0xFFE2E7F4),
+    inversePrimary = Color(0xFF27272A),
+    secondary = Color(0xFFA1A1AA), onSecondary = Color(0xFF18181B),
+    secondaryContainer = Color(0xFF26262D), onSecondaryContainer = Color(0xFFE4E4E7),
+    tertiary = Color(0xFFACC4FF), onTertiary = Color(0xFF12295A),
+    tertiaryContainer = Color(0xFF23385D), onTertiaryContainer = Color(0xFFDCE6FF),
+    background = Color(0xFF111114), onBackground = Color(0xFFF4F4F5),
+    surface = Color(0xFF111114), onSurface = Color(0xFFF4F4F5),
+    surfaceVariant = Color(0xFF28282F), onSurfaceVariant = Color(0xFFA6A6B0),
+    surfaceTint = Color(0xFFA1A1AA),
+    surfaceBright = Color(0xFF38383F), surfaceDim = Color(0xFF111114),
+    surfaceContainerLowest = Color(0xFF0C0C0E), surfaceContainerLow = Color(0xFF19191E),
+    surfaceContainer = Color(0xFF212127), surfaceContainerHigh = Color(0xFF292930),
+    surfaceContainerHighest = Color(0xFF34343C),
+    outline = Color(0xFF8A8A96), outlineVariant = Color(0xFF32323B),
+    inverseSurface = Color(0xFFE4E4E7), inverseOnSurface = Color(0xFF27272A),
     error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6)
 )
 
 internal val EngineShapes = Shapes(
-    small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp), extraLarge = RoundedCornerShape(32.dp)
+    small = RoundedCornerShape(8.dp), medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp), extraLarge = RoundedCornerShape(24.dp)
 )
 
 internal val EngineTypography = Typography(
