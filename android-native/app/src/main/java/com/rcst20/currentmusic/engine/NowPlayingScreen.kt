@@ -45,13 +45,13 @@ internal fun NowPlayingScreen(
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = close) { Icon(painterResource(R.drawable.ic_back), "返回") }
+                IconButton(onClick = close, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) { Icon(painterResource(R.drawable.ic_back), "返回") }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("正在播放", style = MaterialTheme.typography.labelLarge)
                     Text(track.provider.label, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = { actions(track) }, enabled = track.provider != Provider.BILIBILI) {
+                IconButton(onClick = { actions(track) }, enabled = track.provider != Provider.BILIBILI, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) {
                     Icon(painterResource(R.drawable.ic_more), "曲目操作")
                 }
             }
@@ -113,7 +113,7 @@ internal fun NowPlayingScreen(
                 }
                 Surface(onClick = { qualityOpen = false; model.quality(tier) }, enabled = available,
                     color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth()) {
+                    modifier = Modifier.fillMaxWidth().apiHelp(ApiTopic.QUALITY)) {
                     Row(Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         RadioButton(selected, onClick = null, enabled = available)
@@ -140,7 +140,7 @@ internal fun NowPlayingScreen(
                 val selected = item.provider == track.provider && item.id == track.id
                 Surface(onClick = { model.chooseFrom(item, queue); queueOpen = false },
                     color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth()) {
+                    modifier = Modifier.fillMaxWidth().apiHelp(ApiTopic.QUEUE)) {
                     Row(Modifier.padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Cover(item.artwork, 44.dp)
@@ -212,7 +212,7 @@ private fun PlaybackDetails(
             onValueChange = { seeking = true; position = it },
             onValueChangeFinished = { model.seek(position.toLong()); seeking = false },
             enabled = now.duration > 0 && stream != null, valueRange = 0f..duration,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).apiHelp(ApiTopic.QUEUE))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(playbackTime(if (seeking) position.toLong() else now.position),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -221,7 +221,7 @@ private fun PlaybackDetails(
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { model.move(-1) }, enabled = previous, modifier = Modifier.size(52.dp)) {
+            IconButton(onClick = { model.move(-1) }, enabled = previous, modifier = Modifier.size(52.dp).apiHelp(ApiTopic.QUEUE)) {
                 Icon(painterResource(R.drawable.ic_previous), "上一首", Modifier.size(30.dp))
             }
             FilledIconButton(onClick = {
@@ -230,7 +230,7 @@ private fun PlaybackDetails(
                     track.provider == Provider.QQ && !qqAuthorized -> model.openQq()
                     else -> model.toggle()
                 }
-            }, enabled = !now.loading, shape = CircleShape, modifier = Modifier.size(72.dp)) {
+            }, enabled = !now.loading, shape = CircleShape, modifier = Modifier.size(72.dp).apiHelp(ApiTopic.PLAYBACK)) {
                 val (icon, label) = when {
                     !loggedIn -> R.drawable.ic_login to "登录播放"
                     track.provider == Provider.QQ && !qqAuthorized -> R.drawable.ic_qr to "连接 QQ"
@@ -239,7 +239,7 @@ private fun PlaybackDetails(
                 }
                 Icon(painterResource(icon), label, Modifier.size(30.dp))
             }
-            IconButton(onClick = { model.move(1) }, enabled = next, modifier = Modifier.size(52.dp)) {
+            IconButton(onClick = { model.move(1) }, enabled = next, modifier = Modifier.size(52.dp).apiHelp(ApiTopic.QUEUE)) {
                 Icon(painterResource(R.drawable.ic_next), "下一首", Modifier.size(30.dp))
             }
         }
@@ -253,11 +253,11 @@ private fun PlayerTools(lyrics: Boolean, lyricsAvailable: Boolean, toggleLyrics:
     Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
         TextButton(onClick = toggleLyrics, enabled = lyricsAvailable,
             colors = ButtonDefaults.textButtonColors(contentColor = if (lyrics) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant)) {
+                else MaterialTheme.colorScheme.onSurfaceVariant), modifier = Modifier.apiHelp(ApiTopic.LYRICS)) {
             ActionLabel(if (lyrics) R.drawable.ic_disc else R.drawable.ic_lyrics, if (lyrics) "封面" else "歌词")
         }
-        TextButton(onClick = quality) { ActionLabel(R.drawable.ic_quality, "音质") }
-        TextButton(onClick = queue) { ActionLabel(R.drawable.ic_library, "队列") }
+        TextButton(onClick = quality, modifier = Modifier.apiHelp(ApiTopic.QUALITY)) { ActionLabel(R.drawable.ic_quality, "音质") }
+        TextButton(onClick = queue, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) { ActionLabel(R.drawable.ic_library, "队列") }
     }
 }
 

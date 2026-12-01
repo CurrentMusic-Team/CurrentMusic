@@ -35,7 +35,7 @@ internal fun UpdateEntry() {
                 message = "检查更新失败，请稍后重试"
             } finally { loading = false }
         }
-    }) { ActionLabel(R.drawable.ic_download, "检查更新 · v${updates.versionName}") }
+    }, modifier = Modifier.apiHelp(ApiTopic.UPDATES)) { ActionLabel(R.drawable.ic_download, "检查更新 · v${updates.versionName}") }
 
     val release = latest
     if (release != null || message != null) AlertDialog(
@@ -65,10 +65,10 @@ internal fun UpdateEntry() {
                         } finally { loading = false }
                     }
                 }
-            }) { Text(if (release == null) "确定" else if (prepared != null) "安装" else "下载并安装") }
+            }, modifier = Modifier.apiHelp(ApiTopic.UPDATES)) { Text(if (release == null) "确定" else if (prepared != null) "安装" else "下载并安装") }
         },
         dismissButton = {
-            if (release != null) TextButton(enabled = !loading, onClick = { latest = null; prepared = null; message = null }) {
+            if (release != null) TextButton(enabled = !loading, onClick = { latest = null; prepared = null; message = null }, modifier = Modifier.apiHelp(ApiTopic.UPDATES)) {
                 Text("稍后")
             }
         }

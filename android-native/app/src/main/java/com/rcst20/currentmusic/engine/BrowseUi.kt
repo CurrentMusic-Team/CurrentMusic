@@ -1,7 +1,6 @@
 package com.rcst20.currentmusic.engine
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,7 +86,7 @@ internal fun PlatformTabs(provider: Provider, change: (Provider) -> Unit, option
         contentPadding = PaddingValues(horizontal = 16.dp)) {
         items(options) { item ->
             FilterChip(selected = item == provider, onClick = { change(item) },
-                shape = RoundedCornerShape(18.dp), label = { Text(item.label) })
+                shape = RoundedCornerShape(18.dp), label = { Text(item.label) }, modifier = Modifier.apiHelp(ApiTopic.platform(item)))
         }
     }
 }
@@ -100,7 +99,7 @@ internal fun HomePage(provider: Provider, user: User?, model: EngineViewModel, s
     Column(Modifier.fillMaxSize()) {
         PlatformTabs(provider, model::provider)
         if (provider == Provider.QQ || provider == Provider.BILIBILI) {
-            TextButton(onClick = search, modifier = Modifier.padding(horizontal = 16.dp)) { Text("搜索${provider.label}") }
+            TextButton(onClick = search, modifier = Modifier.padding(horizontal = 16.dp).apiHelp(ApiTopic.platform(provider))) { Text("搜索${provider.label}") }
             return@Column
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -138,7 +137,7 @@ internal fun DiscoverPage(provider: Provider, model: EngineViewModel, search: (S
                     item {
                         FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             content.keywords.take(14).forEach { word ->
-                                FilterChip(false, { search(word) }, { Text(word, maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                                FilterChip(false, { search(word) }, { Text(word, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.apiHelp(ApiTopic.platform(provider)))
                             }
                         }
                     }
@@ -148,7 +147,7 @@ internal fun DiscoverPage(provider: Provider, model: EngineViewModel, search: (S
                     items(content.charts.take(30)) { entry -> CatalogRow(entry, open) }
                 }
                 if (content.keywords.isEmpty() && content.charts.isEmpty()) {
-                    item { TextButton(onClick = { search("") }, modifier = Modifier.padding(horizontal = 16.dp)) {
+                    item { TextButton(onClick = { search("") }, modifier = Modifier.padding(horizontal = 16.dp).apiHelp(ApiTopic.platform(provider))) {
                         Text("搜索${provider.label}")
                     } }
                 }
@@ -163,7 +162,7 @@ internal fun SearchCategories(provider: Provider, category: Category, change: (C
     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(horizontal = 16.dp)) {
         items(Category.entries) { entry ->
-            FilterChip(category == entry, { change(entry) }, { Text(entry.label) })
+            FilterChip(category == entry, { change(entry) }, { Text(entry.label) }, modifier = Modifier.apiHelp(ApiTopic.platform(provider)))
         }
     }
 }
@@ -207,7 +206,7 @@ internal fun CatalogDetailPage(entry: CatalogEntry, model: EngineViewModel, acti
 internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, open: (CloudPlaylist) -> Unit,
     actions: (Track) -> Unit) {
     if (user == null) {
-        Button(onClick = login, modifier = Modifier.padding(16.dp)) { Text("登录查看歌单") }
+        Button(onClick = login, modifier = Modifier.padding(16.dp).apiHelp(ApiTopic.LOGIN)) { Text("登录查看歌单") }
         return
     }
     var provider by remember { mutableStateOf(Provider.NETEASE) }
@@ -225,25 +224,25 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
         LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(horizontal = 16.dp)) {
             items(listOf("auto" to "账号默认", "aggregate" to "流声聚合", "native" to "App 歌单")) { (id, label) ->
-                FilterChip(id == source, { source = id }, { Text(label) })
+                FilterChip(id == source, { source = id }, { Text(label) }, modifier = Modifier.apiHelp(ApiTopic.LIBRARY))
             }
         }
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!selected, { selected = false }, { Text("我的歌单") })
-            FilterChip(selected, { selected = true }, { Text("我喜欢") })
+            FilterChip(!selected, { selected = false }, { Text("我的歌单") }, modifier = Modifier.apiHelp(ApiTopic.LIBRARY))
+            FilterChip(selected, { selected = true }, { Text("我喜欢") }, modifier = Modifier.apiHelp(ApiTopic.FAVORITES))
         }
         LazyColumn(Modifier.fillMaxSize()) {
             if (!selected) item {
                 Row(Modifier.padding(horizontal = 12.dp)) {
-                    TextButton(onClick = { form = "new" }) { ActionLabel(R.drawable.ic_add, "新建歌单") }
-                    TextButton(onClick = { form = "import" }) { ActionLabel(R.drawable.ic_import, "导入歌单") }
+                    TextButton(onClick = { form = "new" }, modifier = Modifier.apiHelp(ApiTopic.NEW_PLAYLIST)) { ActionLabel(R.drawable.ic_add, "新建歌单") }
+                    TextButton(onClick = { form = "import" }, modifier = Modifier.apiHelp(ApiTopic.IMPORT_PLAYLIST)) { ActionLabel(R.drawable.ic_import, "导入歌单") }
                 }
             }
             if (result.pending || result.error != null) item { LoadNotice(result.pending, result.error) { retry++ } }
             result.data?.playlists?.let { page ->
                 items(page.items, key = { it.id }) { entry ->
                     ListItem(headlineContent = { Text(entry.name) }, leadingContent = { Cover(entry.cover, 48.dp) },
-                        modifier = Modifier.clickable { open(entry) })
+                        modifier = Modifier.helpClickable(ApiTopic.PLAYLIST_DETAIL) { open(entry) })
                 }
                 if (page.items.isEmpty()) item { LoadNotice(false, "暂无歌单") }
                 if (page.next != null) item { MoreButton { pageLimit++ } }
@@ -299,7 +298,7 @@ internal fun DevicesPage(user: User?, model: EngineViewModel) {
         items(state.data.orEmpty(), key = { it.id }) { session ->
             ListItem(headlineContent = { Text(session.name) },
                 supportingContent = { if (session.current) Text("当前设备") },
-                trailingContent = { if (!session.current) TextButton(onClick = { pending = session }) { Text("退出") } })
+                trailingContent = { if (!session.current) TextButton(onClick = { pending = session }, modifier = Modifier.apiHelp(ApiTopic.REVOKE_DEVICE)) { Text("退出") } })
         }
     }
     pending?.let { device ->
@@ -314,14 +313,15 @@ internal fun DevicesPage(user: User?, model: EngineViewModel) {
                         catch (e: ApiError) { error = e.message }
                         finally { busy = false }
                     }
-                }) { Text("退出设备") }
+                }, modifier = Modifier.apiHelp(ApiTopic.REVOKE_DEVICE)) { Text("退出设备") }
             },
-            dismissButton = { TextButton(enabled = !busy, onClick = { pending = null; error = null }) { Text("取消") } })
+            dismissButton = { TextButton(enabled = !busy, onClick = { pending = null; error = null }, modifier = Modifier.apiHelp(ApiTopic.REVOKE_DEVICE)) { Text("取消") } })
     }
 }
 
 @Composable
 internal fun TrackActions(track: Track, model: EngineViewModel, dismiss: () -> Unit) {
+    val docsContext = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var choosing by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -345,17 +345,19 @@ internal fun TrackActions(track: Track, model: EngineViewModel, dismiss: () -> U
 
     AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(track.title, maxLines = 2) }, text = {
         Column {
+            TextButton(onClick = { docsContext.openApiDocs(ApiTopic.PLAYBACK) },
+                modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) { ActionLabel(R.drawable.ic_book, "如何调用它？") }
             if (!choosing && track.provider in listOf(Provider.NETEASE, Provider.KUGOU)) {
-                TextButton(enabled = !busy, onClick = { submit { model.setFavorite(track, true) } }) { ActionLabel(R.drawable.ic_heart, "加入我喜欢") }
-                TextButton(enabled = !busy, onClick = { submit { model.setFavorite(track, false) } }) { Text("移出我喜欢") }
+                TextButton(enabled = !busy, onClick = { submit { model.setFavorite(track, true) } }, modifier = Modifier.apiHelp(ApiTopic.FAVORITES)) { ActionLabel(R.drawable.ic_heart, "加入我喜欢") }
+                TextButton(enabled = !busy, onClick = { submit { model.setFavorite(track, false) } }, modifier = Modifier.apiHelp(ApiTopic.FAVORITES)) { Text("移出我喜欢") }
             }
             if (!choosing) {
-                TextButton(onClick = { choosing = true }, enabled = !busy) { ActionLabel(R.drawable.ic_add, "添加到流声聚合歌单") }
+                TextButton(onClick = { choosing = true }, enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.ADD_TRACK)) { ActionLabel(R.drawable.ic_add, "添加到流声聚合歌单") }
             } else {
                 LazyColumn(Modifier.height(220.dp)) {
                     if (result.pending || result.error != null) item { LoadNotice(result.pending, result.error) }
                     items(result.data?.items.orEmpty()) { playlist ->
-                        TextButton(enabled = !busy, onClick = { submit { model.addTrack(track, playlist) } }) { Text(playlist.name) }
+                        TextButton(enabled = !busy, onClick = { submit { model.addTrack(track, playlist) } }, modifier = Modifier.apiHelp(ApiTopic.ADD_TRACK)) { Text(playlist.name) }
                     }
                     if (result.data?.items?.isEmpty() == true) item { LoadNotice(false, "请先在歌单页新建聚合歌单") }
                     if (result.data?.next != null) item { MoreButton { playlistPage++ } }
@@ -363,7 +365,7 @@ internal fun TrackActions(track: Track, model: EngineViewModel, dismiss: () -> U
             }
             error?.let { Status(it, true) }
         }
-    }, confirmButton = { TextButton(onClick = dismiss, enabled = !busy) { Text("关闭") } })
+    }, confirmButton = { TextButton(onClick = dismiss, enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.ADD_TRACK)) { Text("关闭") } })
 }
 
 @Composable
@@ -387,8 +389,8 @@ private fun TextFormDialog(title: String, label: String, limit: Int, close: () -
                 catch (e: ApiError) { error = e.message }
                 finally { pending = false }
             }
-        }) { Text("确定") }
-    }, dismissButton = { TextButton(onClick = close, enabled = !pending) { Text("取消") } })
+        }, modifier = Modifier.apiHelp(if (title == "导入歌单") ApiTopic.IMPORT_PLAYLIST else ApiTopic.NEW_PLAYLIST)) { Text("确定") }
+    }, dismissButton = { TextButton(onClick = close, enabled = !pending, modifier = Modifier.apiHelp(if (title == "导入歌单") ApiTopic.IMPORT_PLAYLIST else ApiTopic.NEW_PLAYLIST)) { Text("取消") } })
 }
 
 @Composable
@@ -414,7 +416,7 @@ private fun LazyListScope.section(title: String, tracks: List<Track>, model: Eng
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(tracks.take(16)) { track ->
                 Surface(onClick = { model.chooseFrom(track, tracks) }, shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(156.dp)) {
+                    color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(156.dp).apiHelp(ApiTopic.PLAYBACK)) {
                     Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Cover(track.artwork, 140.dp)
                         Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 5.dp))
@@ -450,7 +452,7 @@ private fun CatalogShelf(rows: List<CatalogEntry>, open: (CatalogEntry) -> Unit)
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(rows.take(18)) { entry ->
             Surface(onClick = { open(entry) }, shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(156.dp)) {
+                color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(156.dp).apiHelp(ApiTopic.platform(entry.provider))) {
                 Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Cover(entry.artwork, 140.dp)
                     Text(entry.name, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
@@ -469,7 +471,7 @@ private fun CatalogRow(entry: CatalogEntry, open: (CatalogEntry) -> Unit) {
         supportingContent = { Text(entry.category.label) },
         trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null, tint = MaterialTheme.colorScheme.outline) },
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 3.dp).clip(MaterialTheme.shapes.medium)
-            .clickable { open(entry) })
+            .helpClickable(ApiTopic.platform(entry.provider)) { open(entry) })
 }
 
 @Composable
@@ -478,12 +480,12 @@ internal fun TrackRow(track: Track, play: () -> Unit, actions: ((Track) -> Unit)
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         supportingContent = { if (track.artist.isNotBlank()) Text(track.artist, maxLines = 1) },
         leadingContent = { Cover(track.artwork, 48.dp) },
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp).clip(MaterialTheme.shapes.medium).clickable(onClick = play),
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp).clip(MaterialTheme.shapes.medium).helpClickable(ApiTopic.PLAYBACK, onClick = play),
         trailingContent = {
             Row {
-                IconButton(onClick = play) { Icon(painterResource(R.drawable.ic_play), "播放") }
+                IconButton(onClick = play, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) { Icon(painterResource(R.drawable.ic_play), "播放") }
                 if (actions != null && track.provider != Provider.BILIBILI) {
-                    IconButton(onClick = { actions(track) }) { Icon(painterResource(R.drawable.ic_more), "曲目操作") }
+                    IconButton(onClick = { actions(track) }, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) { Icon(painterResource(R.drawable.ic_more), "曲目操作") }
                 }
             }
         })
@@ -491,7 +493,7 @@ internal fun TrackRow(track: Track, play: () -> Unit, actions: ((Track) -> Unit)
 
 @Composable
 private fun MoreButton(more: () -> Unit) {
-    TextButton(onClick = more, modifier = Modifier.padding(horizontal = 12.dp)) { Text("加载更多") }
+    TextButton(onClick = more, modifier = Modifier.padding(horizontal = 12.dp).apiHelp()) { Text("加载更多") }
 }
 
 @Composable
@@ -500,7 +502,7 @@ private fun LoadNotice(pending: Boolean, error: String?, retry: (() -> Unit)? = 
         verticalAlignment = Alignment.CenterVertically) {
         if (pending) CircularProgressIndicator(Modifier.size(24.dp))
         else error?.let { Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium) }
-        if (!pending && error != null && retry != null) TextButton(onClick = retry) { Text("重试") }
+        if (!pending && error != null && retry != null) TextButton(onClick = retry, modifier = Modifier.apiHelp()) { Text("重试") }
     }
 }
 
@@ -546,7 +548,7 @@ internal fun PlatformAccountPage(provider: Provider, user: User?, model: EngineV
                 !connection.enabled -> Status("服务端暂未开放${provider.label}绑定")
                 connection.bound -> {
                     Text(connection.name.ifBlank { "已绑定${provider.label}" }, style = MaterialTheme.typography.titleLarge)
-                    TextButton(enabled = !request, onClick = { confirm = true }) { Text("解除绑定") }
+                    TextButton(enabled = !request, onClick = { confirm = true }, modifier = Modifier.apiHelp(if (provider == Provider.KUGOU) ApiTopic.KUGOU_BIND else ApiTopic.NCM_BIND)) { Text("解除绑定") }
                 }
                 else -> {
                     OutlinedTextField(phone, { phone = it.filter(Char::isDigit).take(11) }, label = { Text("中国大陆手机号") },
@@ -557,7 +559,7 @@ internal fun PlatformAccountPage(provider: Provider, user: User?, model: EngineV
                             sentFor = phone
                             feedback = "验证码已发送"
                         }
-                    }) { Text("发送验证码") }
+                    }, modifier = Modifier.apiHelp(if (provider == Provider.KUGOU) ApiTopic.KUGOU_BIND else ApiTopic.NCM_BIND)) { Text("发送验证码") }
                     OutlinedTextField(code, { code = it.filter(Char::isDigit).take(8) }, label = { Text("短信验证码") },
                         singleLine = true, enabled = !request, modifier = Modifier.fillMaxWidth())
                     Button(enabled = !request && sentFor.isNotBlank() && sentFor == phone && code.length >= 4, onClick = {
@@ -568,7 +570,7 @@ internal fun PlatformAccountPage(provider: Provider, user: User?, model: EngineV
                             code = ""
                             refresh++
                         }
-                    }) { Text("登录并绑定") }
+                    }, modifier = Modifier.apiHelp(if (provider == Provider.KUGOU) ApiTopic.KUGOU_BIND else ApiTopic.NCM_BIND)) { Text("登录并绑定") }
                 }
             }
         }
@@ -580,8 +582,8 @@ internal fun PlatformAccountPage(provider: Provider, user: User?, model: EngineV
             TextButton(enabled = !request, onClick = {
                 confirm = false
                 perform { model.unbind(provider); refresh++ }
-            }) { Text("解绑") }
-        }, dismissButton = { TextButton(onClick = { confirm = false }) { Text("取消") } })
+            }, modifier = Modifier.apiHelp(if (provider == Provider.KUGOU) ApiTopic.KUGOU_BIND else ApiTopic.NCM_BIND)) { Text("解绑") }
+        }, dismissButton = { TextButton(onClick = { confirm = false }, modifier = Modifier.apiHelp(if (provider == Provider.KUGOU) ApiTopic.KUGOU_BIND else ApiTopic.NCM_BIND)) { Text("取消") } })
 }
 
 @Composable
@@ -599,7 +601,7 @@ internal fun LyricPage(track: Track, position: Long, model: EngineViewModel) {
         items(lines.size) { i ->
             val line = lines[i]
             val palette = if (i == current) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-            Column(Modifier.fillMaxWidth().clickable { model.seek(line.start) }.padding(vertical = 6.dp)) {
+            Column(Modifier.fillMaxWidth().helpClickable(ApiTopic.LYRICS) { model.seek(line.start) }.padding(vertical = 6.dp)) {
                 Text(line.text, color = palette, style = MaterialTheme.typography.titleLarge,
                     fontWeight = if (i == current) FontWeight.Bold else FontWeight.Normal)
                 if (line.translation.isNotBlank()) Text(line.translation, color = palette, style = MaterialTheme.typography.bodySmall)
@@ -624,7 +626,7 @@ internal fun CommunityPage(user: User?, model: EngineViewModel) {
         result.data?.let { page ->
             items(page.items.distinctBy { it.id }, key = { it.id }) { post ->
                 Surface(onClick = { expanded = post }, shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                    color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().apiHelp(ApiTopic.COMMUNITY)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         ActionLabel(R.drawable.ic_user, post.author)
                         if (post.title.isNotBlank()) Text(post.title, style = MaterialTheme.typography.titleMedium)
@@ -647,6 +649,6 @@ internal fun CommunityPage(user: User?, model: EngineViewModel) {
                     item { ActionLabel(R.drawable.ic_user, post.author) }
                     item { Text(post.body) }
                 }
-            }, confirmButton = { TextButton(onClick = { expanded = null }) { Text("关闭") } })
+            }, confirmButton = { TextButton(onClick = { expanded = null }, modifier = Modifier.apiHelp(ApiTopic.COMMUNITY)) { Text("关闭") } })
     }
 }

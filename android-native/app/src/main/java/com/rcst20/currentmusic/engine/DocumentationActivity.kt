@@ -1,0 +1,189 @@
+package com.rcst20.currentmusic.engine
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+
+/** Public documentation only. This Activity receives no account token, cookie or media URL. */
+class DocumentationActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val topic = ApiTopic.entries.firstOrNull { it.name == intent.getStringExtra("topic") } ?: ApiTopic.OVERVIEW
+        setContent {
+            val choice = remember { getSharedPreferences("engine_style", MODE_PRIVATE).getString("theme", "SYSTEM") }
+            val dark = when (choice) { "DARK" -> true; "LIGHT" -> false; else -> isSystemInDarkTheme() }
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+            MaterialTheme(colorScheme = if (dark) Dark else Light, shapes = EngineShapes, typography = EngineTypography) {
+                DocumentationPage(topic, ::finish)
+            }
+        }
+    }
+}
+
+private fun isDocumentUrl(value: String): Boolean {
+    val uri = Uri.parse(value)
+    return uri.scheme == "https" && uri.host == "music.20110208.xyz" &&
+        uri.port in listOf(-1, 443) && uri.userInfo == null &&
+        (uri.path == "/api-docs" || uri.path?.startsWith("/api-docs/") == true)
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun DocumentationPage(topic: ApiTopic, close: () -> Unit) {
+    val context = LocalContext.current
+    var localChapter by rememberSaveable { mutableStateOf(topic.local.isNotBlank()) }
+    var currentUrl by rememberSaveable { mutableStateOf(topic.url) }
+    var progress by remember { mutableIntStateOf(0) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var web by remember { mutableStateOf<WebView?>(null) }
+    val openExternal: (String) -> Unit = { value ->
+        val uri = Uri.parse(value)
+        if (uri.scheme == "https" && uri.userInfo == null) {
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)) }
+                .onFailure { error = "没有可打开此链接的浏览器" }
+        }
+    }
+    val back: () -> Unit = {
+        when {
+            !localChapter && web?.canGoBack() == true -> { error = null; web?.goBack() }
+            !localChapter && topic.local.isNotBlank() -> localChapter = true
+            else -> close()
+        }
+    }
+    BackHandler(onBack = back)
+    DisposableEffect(web) {
+        val browser = web
+        onDispose { browser?.stopLoading(); browser?.destroy() }
+    }
+    Scaffold { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_back), "返回") }
+                Column(Modifier.weight(1f)) {
+                    Text(topic.title, maxLines = 1, style = MaterialTheme.typography.titleMedium)
+                    Text("流声引擎 · 开发者文档", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton(onClick = {
+                    error = null
+                    if (localChapter) localChapter = false else web?.loadUrl(ApiTopic.ENDPOINTS.url)
+                }) { Icon(painterResource(R.drawable.ic_library), "全部接口索引") }
+                IconButton(onClick = { openExternal(if (localChapter) topic.url else currentUrl) }) {
+                    Icon(painterResource(R.drawable.ic_explore), "在浏览器打开")
+                }
+                if (!localChapter) IconButton(onClick = { error = null; web?.reload() }) {
+                    Icon(painterResource(R.drawable.ic_refresh), "重新加载")
+                }
+            }
+            if (localChapter) {
+                LocalClientChapter(topic) { localChapter = false }
+            } else {
+                if (progress < 100 && error == null) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+                Box(Modifier.weight(1f)) {
+                    AndroidView(modifier = Modifier.fillMaxSize(), factory = { viewContext ->
+                        WebView(viewContext).apply {
+                            settings.apply {
+                                javaScriptEnabled = true
+                                domStorageEnabled = true
+                                allowFileAccess = false
+                                allowContentAccess = false
+                                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                javaScriptCanOpenWindowsAutomatically = false
+                                setSupportMultipleWindows(false)
+                                safeBrowsingEnabled = true
+                                builtInZoomControls = true
+                                displayZoomControls = false
+                            }
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onProgressChanged(view: WebView, newProgress: Int) { progress = newProgress }
+                            }
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                    val value = request.url.toString()
+                                    if (isDocumentUrl(value)) return false
+                                    if (request.isForMainFrame && request.hasGesture()) openExternal(value)
+                                    return true
+                                }
+                                override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                                    if (isDocumentUrl(url)) { currentUrl = url; error = null }
+                                    else { view.stopLoading(); error = "此链接不属于 API 文档，请在浏览器打开" }
+                                }
+                                override fun onReceivedError(view: WebView, request: WebResourceRequest, failure: WebResourceError) {
+                                    if (request.isForMainFrame) error = "文档暂时无法加载，请检查网络后重试"
+                                }
+                                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                                    if (request.isForMainFrame) error = "文档服务返回 ${response.statusCode}，请稍后重试"
+                                }
+                            }
+                            web = this
+                            loadUrl(currentUrl.takeIf(::isDocumentUrl) ?: topic.url)
+                        }
+                    })
+                    error?.let { message ->
+                        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                            Column(Modifier.padding(28.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(painterResource(R.drawable.ic_book), null)
+                                Text(message)
+                                Button(onClick = { error = null; web?.loadUrl(currentUrl) }) { Text("重试") }
+                                TextButton(onClick = { error = null; web?.loadUrl(ApiTopic.ENDPOINTS.url) }) { Text("打开完整接口索引") }
+                                TextButton(onClick = { openExternal(currentUrl) }) { Text("在浏览器打开") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalClientChapter(topic: ApiTopic, related: () -> Unit) {
+    val text = when (topic.local) {
+        "queue" -> "播放队列、上一首、下一首、暂停和进度由 Android Media3 在本机管理，没有独立的服务端控制接口。第三方客户端先通过播放 API 取得音源，再将媒体项加入自己的队列。拖动进度使用本机播放器 seekTo；播放地址过期时重新取流。"
+        "theme" -> "跟随系统、浅色和深色属于客户端本地设置，不会修改流声账号，也没有对应的服务端 API。第三方 Android 客户端可用系统深色模式和本地偏好存储实现；所有网络接口继续使用相同的账号认证约定。"
+        else -> "掌上客户端更新源：GET https://music.20110208.xyz/app/engine-android.json。字段包括 packageName、versionCode、versionName、fileName、size 和 sha256。下载地址为 /cm/download/{fileName}。安装前须核验文件大小、SHA-256、包名、递增版本和原签名，再交由 Android 系统安装器确认。该更新源独立于 WebView 客户端版本接口。"
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Icon(painterResource(R.drawable.ic_book), null)
+        Text(topic.title, style = MaterialTheme.typography.headlineSmall)
+        Text(text, style = MaterialTheme.typography.bodyLarge)
+        Button(onClick = related) { Text("查看关联服务端 API") }
+    }
+}
