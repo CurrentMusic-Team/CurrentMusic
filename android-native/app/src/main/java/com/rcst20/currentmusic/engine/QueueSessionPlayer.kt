@@ -47,9 +47,9 @@ internal class QueueSessionPlayer(private val backend: Player, private val runti
             .apply {
                 if (now.stream == null) {
                     setContentPositionMs(now.position)
+                    setPlayWhenReady(now.wantsPlay, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
                     if (now.loading) {
                         setPlaybackState(Player.STATE_BUFFERING)
-                        setPlayWhenReady(now.wantsPlay, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
                         setIsLoading(true)
                     }
                 }

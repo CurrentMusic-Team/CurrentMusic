@@ -83,7 +83,7 @@ internal class QueueStore(context: Context) {
             state.tracks.forEach { t -> array.put(json("provider" to t.provider.wire, "id" to t.id,
                 "title" to t.title.take(300), "artist" to t.artist.take(300), "artwork" to t.artwork.take(2048))) }
             val raw = json("schema" to 1, "owner" to owner, "tracks" to array, "index" to state.index,
-                "position" to now.position, "quality" to now.requested).toString()
+                "position" to (if (now.duration > 0 && now.position >= now.duration && !now.playing) 0L else now.position), "quality" to now.requested).toString()
             if (raw.length <= MAX_BYTES) edit.putString("queue.$owner", raw) else edit.remove("queue.$owner")
         }
         edit.apply()

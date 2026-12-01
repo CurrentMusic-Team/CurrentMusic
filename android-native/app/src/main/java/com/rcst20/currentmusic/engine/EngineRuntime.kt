@@ -429,7 +429,11 @@ internal class EngineRuntime(
         if (!start) { startupWatch?.cancel(); player?.pause(); checkpoint(); return }
         if (current.stream != null && active?.mediaId == player?.currentMediaItem?.mediaId &&
             player?.playbackState in setOf(Player.STATE_READY, Player.STATE_BUFFERING)) player?.play()
-        else if (!current.loading) play(PlayRequest(track, current.requested, current.position))
+        else if (!current.loading) {
+            val position = if (player?.playbackState == Player.STATE_ENDED ||
+                (current.duration > 0 && current.position >= current.duration)) 0L else current.position
+            play(PlayRequest(track, current.requested, position))
+        }
     }
 
     fun selectQueue(index: Int, position: Long = 0, start: Boolean = true) {
@@ -645,7 +649,9 @@ internal class EngineRuntime(
         if (_queueState.value.mode == PlayMode.ONE && nextOverride == null) {
             _now.value.track?.let { play(PlayRequest(it, requested = qualityFor(it))) }
         } else if (!move(1)) {
-            _now.update { it.copy(playing = false, loading = false) }
+            active = active?.copy(autoplay = false)
+            player?.pause()
+            _now.update { it.copy(playing = false, wantsPlay = false, loading = false) }
             checkpoint()
         }
     }
@@ -857,6 +863,8 @@ internal class EngineRuntime(
         player?.stop()
         player?.clearMediaItems()
         _now.update { it.copy(stream = null, playing = false, wantsPlay = false, loading = false, ready = false, notice = message, codec = null) }
+        notifySession()
+        checkpoint()
     }
 
     fun openQq() {
