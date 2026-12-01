@@ -24,7 +24,8 @@ from dataclasses import dataclass
 import cm_db
 from cm_client_ip import region_address
 
-LOOKUP_URL = "http://ip-api.com/json/{ip}?lang=zh-CN&fields=status,country,regionName,isp,org,as,hosting,proxy"
+LOOKUP_URL = "http://ip-api.com/json/{ip}?lang=zh-CN&fields=status,query,country,regionName,isp,org,as,hosting,proxy"
+VERIFY_URL = "https://ipwho.is/{ip}?lang=zh-CN&fields=ip,success,country_code,region,connection"
 CACHE_TTL = 180 * 86400          # 网段→属地缓存有效期
 USER_REFRESH = 6 * 3600          # 同一用户属地更新间隔
 FAIL_RETRY = 10 * 60             # 查询失败后的重试间隔（不要按 6 小时耗掉）
@@ -85,9 +86,13 @@ def init_region_tables(conn):
     CREATE TABLE IF NOT EXISTS ip_regions (
       prefix TEXT PRIMARY KEY,
       region TEXT NOT NULL,
-      ts INTEGER NOT NULL
+      ts INTEGER NOT NULL,
+      verified INTEGER NOT NULL DEFAULT 0
     );
     """)
+    if "verified" not in {row[1] for row in conn.execute("PRAGMA table_info(ip_regions)")}:
+        conn.execute("ALTER TABLE ip_regions ADD COLUMN verified INTEGER NOT NULL DEFAULT 0")
+        conn.commit()
 
 
 def prefix_of(ip: str) -> str:
@@ -123,8 +128,11 @@ def _cached(prefix: str) -> str:
         return ""
     conn = cm_db.connect()
     try:
-        r = conn.execute("SELECT region, ts FROM ip_regions WHERE prefix=?", (prefix,)).fetchone()
+        r = conn.execute("SELECT region, ts, verified FROM ip_regions WHERE prefix=?", (prefix,)).fetchone()
         if not r:
+            return ""
+        # 旧查询源曾把部分外省地址判为北京；北京结果须重新复核。
+        if r["region"] == "北京" and not r["verified"]:
             return ""
         if time.time() - int(r["ts"]) > CACHE_TTL:
             return ""
@@ -139,27 +147,56 @@ def _remember(prefix: str, region: str):
     conn = cm_db.connect()
     try:
         conn.execute(
-            "INSERT INTO ip_regions(prefix,region,ts) VALUES(?,?,?)"
-            " ON CONFLICT(prefix) DO UPDATE SET region=excluded.region, ts=excluded.ts",
+            "INSERT INTO ip_regions(prefix,region,ts,verified) VALUES(?,?,?,1)"
+            " ON CONFLICT(prefix) DO UPDATE SET region=excluded.region, ts=excluded.ts, verified=1",
             (prefix, region, int(time.time())))
         conn.commit()
     finally:
         conn.close()
 
 
+def _same_address(value, address):
+    try:
+        other = ipaddress.ip_address(value)
+        return other == address
+    except (ValueError, TypeError):
+        return False
+
+
+def _verify_beijing(address):
+    """只复核可疑的北京结果；失败时不把未经确认的北京写入缓存。"""
+    req = urllib.request.Request(VERIFY_URL.format(ip=address),
+                                 headers={"User-Agent": "CurrentMusic/1.0 (+ip-region)"})
+    with urllib.request.urlopen(req, timeout=LOOKUP_TIMEOUT) as response:
+        data = json.load(response)
+    if (not isinstance(data, dict) or data.get("success") is not True
+            or not _same_address(data.get("ip"), address) or data.get("country_code") != "CN"):
+        return "", False
+    connection = data.get("connection")
+    if isinstance(connection, dict) and looks_hosting(connection):
+        return "", True
+    region = normalize("中国", data.get("region") or "")
+    return (region if region in _CN_PROVINCES else ""), False
+
+
 def _lookup_raw(ip: str):
     """返回 (属地, 是否机房/代理出口)。查询失败返回 ("", False)，与「代理出口」区分。"""
     try:
+        address = ipaddress.ip_address(ip)
         req = urllib.request.Request(LOOKUP_URL.format(ip=ip),
                                      headers={"User-Agent": "CurrentMusic/1.0 (+ip-region)"})
         with urllib.request.urlopen(req, timeout=LOOKUP_TIMEOUT) as r:
             d = json.load(r)
-        if not isinstance(d, dict) or d.get("status") != "success":
+        if (not isinstance(d, dict) or d.get("status") != "success"
+                or not _same_address(d.get("query"), address)):
             return "", False
         if looks_hosting(d):
             # 机房/代理出口：属地是「代理在哪」，不是用户在哪 → 不标注
             return "", True
-        return normalize(d.get("country") or "", d.get("regionName") or ""), False
+        region = normalize(d.get("country") or "", d.get("regionName") or "")
+        if region == "北京":
+            return _verify_beijing(address)
+        return region, False
     except Exception:  # noqa: BLE001 外部接口异常一律静默（属地只是展示信息）
         return "", False
 
