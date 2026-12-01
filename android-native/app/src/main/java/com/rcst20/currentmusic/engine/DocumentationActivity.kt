@@ -96,7 +96,10 @@ private fun DocumentationPage(topic: ApiTopic, close: () -> Unit) {
                 }
                 IconButton(onClick = {
                     error = null
-                    if (localChapter) localChapter = false else web?.loadUrl(ApiTopic.ENDPOINTS.url)
+                    if (localChapter) {
+                        currentUrl = ApiTopic.ENDPOINTS.url
+                        localChapter = false
+                    } else web?.loadUrl(ApiTopic.ENDPOINTS.url)
                 }) { Icon(painterResource(R.drawable.ic_library), "全部接口索引") }
                 IconButton(onClick = { openExternal(if (localChapter) topic.url else currentUrl) }) {
                     Icon(painterResource(R.drawable.ic_explore), "在浏览器打开")
@@ -106,7 +109,7 @@ private fun DocumentationPage(topic: ApiTopic, close: () -> Unit) {
                 }
             }
             if (localChapter) {
-                LocalClientChapter(topic) { localChapter = false }
+                LocalClientChapter(topic) { currentUrl = topic.url; localChapter = false }
             } else {
                 if (progress < 100 && error == null) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
                 Box(Modifier.weight(1f)) {
