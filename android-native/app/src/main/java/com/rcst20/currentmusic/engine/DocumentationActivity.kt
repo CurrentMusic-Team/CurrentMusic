@@ -84,10 +84,6 @@ private fun DocumentationPage(topic: ApiTopic, close: () -> Unit) {
         }
     }
     BackHandler(onBack = back)
-    DisposableEffect(web) {
-        val browser = web
-        onDispose { browser?.stopLoading(); browser?.destroy() }
-    }
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
@@ -114,7 +110,12 @@ private fun DocumentationPage(topic: ApiTopic, close: () -> Unit) {
             } else {
                 if (progress < 100 && error == null) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
                 Box(Modifier.weight(1f)) {
-                    AndroidView(modifier = Modifier.fillMaxSize(), factory = { viewContext ->
+                    AndroidView(modifier = Modifier.fillMaxSize(),
+                        onRelease = { browser ->
+                            browser.stopLoading()
+                            browser.destroy()
+                            if (web === browser) web = null
+                        }, factory = { viewContext ->
                         WebView(viewContext).apply {
                             settings.apply {
                                 javaScriptEnabled = true
