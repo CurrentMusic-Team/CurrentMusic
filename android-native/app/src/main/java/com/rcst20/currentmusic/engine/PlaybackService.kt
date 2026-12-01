@@ -50,7 +50,11 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(false)
+        val http = DefaultHttpDataSource.Factory()
+            .setUserAgent("CurrentMusicEngineAndroid/1")
+            .setConnectTimeoutMs(12_000)
+            .setReadTimeoutMs(15_000)
+            .setAllowCrossProtocolRedirects(false)
         val sources = DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http))
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(sources)

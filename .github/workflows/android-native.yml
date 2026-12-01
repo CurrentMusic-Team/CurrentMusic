@@ -59,6 +59,8 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
           mkdir -p build/production
           cp "$apk" build/production/currentmusic-engine-pocket.apk
+          badging="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk")"
+          python3 ci/release_metadata.py "$badging" "$apk" build/production/engine-android.json
           cd build/production
           sha256sum currentmusic-engine-pocket.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4

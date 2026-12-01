@@ -130,6 +130,7 @@ internal fun EngineScreen(model: EngineViewModel) {
     var tab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     var route by rememberSaveable { mutableStateOf<Subpage?>(null) }
     var playerOpen by rememberSaveable { mutableStateOf(false) }
+    var showLyrics by rememberSaveable { mutableStateOf(false) }
     var devicesFromSettings by rememberSaveable { mutableStateOf(false) }
     var entry by remember { mutableStateOf<CatalogEntry?>(null) }
     var playlist by remember { mutableStateOf<CloudPlaylist?>(null) }
@@ -238,7 +239,17 @@ internal fun EngineScreen(model: EngineViewModel) {
                 val catalogEntry = entry
                 val cloudPlaylist = playlist
                 when {
-                    playerOpen -> now.track?.let { track -> PlayerArtwork(track, trackActions) }
+                    playerOpen -> now.track?.let { track ->
+                        Column(Modifier.fillMaxSize()) {
+                            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(!showLyrics, { showLyrics = false }, { Text("封面") })
+                                FilterChip(showLyrics, { showLyrics = true }, { Text("歌词") },
+                                    enabled = track.provider != Provider.BILIBILI)
+                            }
+                            if (showLyrics && track.provider != Provider.BILIBILI) LyricPage(track, now.position, model)
+                            else PlayerArtwork(track, trackActions)
+                        }
+                    }
                     catalogEntry != null -> CatalogDetailPage(catalogEntry, model, trackActions)
                     cloudPlaylist != null -> CloudDetailPage(cloudPlaylist, model, trackActions)
                     route == Subpage.SEARCH -> SearchPanel(catalog, searchSeed, model, { entry = it }, trackActions)
@@ -277,6 +288,8 @@ private fun SettingsPage(theme: ThemeChoice, change: (ThemeChoice) -> Unit, sign
                 FilterChip(theme == option, { change(option) }, { Text(option.label) })
             }
         }
+        SectionTitle("应用")
+        UpdateEntry()
         if (signedIn) {
             SectionTitle("账户与安全")
             ListItem(headlineContent = { Text("设备管理") }, modifier = Modifier.clickable(onClick = openDevices))

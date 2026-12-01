@@ -550,3 +550,31 @@ internal fun PlatformAccountPage(provider: Provider, user: User?, model: EngineV
             }) { Text("解绑") }
         }, dismissButton = { TextButton(onClick = { confirm = false }) { Text("取消") } })
 }
+
+@Composable
+internal fun LyricPage(track: Track, position: Long, model: EngineViewModel) {
+    var retry by remember(track) { mutableIntStateOf(0) }
+    val result = Load(track, retry) { model.lyrics(track) }
+    val lines = result.data.orEmpty()
+    val current = lines.indexOfLast { it.start <= position }
+    val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    androidx.compose.runtime.LaunchedEffect(current, lines) {
+        if (current >= 0) scroll.animateScrollToItem((current - 2).coerceAtLeast(0))
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(lines.size) { i ->
+            val line = lines[i]
+            val palette = if (i == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            Column(Modifier.fillMaxWidth().clickable { model.seek(line.start) }.padding(vertical = 6.dp)) {
+                Text(line.text, color = palette, style = if (i == current) MaterialTheme.typography.titleLarge
+                    else MaterialTheme.typography.bodyLarge)
+                if (line.translation.isNotBlank()) Text(line.translation, color = palette, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (lines.isEmpty()) item {
+            LoadNotice(result.pending, result.error ?: "这首曲目暂无歌词",
+                if (result.error != null) ({ retry++ }) else null)
+        }
+    }
+}

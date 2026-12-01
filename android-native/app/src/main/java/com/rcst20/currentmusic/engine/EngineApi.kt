@@ -111,7 +111,8 @@ internal class EngineApi(
             path.drop(1).split('/').forEach { addPathSegment(it) }
             query.forEach { (key, value) -> addQueryParameter(key, value) }
         }.build()
-        val request = Request.Builder().url(url).header("Accept", "application/json").apply {
+        val request = Request.Builder().url(url).header("Accept", "application/json")
+            .header("User-Agent", "CurrentMusicEngineAndroid/1").apply {
             token?.let { header("Authorization", "Bearer " + it) }
             qqSession?.let { header("X-QQ-Session", it) }
             method(method, body?.toString()?.toRequestBody(JSON))
@@ -264,7 +265,9 @@ internal class EngineApi(
         internal fun parseStream(base: HttpUrl, provider: Provider, data: JSONObject): Stream {
             val source = if (data.value("provider") == "bilibili") Provider.BILIBILI else provider
             val rawUrl = data.value("url")
-            val url = rawUrl.toHttpUrlOrNull()
+            val original = rawUrl.toHttpUrlOrNull()
+            val url = if (original != null && !original.isHttps && original.port == 80 &&
+                source in setOf(Provider.QQ, Provider.NETEASE)) original.newBuilder().scheme("https").build() else original
             val ticket = source == Provider.BILIBILI || source == Provider.KUGOU
             val path = base.encodedPath + (if (source == Provider.BILIBILI) "/bilibili/media/" else "/kugou/media/")
             val trustedTicket = !ticket || (url != null && url.host == base.host && url.port == base.port &&

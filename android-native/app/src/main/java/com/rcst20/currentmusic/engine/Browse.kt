@@ -28,6 +28,7 @@ internal data class HomeContent(
 internal data class DiscoverContent(val keywords: List<String>, val charts: List<CatalogEntry>)
 internal data class CloudPlaylist(val id: String, val name: String, val cover: String, val version: Int?, val description: String)
 internal data class CloudPlaylistDetail(val playlist: CloudPlaylist, val tracks: Page<Track>)
+internal data class LyricLine(val start: Long, val text: String, val translation: String)
 internal data class DeviceSession(val id: String, val name: String, val current: Boolean)
 internal data class PlatformConnection(val enabled: Boolean, val bound: Boolean, val name: String)
 
@@ -105,6 +106,21 @@ internal class BrowseApi(private val api: EngineApi) {
             Provider.BILIBILI -> return Page(emptyList(), null)
         }
         return Page(tracks(entry.provider, result.rows("tracks").ifEmpty { result.rows("songs") }), result.next(offset))
+    }
+
+    suspend fun lyrics(track: Track): List<LyricLine> {
+        val id = mapOf("id" to track.id)
+        val data = when (track.provider) {
+            Provider.NETEASE -> api.request("/ncm/lyric", id)
+            Provider.KUGOU -> kugou("track.lyrics", json("id" to track.id))
+            Provider.QQ -> api.request("/qqmusic/lyric", id)
+            Provider.BILIBILI -> return emptyList()
+        }
+        return data.rows("lines").mapNotNull {
+            val t = it.optLong("t", -1)
+            val text = it.value("txt")
+            if (t < 0 || text.isBlank()) null else LyricLine(t, text, it.value("trans"))
+        }.sortedBy { it.start }
     }
 
     suspend fun playlists(platform: Provider, source: String, offset: Int, token: String): Page<CloudPlaylist> {

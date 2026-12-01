@@ -77,6 +77,7 @@ internal class EngineViewModel @JvmOverloads constructor(
     private var qqJob: Job? = null
     private var pendingQqCancel: Job? = null
     private var active: PlayRequest? = null
+    private var pendingPlayback: PlayRequest? = null
     private var player: MediaController? = null
     private var sequence = 0L
     private var queue: List<Track> = emptyList()
@@ -103,20 +104,7 @@ internal class EngineViewModel @JvmOverloads constructor(
                     if (player.playbackState == Player.STATE_ENDED) {
                         if (!move(1)) _now.update { it.copy(playing = false, loading = false) }
                     }
-                    if (player.playbackState == Player.STATE_READY && player.currentTracks.selectedAudio() == null) {
-                        val current = active ?: return
-                        if (_now.value.stream?.tier in setOf("dolby", "vivid")) {
-                            recoverSpatial(current, "没有可解码的沉浸声音轨")
-                        } else {
-                            handler.post {
-                                if (active == current) {
-                                    player.stop()
-                                    player.clearMediaItems()
-                                    failPlayback("没有可解码的音轨，请选择其他音质")
-                                }
-                            }
-                        }
-                    }
+
                 }
 
                 override fun onTracksChanged(tracks: Tracks) {
@@ -137,6 +125,12 @@ internal class EngineViewModel @JvmOverloads constructor(
                 }
             })
             _now.update { it.copy(connected = player != null) }
+            val pending = pendingPlayback
+            pendingPlayback = null
+            if (pending != null) {
+                if (player != null) play(pending, pending.autoplay)
+                else failPlayback("播放器连接失败，请重开应用后重试")
+            }
         }, { command -> handler.post(command) })
         viewModelScope.launch {
             val saved = withContext(Dispatchers.IO) { vault.read() }
@@ -145,12 +139,19 @@ internal class EngineViewModel @JvmOverloads constructor(
                     val user = api.user(saved)
                     token = saved
                     _account.update { it.copy(user = user) }
+                    val pending = pendingPlayback
+                    pendingPlayback = null
+                    if (pending != null) play(pending, pending.autoplay)
                 } catch (error: ApiError) {
                     if (error.status == 401 || error.status == 403) vault.clear()
                     _account.update { it.copy(message = if (error.status == 401) "登录已失效，请重新登录" else issue(error)) }
                 }
             }
             _account.update { it.copy(checking = false) }
+            if (token == null && pendingPlayback != null) {
+                pendingPlayback = null
+                failPlayback("登录流声账号后可以播放")
+            }
         }
         viewModelScope.launch {
             val modes = runCatching { api.request("/auth/sms").value("mode") }.getOrDefault("")
@@ -251,6 +252,7 @@ internal class EngineViewModel @JvmOverloads constructor(
         _qq.value = QqState()
         vault.clear()
         playJob?.cancel()
+        pendingPlayback = null
         active = null
         queue = emptyList()
         player?.stop()
@@ -298,6 +300,8 @@ internal class EngineViewModel @JvmOverloads constructor(
     suspend fun suggestions(provider: Provider, query: String) = browse.suggestions(provider, query)
     suspend fun find(provider: Provider, kind: Category, query: String, offset: Int) =
         browse.search(provider, kind, query.trim().take(provider.searchLimit), offset)
+
+    suspend fun lyrics(track: Track) = browse.lyrics(track)
 
     suspend fun detail(entry: CatalogEntry, offset: Int) = browse.detail(entry, offset)
 
@@ -387,7 +391,8 @@ internal class EngineViewModel @JvmOverloads constructor(
         val track: Track, val requested: String = "auto", val position: Long = 0,
         val skipDolby: Boolean = false, val skipVivid: Boolean = false, val refreshed: Boolean = false,
         val dash: Boolean = false, val fallback: String? = null, val mediaId: String = "",
-        val autoplay: Boolean = true
+        val autoplay: Boolean = true,
+        val compatible: Boolean = false
     )
 
     private fun play(request: PlayRequest, start: Boolean = true) {
@@ -401,6 +406,12 @@ internal class EngineViewModel @JvmOverloads constructor(
                 connected = it.connected, loading = true, notice = request.fallback, dolby = it.dolby)
         }
         val session = token
+        if ((session == null && _account.value.checking) || (player == null && !connection.isDone)) {
+            pendingPlayback = current
+            _now.update { it.copy(notice = "正在连接播放服务") }
+            return
+        }
+        pendingPlayback = null
         if (session == null || (request.track.provider == Provider.QQ && qqToken == null) || player == null ||
             (request.requested == "dolby" && !_now.value.dolby)) {
             val text = when {
@@ -416,8 +427,9 @@ internal class EngineViewModel @JvmOverloads constructor(
         val qqSession = qqToken
         playJob = viewModelScope.launch {
             try {
-                val stream = api.resolve(current.track, current.requested, session, qqSession, supportsDolby,
-                    !current.skipVivid, current.refreshed, current.dash)
+                val tier = if (current.compatible) "standard" else current.requested
+                val stream = api.resolve(current.track, tier, session, qqSession, supportsDolby && !current.compatible,
+                    !current.skipVivid && !current.compatible, current.refreshed, current.dash)
                 if (current.requested != "auto" && stream.tier != current.requested) {
                     failPlayback("所选档位不可用。服务返回${qualityName(stream.tier, stream.source)}，可选择自动或其他音质")
                     return@launch
@@ -433,8 +445,8 @@ internal class EngineViewModel @JvmOverloads constructor(
                 _now.update { it.copy(stream = stream) }
                 player?.apply {
                     setMediaItem(media, current.position)
-                    playWhenReady = start
                     prepare()
+                    playWhenReady = start
                 }
             } catch (error: ApiError) {
                 when {
@@ -447,6 +459,8 @@ internal class EngineViewModel @JvmOverloads constructor(
                         endSession()
                         _account.update { it.copy(message = "登录已失效，请重新登录") }
                     }
+                    current.requested == "auto" && !current.compatible && error.status in setOf(0, 422, 502, 503, 504) ->
+                        enqueue(current.copy(compatible = true, dash = false, fallback = "正在尝试兼容音质"), start)
                     else -> failPlayback(issue(error))
                 }
             }
@@ -495,6 +509,9 @@ internal class EngineViewModel @JvmOverloads constructor(
             recoverSpatial(current, "当前设备未能播放${qualityName(stream.tier, stream.source)}")
         } else if (!current.refreshed && error.errorCode in 2000..2999) {
             enqueue(current.copy(position = position, refreshed = true, fallback = "正在重新连接音源"), wasPlaying)
+        } else if (current.requested == "auto" && !current.compatible && stream.tier != "standard") {
+            enqueue(current.copy(position = position, compatible = true, dash = false, refreshed = true,
+                fallback = "当前音轨无法播放，正在切换兼容音质"), wasPlaying)
         } else {
             failPlayback("播放中断，请重试或选择其他音质（${error.errorCode}）")
         }
@@ -529,6 +546,7 @@ internal class EngineViewModel @JvmOverloads constructor(
 
     private fun failPlayback(message: String) {
         active = null
+        pendingPlayback = null
         _now.update { it.copy(stream = null, playing = false, loading = false, ready = false, notice = message, codec = null) }
     }
 
