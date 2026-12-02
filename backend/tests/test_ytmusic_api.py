@@ -39,7 +39,9 @@ def running_api():
         token_path = Path(directory) / 'api-token'
         token_path.write_text(token)
         token_path.chmod(0o600)
-        with patch.dict(os.environ, {'CREDENTIALS_DIRECTORY': directory}):
+        with patch.dict(os.environ, {'CREDENTIALS_DIRECTORY': directory}), patch.object(
+            api.importlib.metadata, 'version', return_value='test-version',
+        ):
             server = api.ThreadingHTTPServer(('127.0.0.1', 0), api.Handler)
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
