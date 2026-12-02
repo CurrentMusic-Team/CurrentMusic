@@ -15,6 +15,10 @@
 - 酷狗的调用示例、逐字歌词、播放音质和短信绑定见[酷狗概念版 API](guide-kugou-concept-api.md)。
 - 两个平台的请求格式、通行证和错误约定见[外接音乐服务协议](guide-music-service-api.md)。
 
+## YouTube Music 独立服务
+
+独立部署的 YouTube Music 搜索与取流服务见 [YouTube Music 独立 API](guide-ytmusic-api.md)，该服务目前仅监听服务器本机。
+
 ## 服务地址
 
 | 线路 | API 基址 | Web 客户端 |

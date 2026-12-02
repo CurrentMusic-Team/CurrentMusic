@@ -149,3 +149,13 @@ be imported without installing the Qt GUI stack.
 - [AndroidX Media3 1.11.1](https://github.com/androidx/media/tree/1.11.1) 以 Apache License 2.0 发布。Android APK 使用 Media3 解析 JOC 音轨并调用 Android 媒体系统。
 - [Gradle Wrapper 8.14.6](https://github.com/gradle/gradle/tree/v8.14.6) 以 Apache License 2.0 发布。构建工具中的 Wrapper 启动脚本和 JAR 来自官方发行版。
 - [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
+
+## YouTube Music API (optional, separate installation)
+
+- ytmusicapi 1.12.4 (MIT), https://github.com/sigma67/ytmusicapi.
+- yt-dlp 2026.11.23 (Unlicense), https://github.com/yt-dlp/yt-dlp.
+- yt-dlp-ejs 0.8.0 (Unlicense AND MIT AND ISC), https://github.com/yt-dlp/ejs.
+- The loopback adapter in `tools/ytmusic-api/` calls these separately installed
+  packages in `/opt/ytmusic-api/.venv`. Upstream source and account cookies are
+  not bundled; optional/transitive dependencies retain their own licenses.
+  Third-party music, artwork and account content remain outside CurrentMusic's MIT license.
