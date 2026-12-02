@@ -1,0 +1,29 @@
+[Unit]
+Description=CurrentMusic YouTube Music API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/ytmusic-api
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+LoadCredential=api-token:/etc/currentmusic/ytmusic/api-token
+LoadCredential=youtube-cookies:/etc/currentmusic/ytmusic/youtube-cookies
+ExecStart=/opt/ytmusic-api/.venv/bin/python /opt/ytmusic-api/server.py
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+TasksMax=64
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

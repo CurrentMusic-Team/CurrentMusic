@@ -61,6 +61,7 @@ GUIDES = {
     'lx-music-source': '落雪音乐自定义音源',
     'audio-sources-api': '自研音源导入与取链',
     'music-service-api': '外接音乐服务协议',
+    'ytmusic-api': 'YouTube Music 独立服务部署',
     'aggregate-library-api': '聚合歌单与多端同步',
     **dict(MUSIC_PLATFORM_GUIDES.values()),
     'realip': 'RealIP 规则', 'third-party-ncm-sync': '第三方客户端绑定同步', 'donations-api': '官方捐赠与第三方接入',
