@@ -274,19 +274,28 @@ def _payload_daily(u):
             seed = f"{datetime.date.today()}:{u['id']}"
             rng = random.Random(seed)
             exclude = set(cm_db.like_ids(u["id"], "likes")) | set(cm_db.like_ids(u["id"], "favs"))
-            cand = []
+            by_artist, missing = {}, []
             for a in artists:
                 akey = f"foryou:{a}:{datetime.date.today()}"
                 ac = cm_db.cache_get(akey)
                 if ac:
-                    cand.extend(json.loads(ac))
-                    continue
-                try:
-                    res = cm_ncm.search(a, limit=20)
-                    cm_db.cache_set(akey, json.dumps(res, ensure_ascii=False), 12 * 3600)
-                    cand.extend(res)
-                except cm_ncm.NcmError:
-                    continue
+                    by_artist[a] = json.loads(ac)
+                else:
+                    missing.append((a, akey))
+            # 最多 5 位歌手独立查询；缓存全命中时不创建线程池。
+            if missing:
+                with ThreadPoolExecutor(max_workers=min(5, len(missing))) as executor:
+                    pending = [(a, key, executor.submit(cm_ncm.search, a, limit=20))
+                               for a, key in missing]
+                    for a, key, future in pending:
+                        try:
+                            res = future.result()
+                            cm_db.cache_set(key, json.dumps(res, ensure_ascii=False), 12 * 3600)
+                            by_artist[a] = res
+                        except cm_ncm.NcmError:
+                            continue
+            # 按原歌手顺序合并，不能让上游完成顺序改变当天的推荐结果。
+            cand = [song for a in artists for song in by_artist.get(a, [])]
             seen, pool = set(), []
             for s in cand:
                 sid = s.get("ncm_id")
@@ -6742,6 +6751,11 @@ class _HeadWriter:
         pass
 
 
+class Server(ThreadingHTTPServer):
+    # Python 3.11 默认仅排队 5 条连接，首页并发请求会触发 TCP 重传等待。
+    request_queue_size = 128
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "CurrentMusic/1.0"
 
@@ -6910,7 +6924,7 @@ def main():
                      daemon=True).start()
     threading.Thread(target=_room_housekeeping, name="cm-room-housekeeping", daemon=True).start()
     threading.Thread(target=cm_feedback.diagnostics_housekeeping, name="cm-feedback-housekeeping", daemon=True).start()
-    srv = ThreadingHTTPServer((HOST, PORT), Handler)
+    srv = Server((HOST, PORT), Handler)
     srv.daemon_threads = True
     log.info("CurrentMusic 后端启动 %s:%s db=%s", HOST, PORT, cm_db.DB_PATH)
     srv.serve_forever()
