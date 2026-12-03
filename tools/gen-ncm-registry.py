@@ -295,6 +295,7 @@ def main() -> int:
         "IDENTITY_KEYS = frozenset({",
         '    "account", "bindings", "mobile", "mobileSign",',
         '    "anonimousUser", "createTime", "salt", "idCard",',
+        '    "isSub", "subed", "subscribed", "followed", "liked", "subTime", "subscribedTime",',
         "})",
         "",
         "",

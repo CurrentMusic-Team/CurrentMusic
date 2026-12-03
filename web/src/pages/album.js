@@ -5,6 +5,7 @@ import { api, auth, ncmSongs } from '../api.js';
 import { esc, toast, renderSongList, skelDetail } from '../ui.js';
 import { player } from '../player.js';
 import { openShare } from '../share.js';
+import { bindNcmCollectionButton } from '../ncm-collection.js';
 
 const fmtDate = ms => {
   const n = Number(ms);
@@ -56,6 +57,8 @@ export async function render(el, params = []) {
     <div class="cm-sec" id="alRelatedSec" hidden><div class="cm-sec-head"><h2>相关歌单</h2></div><div class="cm-plgrid" id="alRelated"></div></div>
     <div class="cm-sec" id="alWikiSec" hidden><div class="cm-sec-head"><h2>专辑百科</h2></div><div id="alWiki"></div></div>`;
 
+  bindNcmCollectionButton(el.querySelector('#alSub'), { type: 'album', id, name: al.name, pic: al.pic, off: '收藏专辑' });
+
   el.querySelector('#alPlay').onclick = () => {
     if (!songs.length) return toast('专辑暂无曲目');
     player.playList(songs, 0);
@@ -88,20 +91,13 @@ export async function render(el, params = []) {
   }
 
   // 动态信息 + 收藏状态 + 播放权限（/album/privilege）
-  let isSub = false;
   api.ncm('/album/detail/dynamic', { id }).then(d => {
-    isSub = !!d.isSub;
     const bits = [];
     if (d.subCount) bits.push(`收藏 ${fmtNum(d.subCount)}`);
     if (d.commentCount) bits.push(`评论 ${fmtNum(d.commentCount)}`);
     if (d.shareCount) bits.push(`分享 ${fmtNum(d.shareCount)}`);
     const box = el.querySelector('#alStats');
     if (box) box.textContent = bits.join(' · ');
-    const btn = el.querySelector('#alSub');
-    if (btn && isSub) {
-      btn.innerHTML = '<span class="material-icons-outlined">favorite</span>已收藏';
-      btn.setAttribute('variant', 'filled');
-    }
   }).catch(() => {});
 
   // 播放权限（付费/码率）：进页面异步补一行，失败静默
@@ -110,23 +106,6 @@ export async function render(el, params = []) {
     const box = el.querySelector('#alStats');
     if (box) box.insertAdjacentHTML('afterend', `<div class="cm-detail-sub">${esc(text)}</div>`);
   }).catch(() => {});
-
-  // 收藏/取消收藏（T2 写操作：需绑定网易云 + confirm=1）
-  el.querySelector('#alSub').onclick = async ev => {
-    const btn = ev.currentTarget;
-    btn.loading = true;
-    try {
-      await api.ncm('/album/sub', { id, t: isSub ? 0 : 1, confirm: 1 });
-      isSub = !isSub;
-      btn.innerHTML = isSub
-        ? '<span class="material-icons-outlined">favorite</span>已收藏'
-        : '<span class="material-icons-outlined">favorite_border</span>收藏专辑';
-      btn.setAttribute('variant', isSub ? 'filled' : 'tonal');
-      toast(isSub ? '已收藏到网易云' : '已取消收藏');
-    } catch (e) {
-      toast(/绑定|401/.test(e.message) ? '需先绑定网易云账号' : e.message);
-    } finally { btn.loading = false; }
-  };
 
   // 相关歌单
   api.ncm('/related/playlist', { id }).then(d => {

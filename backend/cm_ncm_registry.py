@@ -446,7 +446,7 @@ REGISTRY = {
 }
 
 # 泛化转发默认启用的最高阶段；推进到下一阶段时上调此值（配合 PR 审查）。
-ENABLED_PHASE = 5
+ENABLED_PHASE = 3
 
 # ---- 缓存/转发兜底：账号态数据一律不缓存 ----
 NO_CACHE_TIERS = (T1, T2, T3)
@@ -455,6 +455,7 @@ NO_CACHE_TIERS = (T1, T2, T3)
 IDENTITY_KEYS = frozenset({
     "account", "bindings", "mobile", "mobileSign",
     "anonimousUser", "createTime", "salt", "idCard",
+    "isSub", "subed", "subscribed", "followed", "liked", "subTime", "subscribedTime",
 })
 
 

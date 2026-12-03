@@ -8,6 +8,7 @@ import cm_kugou
 import cm_kugou_account
 import cm_kugou_catalog
 import cm_ncm
+import cm_ncm_collections
 
 
 PAGE_SIZE = 50
@@ -28,8 +29,10 @@ def writable(provider):
 
 
 class NativeLibrary:
-    def __init__(self, uid, provider):
+    def __init__(self, uid, provider, real_ip=None):
         self.provider = provider
+        self.project_uid = uid
+        self.real_ip = real_ip
         if provider == 'kugou':
             self.cookie = cm_kugou_account._load(uid)
             self.uid = None
@@ -38,6 +41,7 @@ class NativeLibrary:
             if not state or not state['cookie'] or not state['ncm_uid'] or state['stale']:
                 aggregate.fail(403, 'binding_required', '请先绑定或重新连接个人网易云账号')
             self.cookie, self.uid = state['cookie'], state['ncm_uid']
+            self.binding = state
 
     def request(self, path, values, *, write=False):
         try:
@@ -47,16 +51,16 @@ class NativeLibrary:
                 if result.get('status') != 1:
                     aggregate.fail(502, 'upstream_error', '酷狗没有确认本次歌单操作')
                 return result.get('data') or {}
-            response = (cm_ncm.post_json(path, values, cookie=self.cookie) if write else
+            response = (cm_ncm.post_json(path, values, cookie=self.cookie, real_ip=self.real_ip) if write else
                         cm_ncm.call(path, values, cookie=self.cookie, retries=0, bypass_cache=True))
             data = response.get('body', response)
-            if data.get('code') == 401:
+            if data.get('code') in (301, 401):
                 aggregate.fail(403, 'binding_required', '网易云绑定已失效，请重新连接')
             if data.get('code') != 200:
                 aggregate.fail(502, 'upstream_error', '网易云未确认本次歌单操作')
             return data
         except cm_ncm.NcmError as error:
-            if error.status_code == 401:
+            if error.status_code in (301, 401):
                 aggregate.fail(403, 'binding_required', '网易云绑定已失效，请重新连接')
             aggregate.fail(502, 'upstream_error', '网易云歌单暂不可用')
 
@@ -149,8 +153,13 @@ class NativeLibrary:
 
     def selected(self, refs):
         if self.provider == 'netease':
-            data = self.request('/likelist', {'uid': self.uid})
-            known = {str(ident) for ident in data.get('ids', [])}
+            try:
+                known = {str(ident) for ident in cm_ncm_collections.song_ids(
+                    self.project_uid, self.binding, refresh=True)}
+            except cm_ncm.NcmError as error:
+                if error.status_code in (301, 401):
+                    aggregate.fail(403, 'binding_required', '网易云绑定已失效，请重新连接')
+                aggregate.fail(502, 'upstream_error', '网易云未确认红心状态，请重试')
         else:
             row, resource, _ = self.locate(liked=True)
             tracks, _, _ = self._all_tracks(int(resource['id'].split(':')[1]), row)
@@ -192,12 +201,18 @@ class NativeLibrary:
             aggregate.fail(400, 'wrong_platform', 'App 收藏须使用同平台歌曲')
         if bool(self.selected([ref])) == selected:
             return {'selected': selected}
+        if self.provider == 'netease':
+            try:
+                cm_ncm.set_song_like(self.cookie, self.uid, int(ref[1]), selected, real_ip=self.real_ip)
+            except cm_ncm.NcmError as error:
+                if error.status_code in (301, 401):
+                    aggregate.fail(403, 'binding_required', '网易云绑定已失效，请重新连接')
+                aggregate.fail(502, 'upstream_error', '网易云未确认红心操作，请重试')
+            cm_ncm_collections.remember_song(self.project_uid, self.binding, int(ref[1]), selected)
+            return {'selected': selected}
         try:
-            if self.provider == 'netease':
-                cm_ncm.set_song_like(self.cookie, self.uid, int(ref[1]), selected)
-            else:
-                row, resource, _ = self.locate(liked=True)
-                self._changes([ref], int(resource['id'].split(':')[1]), row, selected)
+            row, resource, _ = self.locate(liked=True)
+            self._changes([ref], int(resource['id'].split(':')[1]), row, selected)
         except (cm_kugou.Error, cm_ncm.NcmError):
             if bool(self.selected([ref])) != selected:
                 aggregate.fail(502, 'upstream_error', '上游尚未确认收藏状态，请刷新后重试')

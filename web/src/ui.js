@@ -471,6 +471,7 @@ export async function ensureStatus(ncmId) {
 
 let _ncmLikedSet = null, _ncmLikedPromise = null, _ncmLikedToken = '', _ncmLikedAt = 0, _ncmLikedEpoch = 0;
 const _ncmLikeIntents = new Map();
+let _ncmLikedError = null;
 const ncmLikeId = id => Number(id);
 function ncmLikeSession() {
   if (_ncmLikedToken !== auth.token) resetNcmLiked();
@@ -492,9 +493,12 @@ export async function ensureNcmLiked(refresh = false) {
         if (Date.now() - intent.at > 120000 || ids.has(id) === intent.on) _ncmLikeIntents.delete(id);
         else intent.on ? ids.add(id) : ids.delete(id);
       }
-      _ncmLikedSet = ids; _ncmLikedAt = Date.now();
+      _ncmLikedSet = ids; _ncmLikedAt = Date.now(); _ncmLikedError = null;
       return ids;
-    } catch { return _ncmLikedSet || new Set(); } // 失败不缓存为空，下一次可重试。
+    } catch (error) {
+      if (auth.token === token && _ncmLikedEpoch === epoch) _ncmLikedError = error;
+      return _ncmLikedSet || new Set();
+    } // 展示可以保留旧值；写操作必须重新确认状态。
   })();
   _ncmLikedPromise = request;
   try { return await request; }
@@ -514,6 +518,7 @@ export function setNcmLiked(id, on) {
 }
 export function resetNcmLiked() {
   _ncmLikedSet = _ncmLikedPromise = null;
+  _ncmLikedError = null;
   _ncmLikedToken = auth.token; _ncmLikedAt = 0;
   _ncmLikedEpoch++;
   _ncmLikeIntents.clear();
@@ -564,22 +569,31 @@ export async function ensureLikeState(song) {
   return { ...state, liked, bound: target.binding === 'bound', source, target: target.source };
 }
 
+const _likeWrites = new Set();
 export async function toggleLikeDefault(song, onChange, sourceOverride) {
   if (!auth.token) return toast('登录后才能使用喜欢功能');
+  let key, writing = false;
+  const token = auth.token;
   try {
     const track = trackRef(song);
+    key = track.provider + ':' + track.id;
+    if (_likeWrites.has(key)) return;
+    _likeWrites.add(key); writing = true;
     const platform = track.provider;
     const mode = sourceOverride === 'local' ? 'aggregate' : sourceOverride === 'ncm' ? 'native' : undefined;
     const { providers } = await libraryPreferences();
     const source = mode || providers[platform].source;
     const selected = (await favoriteStates([song], { [platform]: source })).has(favoriteKey(song));
+    if (token !== auth.token) return;
     const result = await libraryCall('PUT', 'favorites', { platform, source, body: { track, selected: !selected } });
+    if (token !== auth.token) return;
     if (platform === 'netease' && source === 'native') setNcmLiked(song.ncm_id, result.selected);
     setStatus(song.ncm_id, { liked: result.selected });
     window.dispatchEvent(new CustomEvent('cm-likechange', { detail: { id: song.ncm_id, source } }));
     toast(result.selected ? '已加入我喜欢' : '已移出我喜欢');
     onChange?.();
-  } catch (error) { toast(error.message); }
+  } catch (error) { if (token === auth.token) toast(error.message); }
+  finally { if (writing) _likeWrites.delete(key); }
 }
 
 /**
@@ -623,17 +637,25 @@ export function openLikeMenu(song, onChange) {
     } catch (e) { toast(e.message); }
   };
 
+  let ncmBusy = false;
   diag.querySelector('#lkNcm').onclick = async () => {
-    const on = isNcmLiked(song.ncm_id);
+    if (ncmBusy) return;
+    ncmBusy = true;
+    const token = auth.token;
     try {
-      await api.ncmLike(song, !on);
+      await ensureNcmLiked(true);
+      if (token !== auth.token || !diag.open) return;
+      if (_ncmLikedError) throw _ncmLikedError;
+      const on = isNcmLiked(song.ncm_id);
+      const result = await api.ncmLike(song, !on);
+      if (token !== auth.token) return;
+      if (result?.liked !== !on) throw new Error('网易云未确认红心操作，请重试');
       setNcmLiked(song.ncm_id, !on);
       renderItems({ on: !on, msg: !on ? '已红心（网易云侧可能有数秒延迟）' : '已取消红心', tail: 'cloud_done' });
       onChange && onChange();
       toast(!on ? '已红心到网易云·我喜欢的音乐' : '已取消网易云红心');
-    } catch (e) {
-      toast(e.message.includes('未绑定') ? '请先在「我的」页绑定网易云账号' : e.message);
-    }
+    } catch (e) { if (token === auth.token) toast(e.message.includes('未绑定') ? '请先在「我的」页绑定网易云账号' : e.message); }
+    finally { ncmBusy = false; }
   };
 
   // 预热网易云红心集合（首次打开菜单时后台加载，二次点击即有准确状态）

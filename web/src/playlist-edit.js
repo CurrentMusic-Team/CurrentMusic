@@ -1,3 +1,4 @@
+import { bindNcmCollectionButton } from './ncm-collection.js';
 // 网易云歌单编辑器（阶段三新增）
 // 覆盖 T2 写接口：/playlist/update、/playlist/name/update、/playlist/desc/update、
 //   /playlist/tags/update、/playlist/privacy、/playlist/delete、/playlist/subscribe、
@@ -87,7 +88,6 @@ export function openPlaylistEditor({ id, name = '歌单', onChanged, canEdit = t
     <div class="cm-pe-acts">
       <mdui-button variant="tonal" id="pePrivacy">切换公开/私密</mdui-button>
       <mdui-button variant="tonal" id="peSubscribe">收藏歌单</mdui-button>
-      <mdui-button variant="tonal" id="peUnsubscribe">取消收藏</mdui-button>
       <mdui-button variant="text" id="peSubs">订阅者</mdui-button>
       ${canEdit ? '<mdui-button variant="text" id="peDelete" style="color:#c62828">删除歌单</mdui-button>' : ''}
     </div>
@@ -124,14 +124,7 @@ export function openPlaylistEditor({ id, name = '歌单', onChanged, canEdit = t
       ev.target.value = '';
     }
   };
-  q('#peSubscribe').onclick = () => confirmDialog({
-    title: '收藏这个歌单？', body: '会同步到你的网易云账号。',
-    onOk: () => guard(() => W('/playlist/subscribe', { id, t: 1 }), '已收藏'),
-  });
-  q('#peUnsubscribe').onclick = () => confirmDialog({
-    title: '取消收藏这个歌单？', body: '',
-    onOk: () => guard(() => W('/playlist/subscribe', { id, t: 0 }), '已取消收藏'),
-  });
+  bindNcmCollectionButton(q('#peSubscribe'), { type: 'playlist', id, name, off: '收藏歌单', onChanged });
   q('#peSubs').onclick = () => subscribersDialog(id);
   const del = q('#peDelete');
   if (del) del.onclick = () => confirmDialog({

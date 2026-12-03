@@ -1,3 +1,4 @@
+import { bindNcmCollectionButton } from '../ncm-collection.js';
 // MV 详情页与 MV 列表页（阶段三新增）
 // 详情：/mv/detail、/mv/detail/info、/mv/url、/simi/mv、/mv/sub（T2 写）
 // 列表：/mv/all、/mv/first、/mv/exclusive/rcmd、/mv/sublist（T1 账号读）
@@ -79,17 +80,7 @@ async function renderDetail(el, id) {
   const aBtn = el.querySelector('#mvArtist');
   if (aBtn) aBtn.onclick = () => { location.hash = `#/artist/${mv.artistId}`; };
 
-  // 收藏状态与计数（T0 只读；subed 来自 /mv/detail，liked 来自 /mv/detail/info）
-  let subed = !!mv.subed;
-  const paintSub = on => {
-    const b = el.querySelector('#mvSub');
-    if (!b) return;
-    b.innerHTML = on
-      ? '<span class="material-icons-outlined" aria-hidden="true">favorite</span>已收藏'
-      : '<span class="material-icons-outlined" aria-hidden="true">favorite_border</span>收藏 MV';
-    b.setAttribute('variant', on ? 'filled' : 'tonal');
-  };
-  paintSub(subed);
+  bindNcmCollectionButton(el.querySelector('#mvSub'), { type: 'mv', id: mv.id, name: mv.name, off: '收藏 MV' });
   api.ncm('/mv/detail/info', { mvid: mv.id }).then(info => {
     const bits = [];
     if (info.likedCount) bits.push(`点赞 ${fmtCount(info.likedCount)}`);
@@ -110,20 +101,6 @@ async function renderDetail(el, id) {
       .then(() => { toast('已点赞'); btn.innerHTML = '<span class="material-icons-outlined" aria-hidden="true">thumb_up</span>已点赞'; })
       .catch(e => toast(/绑定|401/.test(e.message) ? '需先绑定网易云账号' : e.message))
       .finally(() => { btn.loading = false; });
-  };
-
-  // 收藏/取消（T2：需绑定网易云 + confirm=1）
-  el.querySelector('#mvSub').onclick = async ev => {
-    const btn = ev.currentTarget;
-    btn.loading = true;
-    try {
-      await api.ncm('/mv/sub', { mvid: mv.id, t: subed ? 0 : 1, confirm: 1 });
-      subed = !subed;
-      paintSub(subed);
-      toast(subed ? '已收藏到网易云' : '已取消收藏');
-    } catch (e) {
-      toast(/绑定|绑定网易云|401/.test(e.message) ? '需先绑定网易云账号' : e.message);
-    } finally { btn.loading = false; }
   };
 
   // 相似 MV
