@@ -51,3 +51,32 @@ Web 与 X 通过 CurrentMusic 账号同步流声聚合歌单。已绑定用户�
 ## 服务方配置
 
 网易云媒体能力通过 `CM_MUSIC_SERVICE_MEDIA` 按需启用 `lyrics,playback,mv,download,cloud`。下载使用独立的 `music.download` 权限。Web 代理使用当前服务实例的网易云网关权限配置。
+
+## 个人账号收藏与关注
+
+网页的单曲红心、歌手关注、专辑、歌单及 MV 收藏均写入当前用户自己绑定的网易云账号。
+公共内容接口中的收藏数、评论数可以缓存；`isSub`、`subed`、`subscribed`、`followed` 等
+个人状态从公共响应剥离，不能据此判断当前用户是否收藏。
+
+使用 `Authorization: Bearer <CurrentMusic 会话>` 调用以下接口；需要有效的个人网易云绑定：
+
+| 方法与路径 | 参数 | 返回 |
+| --- | --- | --- |
+| `GET /cm/ncmbind/collection` | 查询 `type`、`id` | `{type,id,collected,pending}` |
+| `POST /cm/ncmbind/collection` | JSON `{type,id,collected,confirm:1,name?,pic?}` | `{type,id,collected}` |
+
+`type` 支持 `album`、`artist`、`playlist`、`mv`、`dj`；`id` 为正整数资源 ID；
+`collected` 必须是 JSON 布尔值，分别表示收藏/关注和取消。读取状态失败时返回错误，
+不能把失败解释成「未收藏」。写操作必须经网易云确认成功才记录本地状态；网易云返回
+301/401 时引导重新绑定，400/403/429 等明确拒绝保留相应状态码，其余异常返回 502。
+账号响应使用 `private, no-store`。
+
+收藏操作及个人状态读取绕过上游 URL 缓存，认证 cookie 由服务端放入请求体。
+写后最多保留 120 秒的待同步状态，按 CurrentMusic 用户、绑定网易云账号、资源类型及 ID
+隔离；上游确认后清除，过期后采用上游实际状态。它不替代网易云的真实收藏记录。
+
+单曲红心继续使用 `/cm/ncmbind/like/{id}`、`/cm/ncmbind/likelist`，以及
+`/cm/library/v2/favorites` 的网易云 `native` 来源；这些入口共用待同步状态，避免播放器与旧页面
+看到不同的红心结果。旧 `/cm/artists/{id}/follow` 和登记表内的收藏写入口继续兼容，
+必须携带个人会话及对应确认参数。新网页的已确认泛化写操作使用 JSON POST；旧 GET
+收藏入口也会绕过缓存并校验业务结果，不能通过缓存重放旧的成功响应。

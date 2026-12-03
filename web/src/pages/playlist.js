@@ -7,6 +7,7 @@ import { kugouPersonalLink, kugouWrite } from '../kugou-library.js';
 import { kugouDaily, kugouDetailLink, kugouSongs, musicPlatform } from '../music-platform.js';
 import { addToPlaylist } from '../player-ui.js';
 import { openShare } from '../share.js';
+import { bindNcmCollectionButton } from '../ncm-collection.js';
 import { getAimoChartCover } from '../aimo-charts.js';
 
 export async function render(el, params) {
@@ -112,6 +113,7 @@ export async function render(el, params) {
           ${shareKind ? `<mdui-button variant="tonal" id="sharePl"><span class="material-icons-outlined">share</span>分享</mdui-button>` : ''}
           ${!owner ? '' : `<mdui-button variant="tonal" id="addSongs"><span class="material-icons-outlined">add</span>添加歌曲</mdui-button>`}
           ${kind === 'pl' || personal ? `<mdui-button variant="tonal" id="refreshPl"><span class="material-icons-outlined">refresh</span>刷新</mdui-button>` : ''}
+          ${kind === 'ncmpl' ? `<mdui-button variant="tonal" id="plSub"><span class="material-icons-outlined">favorite_border</span>收藏歌单</mdui-button>` : ''}
           ${kind === 'ncmpl' ? `<mdui-button variant="tonal" id="plComments"><span class="material-icons-outlined">comment</span>评论</mdui-button>` : ''}
           ${kind === 'ncmpl' && auth.token ? `<mdui-button variant="tonal" id="editPl"><span class="material-icons-outlined">edit</span>编辑歌单</mdui-button>` : ''}
           ${kind === 'ncmpl' ? `<mdui-button variant="tonal" id="saveOrder"><span class="material-icons-outlined">save</span>保存排序</mdui-button>` : ''}
@@ -183,6 +185,9 @@ export async function render(el, params) {
       toast('已保存到网易云');
     } catch (e) { toast(e.message.includes('绑定') || /401/.test(e.message) ? '需先绑定网易云账号' : e.message); }
   };
+
+  const subBtn = el.querySelector('#plSub');
+  if (subBtn) bindNcmCollectionButton(subBtn, { type: 'playlist', id, name: title, pic: cover, off: '收藏歌单' });
 
   const plCmtBtn = el.querySelector('#plComments');
   if (plCmtBtn) plCmtBtn.onclick = () => {

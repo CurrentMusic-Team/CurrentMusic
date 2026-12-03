@@ -57,7 +57,7 @@ class TestRealIpPolicy(unittest.TestCase):
         with mock.patch.object(cm_ncm, "call", return_value={"code": 200, "comment": {"commentId": 9}}) as m:
             cm_ncm.comment_post("cookie", 1, "hi", real_ip="36.59.138.2")
             self.assertEqual(m.call_args.kwargs["real_ip"], "36.59.138.2")
-        with mock.patch.object(cm_ncm, "call", return_value={"code": 200}) as m:
+        with mock.patch.object(cm_ncm, "post_json", return_value={"code": 200}) as m:
             cm_ncm.artist_sub("cookie", 1, True, real_ip="36.59.138.2")
             self.assertEqual(m.call_args.kwargs["real_ip"], "36.59.138.2")
 

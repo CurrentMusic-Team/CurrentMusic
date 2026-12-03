@@ -28,14 +28,14 @@ def change_preferences(uid, body):
     return preferences(uid)
 
 
-def _target(uid, query):
+def _target(uid, query, real_ip=None):
     provider = query.get('platform')
     if provider not in aggregate.PROVIDERS:
         aggregate.fail(400, 'invalid_input', '需要有效的音乐平台')
     source = query.get('source') or preferences(uid)['providers'][provider]['source']
     if source not in ('aggregate', 'native'):
         aggregate.fail(400, 'invalid_input', '无效的歌单来源')
-    return NativeLibrary(uid, provider) if source == 'native' else None
+    return NativeLibrary(uid, provider, real_ip=real_ip) if source == 'native' else None
 
 
 def _paging(query):
@@ -55,7 +55,7 @@ def _playlist_id(value):
     return source, aggregate.integer_id(ident)
 
 
-def dispatch(uid, action, query, body=None, playlist=None):
+def dispatch(uid, action, query, body=None, playlist=None, real_ip=None):
     body = {} if body is None else body
     if not isinstance(body, dict):
         aggregate.fail(400, 'invalid_input', '需要 JSON 对象')
@@ -74,13 +74,13 @@ def dispatch(uid, action, query, body=None, playlist=None):
         if source == 'aggregate':
             return (aggregate.detail(uid, ident, *_paging(query)) if action == 'detail'
                     else aggregate.modify(uid, ident, action, body))
-        native = NativeLibrary(uid, source)
+        native = NativeLibrary(uid, source, real_ip=real_ip)
         if action != 'detail':
             return native.edit(ident, action, body)
         row, resource, _ = native.locate(ident)
         tracks, next_offset, _, _ = native.tracks(ident, row, *_paging(query))
         return {'resource': resource, 'tracks': tracks, 'nextOffset': next_offset}
-    native = _target(uid, query)
+    native = _target(uid, query, real_ip=real_ip)
     if action == 'list':
         offset, limit = _paging(query)
         if native:

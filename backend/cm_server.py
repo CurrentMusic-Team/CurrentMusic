@@ -44,6 +44,7 @@ import cm_kugou_account
 import cm_aggregate
 import cm_library_api
 import cm_ncm
+import cm_ncm_collections
 import cm_songinfo
 import cm_binding_import
 import cm_ncm_gateway
@@ -1935,17 +1936,11 @@ def followed_netease(uid, ttl=300):
     b = cm_db.get_binding(uid)
     if not b or not b["ncm_uid"]:
         return None
-    key = f"nsubpub:{uid}"
-    cached = cm_db.cache_get(key)
-    if cached:
-        return json.loads(cached)
     try:
-        d = cm_ncm.artist_sublist(b["cookie"], 100, 0)
+        return cm_ncm_collections.followed_artists(uid, b)
     except cm_ncm.NcmError as e:
-        log.info("读关注歌手失败 uid=%s: %s", uid, e)
+        log.info("读关注歌手失败 uid=%s status=%s", uid, e.status_code)
         return None
-    cm_db.cache_set(key, json.dumps(d, ensure_ascii=False), ttl)
-    return d
 
 
 def read_json(handler):
@@ -2073,9 +2068,9 @@ def _ncm_forward(handler, method, path, q, body):
         require_user(handler)
 
     comment_write = method == "POST" and upstream in ("/comment", "/comment/like")
-    if comment_write:
+    if method == "POST" and tier == cm_ncm_registry.T2 and not cm_ncm_gateway.upload_field(upstream):
         if not isinstance(body, dict):
-            raise ApiError(400, "评论操作需要 JSON 对象")
+            raise ApiError(400, "写操作需要 JSON 对象")
         q = {**q, **body}
     cookie = None
     if tier == cm_ncm_registry.T0:
@@ -2093,16 +2088,17 @@ def _ncm_forward(handler, method, path, q, body):
             log.info("NCM 写操作审计 user=%s path=%s params=%s", u["id"], path,
                      sorted(k for k in q if k != "confirm"))
 
-    params = _comment_write_params(upstream, q) if comment_write else cm_ncm_gateway.normalize_params(path, q, method)
-    # 搜索与音源都受用户网络位置影响；先注入可信 IP，再计算隔离缓存键。
+    params = _comment_write_params(upstream, q) if comment_write else cm_ncm_gateway.normalize_params(
+        path, q, "POST" if tier == cm_ncm_registry.T2 else method)
     if cm_ncm_gateway.is_search_path(upstream) or cm_ncm_gateway.is_media_url_path(upstream):
         params["realIP"] = cm_ncm_gateway.client_ip(handler)
+    client_cache = "private, no-store" if tier != cm_ncm_registry.T0 else None
     ck = None
     if ttl > 0 and method == "GET" and tier == cm_ncm_registry.T0:
         ck = cm_ncm_gateway.cache_key(upstream, params)
         hit = cm_db.cache_get(ck)
         if hit:
-            jresp(handler, 200, json.loads(hit))
+            jresp(handler, 200, cm_ncm_registry.strip_identity(json.loads(hit)), cache_control=client_cache)
             return True          # jresp 本身无返回值：必须显式回 True，
                                  # 否则 route() 会当"未登记"再补写一个 404 响应
 
@@ -2110,7 +2106,7 @@ def _ncm_forward(handler, method, path, q, body):
     # 上游据此选离用户近的 CDN 边缘；直链本身不绑 IP，实测异地 IP 也能取）。
     # 注意：realIP 在 RESERVED_PARAMS 里被剥掉，这里注入的是服务端取到的真实 IP，
     # 调用方伪造不了；搜索与音源已在缓存键计算前注入，账号写操作不缓存。
-    if cm_ncm_gateway.should_forward_real_ip(upstream, method, tier):
+    if cm_ncm_gateway.should_forward_real_ip(upstream, "POST" if tier == cm_ncm_registry.T2 else method, tier):
         params["realIP"] = cm_ncm_gateway.client_ip(handler)
 
     # 文件类接口（封面/头像）：文件体走 multipart，其余参数走 query。
@@ -2128,8 +2124,43 @@ def _ncm_forward(handler, method, path, q, body):
                                         content_type=ctype, data=blob, cookie=cookie)
         elif comment_write:
             out = cm_ncm.post_json(upstream, params, cookie=cookie)
+        elif upstream in cm_ncm_collections.WRITES or upstream in cm_ncm_collections.EXTRA_WRITES:
+            try:
+                out = cm_ncm_collections.write(u["id"], binding, upstream, params,
+                                                real_ip=cm_ncm_gateway.client_ip(handler), meta=q)
+            except ValueError as exc:
+                raise ApiError(400, str(exc)) from None
+            except cm_ncm.NcmError as exc:
+                raise _ncm_account_error(exc) from None
+        elif upstream in ("/like", "/like/v1", "/song/like"):
+            value = str(params.get("like", "true")).lower()
+            if value not in ("true", "false") or not re.fullmatch(r"[1-9][0-9]{0,19}", str(params.get("id", ""))):
+                raise ApiError(400, "歌曲 ID 或 like 参数无效")
+            params["like"] = value
+            if upstream == "/song/like":
+                params["uid"] = binding["ncm_uid"]
+            try:
+                out = cm_ncm.post_json(upstream, params, cookie=cookie,
+                                       real_ip=cm_ncm_gateway.client_ip(handler))
+                cm_ncm.check_account_result(out, "更新红心", (200, 100000, 100001))
+            except cm_ncm.NcmError as exc:
+                raise _ncm_account_error(exc) from None
+            _remember_ncm_like(u["id"], binding, int(params["id"]), value == "true")
         else:
-            out = cm_ncm.call(upstream, params, cookie=cookie)
+            options = {"bypass_cache": True} if tier != cm_ncm_registry.T0 else {}
+            out = cm_ncm.call(upstream, params, cookie=cookie, **options)
+        if upstream in cm_ncm_collections.READS:
+            cm_ncm.check_account_result(out, "获取收藏列表")
+    except ApiError as exc:
+        if exc.code >= 500:
+            _NCM_BREAKER.record_failure(fam)
+        raise
+    except cm_ncm.NcmError as exc:
+        if exc.status_code not in (301, 400, 401, 403, 429):
+            _NCM_BREAKER.record_failure(fam)
+        if tier != cm_ncm_registry.T0:
+            raise _ncm_account_error(exc) from None
+        raise
     except Exception:
         _NCM_BREAKER.record_failure(fam)
         raise
@@ -2146,7 +2177,7 @@ def _ncm_forward(handler, method, path, q, body):
         out = cm_ncm_gateway.https_upgrade(out)
     if ck:
         cm_db.cache_set(ck, json.dumps(out, ensure_ascii=False), ttl)
-    jresp(handler, 200, out)
+    jresp(handler, 200, out, cache_control=client_cache)
     return True
 
 
@@ -2232,47 +2263,23 @@ def _ncm_comment_page(handler, q, replies=False):
     return jresp(handler, 200, out, cache_control="private, no-store")
 
 
-_ncm_like_pending_lock = threading.Lock()
-
-
 def _ncm_like_pending_key(uid, binding):
-    return f"nlikes-pending:{uid}:{binding['ncm_uid']}"
+    return cm_ncm_collections.song_pending_key(uid, binding)
+
+
+def _ncm_account_error(exc):
+    if exc.status_code in (301, 401):
+        return ApiError(401, "网易云登录已失效，请重新绑定网易云账号后再试")
+    status = exc.status_code
+    return ApiError(status if (status and 400 <= status < 500) or status == 503 else 502, str(exc))
 
 
 def _remember_ncm_like(uid, binding, ncm_id, liked):
-    with _ncm_like_pending_lock:
-        key = _ncm_like_pending_key(uid, binding)
-        pending = json.loads(cm_db.cache_get(key) or "{}")
-        pending[str(ncm_id)] = {"on": liked, "at": time.time()}
-        cm_db.cache_set(key, json.dumps(pending), 120)
-        cm_db.cache_delete(f"nlikes:{uid}:{binding['ncm_uid']}")
+    return cm_ncm_collections.remember_song(uid, binding, ncm_id, liked)
 
 
 def _ncm_liked_ids(uid, binding, refresh=False):
-    """保留刚写入的红心意图，避免网易云最终一致性延迟让 UI 回退。"""
-    key = f"nlikes:{uid}:{binding['ncm_uid']}"
-    raw = None if refresh else cm_db.cache_get(key)
-    ids = set(json.loads(raw) if raw else cm_ncm.likelist(binding['cookie'], binding['ncm_uid']))
-    with _ncm_like_pending_lock:
-        pkey = _ncm_like_pending_key(uid, binding)
-        pending = json.loads(cm_db.cache_get(pkey) or "{}")
-        result = set(ids)
-        for ident, intent in list(pending.items()):
-            nid = int(ident)
-            if time.time() - intent['at'] > 120 or (nid in ids) == intent['on']:
-                del pending[ident]
-            elif intent['on']:
-                result.add(nid)
-            else:
-                result.discard(nid)
-        if pending:
-            cm_db.cache_set(pkey, json.dumps(pending), 120)
-        else:
-            cm_db.cache_delete(pkey)
-        if not raw:
-            # 尚未收敛时尽快重查，不把旧的上游列表冻结十分钟。
-            cm_db.cache_set(key, json.dumps(sorted(ids)), 10 if pending else 600)
-        return sorted(result)
+    return cm_ncm_collections.song_ids(uid, binding, refresh=refresh)
 
 
 def _ncm_like_counts(ids, refresh=False):
@@ -2412,7 +2419,8 @@ def _library_route(handler, method, path, query, body):
             return jresp(handler, 403, {"code": "account_access_restricted", "error": "当前账号无法访问曲库"}, cache_control="no-store")
         uid = user['id']
     try:
-        result = cm_library_api.dispatch(uid, action, query, body, playlist=ref)
+        result = cm_library_api.dispatch(uid, action, query, body, playlist=ref,
+                                         real_ip=cm_ncm_gateway.client_ip(handler))
     except cm_kugou.Error as exc:
         return jresp(handler, exc.status, {"code": exc.code, "error": str(exc)}, cache_control="no-store")
     except cm_ncm.NcmError:
@@ -3494,6 +3502,8 @@ def route(handler, method):
             ("POST", "/ncmbind/refresh", "Bearer", "刷新网易云登录态（cookie 续期，免重扫）"),
             ("DELETE", "/ncmbind", "Bearer", "解绑网易云账号（已导入歌单保留为本地快照）"),
             ("POST", "/ncmbind/sync", "Bearer", "把网易云歌单同步为本站歌单快照"),
+            ("GET", "/ncmbind/collection", "Bearer + 网易云绑定", "本人收藏状态；查询 type=album|artist|playlist|mv|dj、id，返回 collected/pending"),
+            ("POST", "/ncmbind/collection", "Bearer + 网易云绑定", "JSON {type,id,collected,confirm:1,name?,pic?}；收藏/取消，校验上游结果并短期合并待同步状态"),
             ("POST", "/artists/{id}/follow", "Bearer", "关注/取关网易云歌手 {on}；写操作透传可信 RealIP"),
             ("POST|DELETE", "/ncmbind/comment/{ncmId}", "Bearer", "发布/回复评论 {content,commentId?} 或删除 {commentId}；透传可信 RealIP（影响 IP 属地/风控）"),
             ("POST", "/ncmbind/comment-like/{ncmId}", "Bearer", "评论点赞/取消 {commentId,like}；透传可信 RealIP"),
@@ -4723,6 +4733,35 @@ def route(handler, method):
         u = require_user(handler)
         return jresp(handler, 200, sync_ncm_playlists(u["id"]))
 
+    if path == "/ncmbind/collection" and method in ("GET", "POST"):
+        u = require_user(handler)
+        binding = cm_db.get_binding(u["id"])
+        if not binding or not binding.get("cookie") or not binding.get("ncm_uid"):
+            raise ApiError(401, "请先绑定网易云账号后再使用收藏功能")
+        if method == "POST" and not isinstance(body, dict):
+            raise ApiError(400, "收藏操作需要 JSON 对象")
+        data = q if method == "GET" else body
+        kind = q.get("type") if method == "GET" else body.get("type")
+        ident = q.get("id", "") if method == "GET" else body.get("id", "")
+        try:
+            ident = cm_ncm_collections.resource(kind, ident)
+            if method == "GET":
+                out = cm_ncm_collections.state(u["id"], binding, kind, ident)
+            else:
+                if str(body.get("confirm")) not in ("1", "true", "True") or type(body.get("collected")) is not bool:
+                    raise ApiError(400, "收藏操作需 confirm=1 及布尔 collected")
+                _, _, _, upstream, param = cm_ncm_collections.COLLECTIONS[kind]
+                log.info("网易云收藏审计 user=%s type=%s id=%s on=%s", u["id"], kind, ident, data["collected"])
+                cm_ncm_collections.write(u["id"], binding, upstream,
+                                          {param: ident, "t": int(data["collected"])},
+                                          real_ip=cm_ncm_gateway.client_ip(handler), meta=data)
+                out = {"type": kind, "id": ident, "collected": data["collected"]}
+        except ValueError as exc:
+            raise ApiError(400, str(exc)) from None
+        except cm_ncm.NcmError as exc:
+            raise _ncm_account_error(exc) from None
+        return jresp(handler, 200, out, cache_control="private, no-store")
+
     if path == "/ncmbind/likelist" and method == "GET":
         """绑定账号的网易云红心 id 列表；支持 refresh=1，并合并尚未收敛的写入意图。
         未绑定/未同步时返回空集（200），避免前端噪音。"""
@@ -4733,8 +4772,8 @@ def route(handler, method):
         try:
             ids = _ncm_liked_ids(u['id'], b, refresh=q.get('refresh') in ('1', 'true'))
         except cm_ncm.NcmError as e:
-            raise ApiError(502, f"获取网易云红心列表失败: {e}")
-        return jresp(handler, 200, {"ids": ids})
+            raise _ncm_account_error(e) from None
+        return jresp(handler, 200, {"ids": ids}, cache_control="private, no-store")
 
     m = re.fullmatch(r"/ncmbind/like/(\d+)", path)
     if m and method == "POST":
@@ -4744,8 +4783,12 @@ def route(handler, method):
         if not b or not b["cookie"]:
             raise ApiError(400, "未绑定网易云账号，请先在「我的」页扫码绑定")
         ncm_id = int(m.group(1))
+        if not isinstance(body, dict) or ncm_id <= 0:
+            raise ApiError(400, "歌曲 ID 或请求体无效")
         meta = norm_meta({**(body or {}), "ncm_id": ncm_id})
-        like = bool((body or {}).get("like", True))
+        like = (body or {}).get("like", True)
+        if type(like) is not bool:
+            raise ApiError(400, "like 必须是布尔值")
         cm_db.upsert_song(meta)
         try:
             liked_pid = cm_ncm.set_song_like(b["cookie"], b["ncm_uid"], ncm_id, like,
@@ -5134,88 +5177,36 @@ def route(handler, method):
         return jresp(handler, 200, d)
 
     if path == "/artists/followed" and method == "GET":
-        """已关注歌手：读用户自己网易云账号的 /artist/sublist（缓存 120s）。
-
-        网易云写操作是**最终一致**（实测 sub/unsub 返回 200 后需数秒~数十秒才在
-        sublist 生效），因此这里额外叠加「待生效意图」：刚在 App 里点过的关注/取关
-        立即体现，待上游确认后自动清除，避免 UI 反复横跳。
-        """
         u = require_user(handler)
-        b = cm_db.get_binding(u["id"])
-        if not b or not b["ncm_uid"]:
+        binding = cm_db.get_binding(u["id"])
+        if not binding or not binding.get("cookie") or not binding.get("ncm_uid"):
             raise ApiError(400, "请先绑定网易云账号")
-        ckey, pkey = f"nsub:{u['id']}", f"nsubp:{u['id']}"
-        raw = None if q.get("refresh") else cm_db.cache_get(ckey)
-        if raw:
-            d = json.loads(raw)
-        else:
-            try:
-                d = cm_ncm.artist_sublist(b["cookie"], 100, 0)
-            except cm_ncm.NcmError as e:
-                raise ApiError(502, str(e))
-            cm_db.cache_set(ckey, json.dumps(d, ensure_ascii=False), 120)
-        pending = {}
-        praw = cm_db.cache_get(pkey)
-        if praw:
-            try:
-                pending = json.loads(praw)
-            except ValueError:
-                pending = {}
-        if pending:
-            ids = {int(a["artist_id"]) for a in d["artists"]}
-            changed = False
-            for aid, it in list(pending.items()):
-                aid_i = int(aid)
-                want = bool(it.get("on"))
-                if want and aid_i not in ids:
-                    d["artists"].insert(0, {"artist_id": aid_i, "name": it.get("name") or "",
-                                            "pic": it.get("pic") or "", "alias": ""})
-                    d["count"] = int(d.get("count") or 0) + 1
-                    changed = True
-                elif not want and aid_i in ids:
-                    d["artists"] = [a for a in d["artists"] if int(a["artist_id"]) != aid_i]
-                    d["count"] = max(0, int(d.get("count") or 0) - 1)
-                    changed = True
-                else:
-                    pending.pop(aid, None)      # 上游已一致：意图完成，清掉
-                    changed = True
-            if changed:
-                cm_db.cache_set(pkey, json.dumps(pending, ensure_ascii=False), 600)
-                cm_db.cache_set(ckey, json.dumps(d, ensure_ascii=False), 120)
-        return jresp(handler, 200, d)
+        try:
+            out = cm_ncm_collections.followed_artists(u["id"], binding,
+                                                      refresh=q.get("refresh") in ("1", "true"))
+        except cm_ncm.NcmError as exc:
+            raise _ncm_account_error(exc) from None
+        return jresp(handler, 200, out, cache_control="private, no-store")
 
     m = re.fullmatch(r"/artists/(\d+)/follow", path)
     if m and method == "POST":
-        """关注/取关歌手：写用户的网易云账号（与网易云 App 同步）。
-        网易云写操作偶发「先返回成功但未落库」，这里写后回读校验，不一致重试一次。"""
         u = require_user(handler)
-        b = cm_db.get_binding(u["id"])
-        if not b or not b["ncm_uid"]:
+        binding = cm_db.get_binding(u["id"])
+        if not binding or not binding.get("cookie") or not binding.get("ncm_uid"):
             raise ApiError(400, "请先绑定网易云账号")
-        aid = int(m.group(1))
-        on = bool((body or {}).get("on", True))
+        if not isinstance(body, dict):
+            raise ApiError(400, "关注操作需要 JSON 对象")
+        on = (body or {}).get("on", True)
+        if type(on) is not bool:
+            raise ApiError(400, "on 必须是布尔值")
         try:
-            cm_ncm.artist_sub(b["cookie"], aid, on,
-                               real_ip=cm_ncm_gateway.client_ip(handler))
-        except cm_ncm.NcmError as e:
-            # 首次静默失败较常见（与 /like 同源）：重试一次
-            log.info("关注歌手首次失败，重试一次 uid=%s artist=%s: %s", u["id"], aid, e)
-            try:
-                cm_ncm.artist_sub(b["cookie"], aid, on,
-                               real_ip=cm_ncm_gateway.client_ip(handler))
-            except cm_ncm.NcmError as e2:
-                raise ApiError(502, str(e2))
-        # 记录待生效意图（网易云最终一致，UI 先按用户意图展示）
-        pkey = f"nsubp:{u['id']}"
-        try:
-            pending = json.loads(cm_db.cache_get(pkey) or "{}")
-        except ValueError:
-            pending = {}
-        pending[str(aid)] = {"on": on, "name": str((body or {}).get("name") or "")[:120],
-                             "pic": str((body or {}).get("pic") or "")[:500], "at": int(time.time())}
-        cm_db.cache_set(pkey, json.dumps(pending, ensure_ascii=False), 600)
-        cm_db.cache_delete(f"nsub:{u['id']}")     # 让下次读取重建
-        return jresp(handler, 200, {"ok": True, "following": on})
+            cm_ncm_collections.write(u["id"], binding, "/artist/sub", {"id": m.group(1), "t": int(on)},
+                                      real_ip=cm_ncm_gateway.client_ip(handler), meta=body)
+        except ValueError as exc:
+            raise ApiError(400, str(exc)) from None
+        except cm_ncm.NcmError as exc:
+            raise _ncm_account_error(exc) from None
+        return jresp(handler, 200, {"ok": True, "following": on}, cache_control="private, no-store")
 
     if path == "/ncm/album" and method == "GET":
         aid = int(q.get("id") or 0)

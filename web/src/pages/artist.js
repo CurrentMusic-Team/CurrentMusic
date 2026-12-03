@@ -7,6 +7,7 @@ import { mdui } from '../md.js';
 import { player } from '../player.js';
 import { openMlog } from '../mlog.js';
 import { openShare } from '../share.js';
+import { bindNcmCollectionButton } from '../ncm-collection.js';
 
 // 专辑行：封面 + 名称 + 年份/类型；点封面整张入队播放，「查看全部」弹窗看完整专辑列表
 function albumCard(a) {
@@ -128,6 +129,8 @@ export async function render(el, params) {
       <mdui-button variant="tonal" id="artistMore">加载更多</mdui-button>
     </div>`;
 
+  bindNcmCollectionButton(el.querySelector('#followBtn'), { type: 'artist', id, name: d.name, pic: d.pic, off: '关注歌手', on: '已关注' });
+
   const albumRow = el.querySelector('#albumRow');
   if (albumRow) albumRow.querySelectorAll('.cm-album-card').forEach(c => {
     c.onclick = () => openAlbum(c.dataset.id, c.dataset.name, c);
@@ -144,49 +147,6 @@ export async function render(el, params) {
     sub2: [d.total ? `${d.total} 首作品` : '', d.albumTotal ? `${d.albumTotal} 张专辑` : '']
       .filter(Boolean).join(' · '),
   });
-
-  // 关注歌手：与网易云账号同步（读 /artist/sublist、写 /artist/sub），需已绑定网易云
-  const fBtn = el.querySelector('#followBtn');
-  let following = false, bound = !!auth.token;
-  const paintFollow = on => {
-    fBtn.innerHTML = on
-      ? '<span class="material-icons-outlined">favorite</span>已关注'
-      : '<span class="material-icons-outlined">favorite_border</span>关注歌手';
-    fBtn.classList.toggle('on', on);
-  };
-  const paintNeedBind = () => {
-    fBtn.innerHTML = '<span class="material-icons-outlined">cloud_off</span>绑定网易云后可关注';
-    fBtn.classList.remove('on');
-  };
-  if (bound) {
-    api.followedArtists(true).then(r => {            // 进页面取最新（绕过缓存）
-      following = (r.artists || []).some(a => String(a.artist_id) === String(id));
-      paintFollow(following);
-    }).catch(e => {
-      // 未绑定网易云：关注能力依赖用户自己的网易云账号
-      if (e && e.status === 400) { bound = false; paintNeedBind(); }
-    });
-  } else {
-    paintNeedBind();
-  }
-  fBtn.onclick = async () => {
-    if (!auth.token) return toast('请先登录后再关注歌手');
-    if (!bound) {
-      toast('关注需先绑定网易云账号（与网易云 App 关注同步）');
-      location.hash = '#/user';
-      return;
-    }
-    if (fBtn.dataset.busy) return;
-    fBtn.dataset.busy = '1';
-    try {
-      const on = !following;
-      await api.followArtist(id, on, d.name, d.pic);   // 回传歌名/头像：服务端乐观展示用
-      following = on;
-      paintFollow(on);
-      toast(on ? `已在网易云关注 ${d.name}` : `已在网易云取消关注 ${d.name}`);
-    } catch (e) { toast('操作失败：' + e.message); }
-    finally { delete fBtn.dataset.busy; }
-  };
 
   // 分页加载更多
   const moreWrap = el.querySelector('#artistMoreWrap');

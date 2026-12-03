@@ -424,6 +424,10 @@ export const api = {
   syncNcm: () => call('POST', '/ncmbind/sync', { body: {}, auth: true }),
   ncmLike: (meta, like) => call('POST', `/ncmbind/like/${meta.ncm_id}`, { body: { ...meta, like }, auth: true }),
   ncmLikelist: (refresh = false) => call('GET', '/ncmbind/likelist' + (refresh ? '?refresh=1' : ''), { auth: true }),
+  ncmCollection: (type, id) => call('GET', `/ncmbind/collection?type=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}`, { auth: true }),
+  setNcmCollection: (type, id, collected, meta = {}) => call('POST', '/ncmbind/collection', {
+    auth: true, body: { ...meta, type, id: String(id), collected, confirm: 1 },
+  }),
   ncmPhoneCode: (phone, ctcode) => call('POST', '/ncmbind/phone/code', { body: { phone, ctcode }, auth: true }),
   ncmPhoneLogin: (phone, captcha, ctcode) => call('POST', '/ncmbind/phone/login', { body: { phone, captcha, ctcode }, auth: true }),
   comments: (ncmId, offset = 0, limit = 20) => call('GET', `/ncm/comments?id=${ncmId}&offset=${offset}&limit=${limit}`, { auth: true }),
@@ -513,6 +517,11 @@ export const api = {
   // 统一走 /ncm/<上游路径>。路径必须在后端登记表（backend/cm_ncm_registry.py）内，
   // 且阶段已启用；未登记返回 404，敏感路径（T3）返回 403。
   ncm: (path, params = {}) => {
+    // Explicitly confirmed mutations use JSON POST, so intermediary GET caches
+    // cannot replay a previous success instead of executing the operation.
+    if ([1, '1', true, 'true', 'True'].includes(params.confirm)) {
+      return call('POST', `/ncm${path}`, { auth: true, body: params });
+    }
     const qs = Object.entries(params)
       .filter(([, v]) => v !== undefined && v !== null && v !== '')
       .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)

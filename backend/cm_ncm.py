@@ -505,18 +505,17 @@ def album_songs(album_id):
 
 def artist_sub(cookie, artist_id, on=True, real_ip=None):
     """关注/取关歌手——写用户自己的网易云账号（需绑定 cookie）。"""
-    d = call("/artist/sub", {"id": int(artist_id), "t": 1 if on else 0},
-             cookie=cookie, timeout=15.0, real_ip=real_ip)
-    code = (d or {}).get("code")
-    if code != 200:
-        msg = (d or {}).get("message") or (d or {}).get("msg") or f"错误码 {code}"
-        raise NcmError(f"{'关注' if on else '取消关注'}歌手失败：{msg}")
+    d = post_json("/artist/sub", {"id": int(artist_id), "t": 1 if on else 0},
+                  cookie=cookie, timeout=15.0, real_ip=real_ip)
+    check_account_result(d, "更新歌手关注")
     return True
 
 
 def artist_sublist(cookie, limit=100, offset=0):
     """已关注歌手列表（网易云 /artist/sublist，条目在 data 字段）。"""
-    d = call("/artist/sublist", {"limit": limit, "offset": offset}, cookie=cookie, timeout=20.0)
+    d = call("/artist/sublist", {"limit": limit, "offset": offset}, cookie=cookie,
+             timeout=20.0, bypass_cache=True)
+    check_account_result(d, "获取关注歌手")
     code = (d or {}).get("code")
     items = (d or {}).get("data") or (d or {}).get("artist") or []
     if code != 200 and not items:
@@ -1504,6 +1503,25 @@ def _check_like_result(data, accepted=(200,)):
                        status_code=code if isinstance(code, int) else None, response=data)
 
 
+def check_account_result(data, action, accepted=(200,)):
+    """HTTP 200 不等于账号操作成功；同时校验上游可能包装的 body。"""
+    result = data
+    for _ in range(2):
+        if not isinstance(result, dict):
+            raise NcmError(f"网易云未能确认{action}")
+        code = result.get("code")
+        if code is not None and code not in accepted:
+            raise NcmError(f"网易云{action}失败：{result.get('message') or result.get('msg') or code}",
+                           status_code=code if type(code) is int else None, response=result)
+        if isinstance(result.get("body"), dict):
+            result = result["body"]
+        elif code in accepted:
+            return data
+        else:
+            break
+    raise NcmError(f"网易云未能确认{action}")
+
+
 def set_song_like(cookie, uid, ncm_id, like=True, real_ip=None):
     """常规红心失败时，使用已核实的本人红心歌单，返回备用路径写入的歌单 ID。"""
     try:
@@ -1534,7 +1552,8 @@ def set_song_like(cookie, uid, ncm_id, like=True, real_ip=None):
 
 def likelist(cookie, uid):
     """绑定账号的红心歌单 id 列表。"""
-    d = call("/likelist", {"uid": int(uid)}, cookie=cookie, timeout=12.0)
+    d = call("/likelist", {"uid": int(uid)}, cookie=cookie, timeout=12.0, bypass_cache=True)
+    check_account_result(d, "获取红心列表")
     ids = (d or {}).get("ids") or []
     if isinstance(ids, list):
         return [int(i) for i in ids]

@@ -455,6 +455,7 @@ NO_CACHE_TIERS = (T1, T2, T3)
 IDENTITY_KEYS = frozenset({
     "account", "bindings", "mobile", "mobileSign",
     "anonimousUser", "createTime", "salt", "idCard",
+    "isSub", "subed", "subscribed", "followed", "liked", "subTime", "subscribedTime",
 })
 
 
