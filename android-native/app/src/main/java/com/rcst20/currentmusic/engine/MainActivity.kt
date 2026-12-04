@@ -246,6 +246,7 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
                 Scaffold(
                     modifier = Modifier.engineBackdrop().imePadding(),
                     containerColor = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     bottomBar = {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                             if (!playerOpen && now.track != null) {
