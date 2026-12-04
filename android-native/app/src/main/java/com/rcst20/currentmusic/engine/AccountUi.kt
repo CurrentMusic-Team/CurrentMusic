@@ -226,7 +226,7 @@ private suspend fun avatarPayload(context: Context, uri: Uri): String = withCont
     val edge = minOf(image.width, image.height)
     val crop = Bitmap.createBitmap(image, (image.width - edge) / 2, (image.height - edge) / 2, edge, edge)
     val small = Bitmap.createScaledBitmap(crop, 256, 256, true)
-    val out = ByteArrayOutputStream(); small.compress(Bitmap.CompressFormat.JPEG, 90, out)
+    val out = ByteArrayOutputStream(); small.compress(if (small.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 90, out)
     if (small !== crop && small !== image) small.recycle()
     if (crop !== image) crop.recycle()
     image.recycle()

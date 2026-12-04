@@ -31,7 +31,7 @@ import org.json.JSONObject
         }
         if (pending != null || others) AlertDialog(onDismissRequest = { if (!action.busy) { pending = null; others = false } },
             title = { Text(if (others) "退出其他设备？" else "退出此设备？") },
-            text = { Column { Text(if (others) "保留当前设备，其他设备需要重新登录。" else "「${pending?.value("device")}"需要重新登录。与该会话关联的应用授权也会失效。"); AccountMessage(action) } },
+            text = { Column { Text(if (others) "保留当前设备，其他设备需要重新登录。" else "「${pending?.value("device")}」需要重新登录。与该会话关联的应用授权也会失效。"); AccountMessage(action) } },
             confirmButton = { TextButton(enabled = !action.busy, onClick = {
                 action.run {
                     if (others) client.revokeOthers() else client.revokeSession(requireNotNull(pending).value("id"))
@@ -61,7 +61,7 @@ import org.json.JSONObject
             AccountMessage(action)
         }
         pending?.let { grant -> AlertDialog(onDismissRequest = { if (!action.busy) pending = null },
-            title = { Text("解除应用授权？") }, text = { Column { Text("「${grant.value("app")}"将无法继续使用此授权。"); AccountMessage(action) } },
+            title = { Text("解除应用授权？") }, text = { Column { Text("「${grant.value("app")}」将无法继续使用此授权。"); AccountMessage(action) } },
             confirmButton = { TextButton(onClick = { action.run { client.revokeGrant(grant.value("id")); pending = null; reload(); "授权已解除" } },
                 enabled = !action.busy, modifier = Modifier.apiHelp(ApiTopic.REVOKE_GRANT)) { Text("解除授权") } },
             dismissButton = { TextButton(onClick = { pending = null }, enabled = !action.busy) { Text("取消") } }) }

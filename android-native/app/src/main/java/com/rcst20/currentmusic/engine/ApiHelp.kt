@@ -52,7 +52,7 @@ internal enum class ApiTopic(val title: String, val page: String, val anchor: St
     SECURITY_QUESTION("登录密保问题", "guide-two-factor-api", "登录密保问题与验证器-2fa-互斥"),
     PASSKEYS("通行密钥", "guide-passkeys-api"),
     REVOKE_OTHERS("退出其他设备", "backend-22", "delete-cmauthsessionsothers"),
-    REVOKE_GRANT("解除应用授权", "backend-23", "delete-cmpassportgrantsid"),
+    REVOKE_GRANT("解除应用授权", "backend-23", "delete-cmpassportgrantsgrant_id"),
     PASSPORT_APPROVE("授权同意与拒绝", "backend-23", "post-cmpassportauthorize"),
     PASSPORT_GRANTS("应用授权管理", "backend-23", "get-cmpassportgrants"),
     PASSPORT_AUTHORIZE("授权同意与回跳", "backend-23", "get-cmpassportauthorize"),
