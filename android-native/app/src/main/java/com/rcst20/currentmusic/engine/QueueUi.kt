@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun QueueSheet(state: QueueState, model: EngineViewModel, close: () -> Unit) {
     var clear by remember { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = close) {
+    GlassSheet(onDismissRequest = close) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("播放队列 · ${state.tracks.size} 首", style = MaterialTheme.typography.titleLarge)
@@ -74,7 +74,7 @@ internal fun SleepSheet(state: QueueState, model: EngineViewModel, close: () -> 
     var minutes by remember { mutableStateOf("30") }
     var finish by remember { mutableStateOf(state.sleepFinishCurrent) }
     val value = minutes.toIntOrNull()
-    ModalBottomSheet(onDismissRequest = close) {
+    GlassSheet(onDismissRequest = close) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 24.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("定时关闭", style = MaterialTheme.typography.titleLarge)

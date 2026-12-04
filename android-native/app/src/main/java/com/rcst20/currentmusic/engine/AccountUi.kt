@@ -16,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -78,8 +79,8 @@ internal class AccountAction(private val scope: CoroutineScope) {
 @Composable internal fun AccountEntry(title: String, detail: String, icon: Int, topic: ApiTopic, onClick: () -> Unit) {
     ListItem(headlineContent = { Text(title) }, supportingContent = { if (detail.isNotBlank()) Text(detail) },
         leadingContent = { Icon(painterResource(icon), null) }, trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        modifier = Modifier.helpClickable(topic, onClick))
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.glassCard().helpClickable(topic, onClick))
 }
 @Composable internal fun AccountBody(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -139,8 +140,17 @@ internal fun AccountCenter(user: User, revision: Long, model: EngineViewModel, i
             key(user.id, revision, section) {
                 when (section) {
                     AccountSection.OVERVIEW -> AccountBody {
-                        Text(user.name, style = MaterialTheme.typography.headlineSmall)
-                        Text("账号 ${user.username} · ID ${user.id}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        GlassPanel(Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(painterResource(R.drawable.ic_user), null, Modifier.size(28.dp),
+                                    tint = MaterialTheme.colorScheme.primary)
+                                Column {
+                                    Text(user.name, style = MaterialTheme.typography.headlineSmall)
+                                    Text("账号 ${user.username} · ID ${user.id}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
                         val items = listOf(
                             Triple(AccountSection.PROFILE, "昵称、头像、简介和公开范围", R.drawable.ic_user),
                             Triple(AccountSection.SECURITY, "密码、登录保护与凭据", R.drawable.ic_shield),

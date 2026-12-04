@@ -3,6 +3,7 @@ package com.rcst20.currentmusic.engine
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -43,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -106,12 +108,17 @@ internal fun HomePage(provider: Provider, user: User?, model: EngineViewModel, s
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
             if (feed.pending || feed.error != null) item { LoadNotice(feed.pending, feed.error) { retry++ } }
             feed.data?.let { data ->
+                val featured = data.playlists.firstOrNull()
+                if (featured != null) item {
+                    CoverHeader(featured.name, "推荐歌单", featured.artwork,
+                        topic = ApiTopic.platform(featured.provider), open = { open(featured) })
+                }
                 section("每日推荐", data.daily, model)
                 section(if (provider == Provider.KUGOU) "新歌推荐" else "猜你喜欢", data.forYou, model)
                 section("最近播放", data.recent, model)
-                if (data.playlists.isNotEmpty()) {
-                    item { SectionTitle("推荐歌单") }
-                    item { CatalogShelf(data.playlists, open) }
+                if (data.playlists.size > 1) {
+                    item { SectionTitle("更多推荐歌单") }
+                    item { CatalogShelf(data.playlists.drop(1), open) }
                 }
                 if (data.daily.isEmpty() && data.forYou.isEmpty() && data.recent.isEmpty() && data.playlists.isEmpty()) {
                     item { LoadNotice(false, "暂时没有推荐内容") { retry++ } }
@@ -207,7 +214,16 @@ internal fun CatalogDetailPage(entry: CatalogEntry, model: EngineViewModel, acti
 internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, open: (CloudPlaylist) -> Unit,
     actions: (Track) -> Unit) {
     if (user == null) {
-        Button(onClick = login, modifier = Modifier.padding(16.dp).apiHelp(ApiTopic.LOGIN)) { Text("登录查看歌单") }
+        GlassPanel(Modifier.fillMaxWidth().padding(12.dp)) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(painterResource(R.drawable.ic_library), null, tint = MaterialTheme.colorScheme.primary)
+                Text("我的歌单", style = MaterialTheme.typography.headlineSmall)
+                Text("登录后查看账号中的歌单和收藏。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = login, modifier = Modifier.apiHelp(ApiTopic.LOGIN)) {
+                    ActionLabel(R.drawable.ic_login, "登录")
+                }
+            }
+        }
         return
     }
     var provider by remember { mutableStateOf(Provider.NETEASE) }
@@ -232,26 +248,40 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
             FilterChip(!selected, { selected = false }, { Text("我的歌单") }, modifier = Modifier.apiHelp(ApiTopic.LIBRARY))
             FilterChip(selected, { selected = true }, { Text("我喜欢") }, modifier = Modifier.apiHelp(ApiTopic.FAVORITES))
         }
-        LazyColumn(Modifier.fillMaxSize()) {
-            if (!selected) item {
-                Row(Modifier.padding(horizontal = 12.dp)) {
-                    TextButton(onClick = { form = "new" }, modifier = Modifier.apiHelp(ApiTopic.NEW_PLAYLIST)) { ActionLabel(R.drawable.ic_add, "新建歌单") }
-                    TextButton(onClick = { form = "import" }, modifier = Modifier.apiHelp(ApiTopic.IMPORT_PLAYLIST)) { ActionLabel(R.drawable.ic_import, "导入歌单") }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val columns = if (maxWidth >= 650.dp) 2 else 1
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp)) {
+                if (!selected) item {
+                    GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) {
+                            TextButton(onClick = { form = "new" }, modifier = Modifier.apiHelp(ApiTopic.NEW_PLAYLIST)) { ActionLabel(R.drawable.ic_add, "新建歌单") }
+                            TextButton(onClick = { form = "import" }, modifier = Modifier.apiHelp(ApiTopic.IMPORT_PLAYLIST)) { ActionLabel(R.drawable.ic_import, "导入歌单") }
+                        }
+                    }
                 }
-            }
-            if (result.pending || result.error != null) item { LoadNotice(result.pending, result.error) { retry++ } }
-            result.data?.playlists?.let { page ->
-                items(page.items, key = { it.id }) { entry ->
-                    ListItem(headlineContent = { Text(entry.name) }, leadingContent = { Cover(entry.cover, 48.dp) },
-                        modifier = Modifier.helpClickable(ApiTopic.PLAYLIST_DETAIL) { open(entry) })
+                if (result.pending || result.error != null) item { LoadNotice(result.pending, result.error) { retry++ } }
+                result.data?.playlists?.let { page ->
+                    items(page.items.chunked(columns), key = { it.first().id }) { entries ->
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            entries.forEach { entry ->
+                                ListItem(headlineContent = { Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                    leadingContent = { Cover(entry.cover, 52.dp) },
+                                    trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) },
+                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                    modifier = Modifier.weight(1f).glassCard().helpClickable(ApiTopic.PLAYLIST_DETAIL) { open(entry) })
+                            }
+                            repeat(columns - entries.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                    if (page.items.isEmpty()) item { LoadNotice(false, "暂无歌单") }
+                    if (page.next != null) item { MoreButton { pageLimit++ } }
                 }
-                if (page.items.isEmpty()) item { LoadNotice(false, "暂无歌单") }
-                if (page.next != null) item { MoreButton { pageLimit++ } }
-            }
-            result.data?.tracks?.let { page ->
-                items(page.items) { TrackRow(it, { model.chooseFrom(it, page.items) }, actions) }
-                if (page.items.isEmpty()) item { LoadNotice(false, "暂无收藏歌曲") }
-                if (page.next != null) item { MoreButton { pageLimit++ } }
+                result.data?.tracks?.let { page ->
+                    items(page.items) { TrackRow(it, { model.chooseFrom(it, page.items) }, actions) }
+                    if (page.items.isEmpty()) item { LoadNotice(false, "暂无收藏歌曲") }
+                    if (page.next != null) item { MoreButton { pageLimit++ } }
+                }
             }
         }
     }
@@ -374,17 +404,25 @@ private fun TextFormDialog(title: String, label: String, limit: Int, close: () -
 }
 
 @Composable
-private fun CoverHeader(title: String, description: String, url: String) {
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.primaryContainer,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Row(Modifier.padding(18.dp), horizontalArrangement = Arrangement.spacedBy(16.dp),
+private fun CoverHeader(
+    title: String, description: String, url: String,
+    topic: ApiTopic = LocalApiTopic.current, open: (() -> Unit)? = null
+) {
+    GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), artwork = url) {
+        val action = if (open != null) Modifier.helpClickable(topic, open) else Modifier
+        Row(Modifier.fillMaxWidth().then(action).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Cover(url, 92.dp)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                if (description.isNotBlank()) Text(description, style = MaterialTheme.typography.bodySmall, maxLines = 4,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer, overflow = TextOverflow.Ellipsis)
+            Cover(url, 88.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (open != null && description.isNotBlank()) {
+                    Text(description, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
+                }
+                Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (open == null && description.isNotBlank()) Text(description,
+                    style = MaterialTheme.typography.bodySmall, maxLines = 4,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, overflow = TextOverflow.Ellipsis)
             }
+            if (open != null) Icon(painterResource(R.drawable.ic_chevron), null)
         }
     }
 }
@@ -414,7 +452,11 @@ internal fun SectionTitle(title: String) {
     val icon = when (title) {
         "最近播放" -> R.drawable.ic_clock
         "排行榜" -> R.drawable.ic_chart
-        "推荐歌单" -> R.drawable.ic_library
+        "推荐歌单", "更多推荐歌单" -> R.drawable.ic_library
+        "每日推荐", "新歌推荐", "猜你喜欢" -> R.drawable.ic_music
+        "热门搜索" -> R.drawable.ic_search
+        "播放" -> R.drawable.ic_play
+        "开发者" -> R.drawable.ic_book
         "外观" -> R.drawable.ic_settings
         "账户与安全" -> R.drawable.ic_shield
         "应用" -> R.drawable.ic_download
@@ -423,7 +465,7 @@ internal fun SectionTitle(title: String) {
     Row(Modifier.padding(start = 16.dp, top = 16.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (icon != null) Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.primary)
-        Text(title, style = MaterialTheme.typography.headlineSmall)
+        Text(title, style = MaterialTheme.typography.titleLarge)
     }
 }
 
@@ -446,21 +488,21 @@ private fun CatalogShelf(rows: List<CatalogEntry>, open: (CatalogEntry) -> Unit)
 @Composable
 private fun CatalogRow(entry: CatalogEntry, open: (CatalogEntry) -> Unit) {
     ListItem(headlineContent = { Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         leadingContent = { Cover(entry.artwork, 48.dp) },
         supportingContent = { Text(entry.category.label) },
         trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null, tint = MaterialTheme.colorScheme.outline) },
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 3.dp).clip(MaterialTheme.shapes.medium)
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 3.dp).glassCard()
             .helpClickable(ApiTopic.platform(entry.provider)) { open(entry) })
 }
 
 @Composable
 internal fun TrackRow(track: Track, play: () -> Unit, actions: ((Track) -> Unit)? = null) {
     ListItem(headlineContent = { Text(track.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         supportingContent = { if (track.artist.isNotBlank()) Text(track.artist, maxLines = 1) },
         leadingContent = { Cover(track.artwork, 48.dp) },
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp).clip(MaterialTheme.shapes.medium).helpClickable(ApiTopic.PLAYBACK, onClick = play),
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp).glassCard().helpClickable(ApiTopic.PLAYBACK, onClick = play),
         trailingContent = {
             Row {
                 IconButton(onClick = play, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) { Icon(painterResource(R.drawable.ic_play), "播放") }
@@ -606,7 +648,7 @@ internal fun CommunityPage(user: User?, model: EngineViewModel) {
         result.data?.let { page ->
             items(page.items.distinctBy { it.id }, key = { it.id }) { post ->
                 Surface(onClick = { expanded = post }, shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().apiHelp(ApiTopic.COMMUNITY)) {
+                    color = Color.Transparent, modifier = Modifier.fillMaxWidth().glassCard().apiHelp(ApiTopic.COMMUNITY)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         ActionLabel(R.drawable.ic_user, post.author)
                         if (post.title.isNotBlank()) Text(post.title, style = MaterialTheme.typography.titleMedium)

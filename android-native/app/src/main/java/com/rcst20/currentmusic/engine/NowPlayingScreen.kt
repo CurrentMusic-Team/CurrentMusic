@@ -41,19 +41,22 @@ internal fun NowPlayingScreen(
     val canShowLyrics = track.provider != Provider.BILIBILI
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        ArtworkMist(track.artwork)
         val wide = maxWidth >= 640.dp
-        val short = !wide && (maxHeight < 600.dp || LocalDensity.current.fontScale > 1.3f)
+        val short = !wide && (maxHeight < 660.dp || LocalDensity.current.fontScale > 1.3f)
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = close, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) { Icon(painterResource(R.drawable.ic_back), "返回") }
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("正在播放", style = MaterialTheme.typography.labelLarge)
-                    Text(track.provider.label, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                IconButton(onClick = { actions(track) }, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) {
-                    Icon(painterResource(R.drawable.ic_more), "曲目操作")
+            GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = close, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) { Icon(painterResource(R.drawable.ic_back), "返回") }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("正在播放", style = MaterialTheme.typography.labelLarge)
+                        Text(track.provider.label, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { actions(track) }, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) {
+                        Icon(painterResource(R.drawable.ic_more), "曲目操作")
+                    }
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -99,7 +102,7 @@ internal fun NowPlayingScreen(
         }
     }
 
-    if (qualityOpen) ModalBottomSheet(onDismissRequest = { qualityOpen = false }) {
+    if (qualityOpen) GlassSheet(onDismissRequest = { qualityOpen = false }) {
         Text("播放音质", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
         Text("选择的档位将保存为当前账号默认音质。其他平台不支持该档位时使用自动。",
             style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
@@ -154,7 +157,7 @@ private fun PlaybackDetails(
     val track = now.track ?: return
     var seeking by remember(track.provider, track.id) { mutableStateOf(false) }
     var position by remember(track.provider, track.id) { mutableFloatStateOf(0f) }
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
         Text(track.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (track.artist.isNotBlank()) Text(track.artist, style = MaterialTheme.typography.bodyLarge,
@@ -199,7 +202,7 @@ private fun PlaybackDetails(
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { model.move(-1) }, enabled = previous, modifier = Modifier.size(52.dp).apiHelp(ApiTopic.QUEUE)) {
+            FilledTonalIconButton(onClick = { model.move(-1) }, enabled = previous, modifier = Modifier.size(52.dp).apiHelp(ApiTopic.QUEUE)) {
                 Icon(painterResource(R.drawable.ic_previous), "上一首", Modifier.size(30.dp))
             }
             FilledIconButton(onClick = {
@@ -217,7 +220,7 @@ private fun PlaybackDetails(
                 }
                 Icon(painterResource(icon), label, Modifier.size(30.dp))
             }
-            IconButton(onClick = { model.move(1) }, enabled = next, modifier = Modifier.size(52.dp).apiHelp(ApiTopic.QUEUE)) {
+            FilledTonalIconButton(onClick = { model.move(1) }, enabled = next, modifier = Modifier.size(52.dp).apiHelp(ApiTopic.QUEUE)) {
                 Icon(painterResource(R.drawable.ic_next), "下一首", Modifier.size(30.dp))
             }
         }
@@ -227,19 +230,22 @@ private fun PlaybackDetails(
 @Composable
 private fun PlayerTools(lyrics: Boolean, lyricsAvailable: Boolean, toggleLyrics: () -> Unit,
     quality: () -> Unit, queue: () -> Unit, state: QueueState, mode: () -> Unit, sleep: () -> Unit) {
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-        TextButton(onClick = toggleLyrics, enabled = lyricsAvailable,
-            colors = ButtonDefaults.textButtonColors(contentColor = if (lyrics) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant), modifier = Modifier.apiHelp(ApiTopic.LYRICS)) {
-            ActionLabel(if (lyrics) R.drawable.ic_disc else R.drawable.ic_lyrics, if (lyrics) "封面" else "歌词")
+    GlassPanel(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+        Column {
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                TextButton(onClick = toggleLyrics, enabled = lyricsAvailable,
+                    colors = ButtonDefaults.textButtonColors(contentColor = if (lyrics) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant), modifier = Modifier.apiHelp(ApiTopic.LYRICS)) {
+                    ActionLabel(if (lyrics) R.drawable.ic_disc else R.drawable.ic_lyrics, if (lyrics) "封面" else "歌词")
+                }
+                TextButton(onClick = quality, modifier = Modifier.apiHelp(ApiTopic.QUALITY)) { ActionLabel(R.drawable.ic_quality, "音质") }
+                TextButton(onClick = queue, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) { ActionLabel(R.drawable.ic_library, "队列") }
+            }
+            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                TextButton(onClick = mode, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) { ActionLabel(state.mode.icon, state.mode.label) }
+                TextButton(onClick = sleep, modifier = Modifier.apiHelp(ApiTopic.SLEEP)) { ActionLabel(R.drawable.ic_clock, state.sleepLabel) }
+            }
         }
-        TextButton(onClick = quality, modifier = Modifier.apiHelp(ApiTopic.QUALITY)) { ActionLabel(R.drawable.ic_quality, "音质") }
-        TextButton(onClick = queue, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) { ActionLabel(R.drawable.ic_library, "队列") }
-    }
-    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-        TextButton(onClick = mode, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) { ActionLabel(state.mode.icon, state.mode.label) }
-        TextButton(onClick = sleep, modifier = Modifier.apiHelp(ApiTopic.SLEEP)) { ActionLabel(R.drawable.ic_clock, state.sleepLabel) }
     }
 }
 

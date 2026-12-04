@@ -111,7 +111,7 @@ internal fun ApiHelpHost(topic: ApiTopic, content: @Composable () -> Unit) {
     } }
     CompositionLocalProvider(LocalHelpMenu provides show, LocalApiTopic provides topic, content = content)
     selected?.let { item ->
-        ModalBottomSheet(onDismissRequest = { selected = null }) {
+        GlassSheet(onDismissRequest = { selected = null }) {
             Column(Modifier.fillMaxWidth().padding(bottom = 28.dp)) {
                 Text(item.title, style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))

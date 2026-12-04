@@ -60,3 +60,13 @@ v0.2.6 开始，「设置 → 开发者 → 流声引擎完整 API 文档」在�
 应用授权管理。账号内可重看原生引导。通行密钥需 Android 9+ 和可用凭据服务，服务端必须明确
 关联该生产包名与签名；主 RP 已在保留 X 的基础上加入掌上客户端。
 详情与未验收项见 [A2 交付记录](../docs/android-native-a2-delivery.md)。
+
+## 排版与玻璃效果（0.2.9）
+
+首页突出推荐歌单，搜索框移到筛选项上方，宽屏歌单采用双列。导航、迷你播放器、
+设置、账号入口及文档工具栏使用统一的半透明面板。播放页和封面头图借用当前封面的颜色，
+在 Android 12 及以上通过 Compose 模糊独立背景图层，旧版使用主题渐变。
+可在「设置 → 外观」关闭毛玻璃与封面雾化。
+
+设计参考 CurrentMusic Web 的玻璃主题及 [OuterTune](https://github.com/OuterTune/OuterTune)、
+[Finamp](https://github.com/finamp-app/finamp) 的音乐界面。效果由原生 Compose 与现有封面加载实现。
