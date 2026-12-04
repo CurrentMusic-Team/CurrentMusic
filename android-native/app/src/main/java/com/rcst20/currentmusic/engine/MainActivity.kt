@@ -64,6 +64,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -76,6 +77,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -140,8 +142,10 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
     var showCommunity by rememberSaveable { mutableStateOf(false) }
     var devicesFromSettings by rememberSaveable { mutableStateOf(false) }
     var entry by remember { mutableStateOf<CatalogEntry?>(null) }
-    var playlist by remember { mutableStateOf<CloudPlaylist?>(null) }
-    var trackMenu by remember { mutableStateOf<Track?>(null) }
+    var playlist by remember(account.revision) { mutableStateOf<CloudPlaylist?>(null) }
+    var trackMenu by remember(account.revision) { mutableStateOf<Track?>(null) }
+    var favoriteSource by remember(account.revision) { mutableStateOf("auto") }
+    val libraryState = rememberSaveableStateHolder()
     var searchSeed by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf(AuthMode.PASSWORD) }
     var binding by rememberSaveable { mutableStateOf(Provider.NETEASE) }
@@ -194,7 +198,10 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
         if (word.isNotBlank()) model.search(word)
     }
     val trackActions: (Track) -> Unit = { track ->
-        if (account.user == null) login() else trackMenu = track
+        if (account.user == null) login() else {
+            favoriteSource = "auto"
+            trackMenu = track
+        }
     }
     LaunchedEffect(incomingAuthorization) {
         if (incomingAuthorization != null) {
@@ -301,7 +308,7 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
                                 route == Subpage.DEVICES -> "设备管理"
                                 route == Subpage.SETTINGS -> "设置"
                                 route == Subpage.PLATFORM -> binding.label
-                                tab == MainTab.HOME -> "流声引擎"
+                                tab == MainTab.HOME -> stringResource(R.string.app_name)
                                 else -> tab.label
                             }
                             GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
@@ -356,7 +363,15 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
                                     if (showCommunity) CommunityPage(account.user, model)
                                     else DiscoverPage(catalog.provider, model, openSearch, { entry = it })
                                 }
-                                tab == MainTab.LIBRARY -> CloudPage(account.user, model, login, { playlist = it }, trackActions)
+                                tab == MainTab.LIBRARY -> libraryState.SaveableStateProvider("library-${account.user?.id ?: 0}") {
+                                    CloudPage(account.user, model, login, { playlist = it }, onBind = {
+                                        binding = it
+                                        route = Subpage.PLATFORM
+                                    }, actions = { track, source ->
+                                        favoriteSource = source
+                                        trackMenu = track
+                                    })
+                                }
                                 tab == MainTab.PROFILE -> Box(Modifier.padding(horizontal = 16.dp)) {
                                     AccountPanel(account, qq, mode, { model.clearChallenge(); mode = it }, model,
                                         accountCenter = openAccount,
@@ -368,7 +383,7 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
                     }
                 }
                 if (qq.open) QqDialog(qq, model)
-                trackMenu?.let { track -> TrackActions(track, model) { trackMenu = null } }
+                trackMenu?.let { track -> TrackActions(track, model, favoriteSource) { trackMenu = null } }
             }
         }
     }

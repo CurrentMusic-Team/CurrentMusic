@@ -3,13 +3,11 @@ package com.rcst20.currentmusic.engine
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,7 +52,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -212,111 +209,6 @@ internal fun CatalogDetailPage(entry: CatalogEntry, model: EngineViewModel, acti
 }
 
 @Composable
-internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, open: (CloudPlaylist) -> Unit,
-    actions: (Track) -> Unit) {
-    if (user == null) {
-        GlassPanel(Modifier.fillMaxWidth().padding(12.dp)) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(painterResource(R.drawable.ic_library), null, tint = MaterialTheme.colorScheme.primary)
-                Text("我的歌单", style = MaterialTheme.typography.headlineSmall)
-                Text("登录后查看账号中的歌单和收藏。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = login, modifier = Modifier.apiHelp(ApiTopic.LOGIN)) {
-                    ActionLabel(R.drawable.ic_login, "登录")
-                }
-            }
-        }
-        return
-    }
-    var provider by remember { mutableStateOf(Provider.NETEASE) }
-    var source by remember { mutableStateOf("auto") }
-    var selected by remember { mutableStateOf(false) }
-    var form by remember { mutableStateOf("") }
-    var pageLimit by remember(provider, source, selected, user) { mutableIntStateOf(1) }
-    var retry by remember { mutableIntStateOf(0) }
-    val result = Load(listOf(provider, source, selected, pageLimit, user), retry) {
-        if (selected) CloudPageResult(tracks = loadPages(pageLimit) { model.favorites(provider, source, it) })
-        else CloudPageResult(playlists = loadPages(pageLimit) { model.playlists(provider, source, it) })
-    }
-    Column(Modifier.fillMaxSize()) {
-        PlatformTabs(provider, { provider = it }, listOf(Provider.NETEASE, Provider.KUGOU))
-        LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp)) {
-            items(listOf("auto" to "账号默认", "aggregate" to "流声聚合", "native" to "App 歌单")) { (id, label) ->
-                FilterChip(id == source, { source = id }, { Text(label) }, modifier = Modifier.apiHelp(ApiTopic.LIBRARY))
-            }
-        }
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!selected, { selected = false }, { Text("我的歌单") }, modifier = Modifier.apiHelp(ApiTopic.LIBRARY))
-            FilterChip(selected, { selected = true }, { Text("我喜欢") }, modifier = Modifier.apiHelp(ApiTopic.FAVORITES))
-        }
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val columns = if (maxWidth >= 650.dp) 2 else 1
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp)) {
-                if (!selected) item {
-                    GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) {
-                            TextButton(onClick = { form = "new" }, modifier = Modifier.apiHelp(ApiTopic.NEW_PLAYLIST)) { ActionLabel(R.drawable.ic_add, "新建歌单") }
-                            TextButton(onClick = { form = "import" }, modifier = Modifier.apiHelp(ApiTopic.IMPORT_PLAYLIST)) { ActionLabel(R.drawable.ic_import, "导入歌单") }
-                        }
-                    }
-                }
-                if (result.pending || result.error != null) item { LoadNotice(result.pending, result.error) { retry++ } }
-                result.data?.playlists?.let { page ->
-                    items(page.items.chunked(columns), key = { it.first().id }) { entries ->
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            entries.forEach { entry ->
-                                ListItem(headlineContent = { Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                                    leadingContent = { Cover(entry.cover, 52.dp) },
-                                    trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) },
-                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                    modifier = Modifier.weight(1f).glassCard().helpClickable(ApiTopic.PLAYLIST_DETAIL) { open(entry) })
-                            }
-                            repeat(columns - entries.size) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
-                    if (page.items.isEmpty()) item { LoadNotice(false, "暂无歌单") }
-                    if (page.next != null) item { MoreButton { pageLimit++ } }
-                }
-                result.data?.tracks?.let { page ->
-                    items(page.items) { TrackRow(it, { model.chooseFrom(it, page.items) }, actions) }
-                    if (page.items.isEmpty()) item { LoadNotice(false, "暂无收藏歌曲") }
-                    if (page.next != null) item { MoreButton { pageLimit++ } }
-                }
-            }
-        }
-    }
-    if (form.isNotEmpty()) {
-        val importing = form == "import"
-        TextFormDialog(if (importing) "导入歌单" else "新建歌单", if (importing) "完整歌单链接" else "歌单名称",
-            if (importing) 2048 else 60, { form = "" }, { form = ""; retry++ }) { value, requestId ->
-            if (importing) model.importPlaylist(value, requestId)
-            else model.createPlaylist(provider, source, value)
-        }
-    }
-}
-
-private data class CloudPageResult(val playlists: Page<CloudPlaylist>? = null, val tracks: Page<Track>? = null)
-
-@Composable
-internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, actions: (Track) -> Unit) {
-    var pageLimit by remember(playlist.id) { mutableIntStateOf(1) }
-    var retry by remember { mutableIntStateOf(0) }
-    val result = Load(playlist.id to pageLimit, retry) {
-        loadPages(pageLimit) { model.playlistDetail(playlist.id, it).tracks }
-    }
-    LazyColumn(Modifier.fillMaxSize()) {
-        item { CoverHeader(playlist.name, playlist.description, playlist.cover) }
-        if (result.pending || result.error != null) item { LoadNotice(result.pending, result.error) { retry++ } }
-        result.data?.let { page ->
-            items(page.items) { TrackRow(it, { model.chooseFrom(it, page.items) }, actions) }
-            if (page.items.isEmpty()) item { LoadNotice(false, "歌单暂无曲目") }
-            if (page.next != null) item { MoreButton { pageLimit++ } }
-        }
-    }
-}
-
-@Composable
 internal fun DevicesPage(user: User?, model: EngineViewModel) {
     if (user == null) return
     val account by model.account.collectAsStateWithLifecycle()
@@ -325,7 +217,7 @@ internal fun DevicesPage(user: User?, model: EngineViewModel) {
 }
 
 @Composable
-internal fun TrackActions(track: Track, model: EngineViewModel, dismiss: () -> Unit) {
+internal fun TrackActions(track: Track, model: EngineViewModel, favoriteSource: String, dismiss: () -> Unit) {
     val docsContext = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var choosing by remember { mutableStateOf(false) }
@@ -359,8 +251,8 @@ internal fun TrackActions(track: Track, model: EngineViewModel, dismiss: () -> U
             TextButton(onClick = { docsContext.openApiDocs(ApiTopic.PLAYBACK) },
                 modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) { ActionLabel(R.drawable.ic_book, "如何调用它？") }
             if (!choosing && track.provider in listOf(Provider.NETEASE, Provider.KUGOU)) {
-                TextButton(enabled = !busy, onClick = { submit { model.setFavorite(track, true) } }, modifier = Modifier.apiHelp(ApiTopic.FAVORITES)) { ActionLabel(R.drawable.ic_heart, "加入我喜欢") }
-                TextButton(enabled = !busy, onClick = { submit { model.setFavorite(track, false) } }, modifier = Modifier.apiHelp(ApiTopic.FAVORITES)) { Text("移出我喜欢") }
+                TextButton(enabled = !busy, onClick = { submit { model.setFavorite(track, true, favoriteSource) } }, modifier = Modifier.apiHelp(ApiTopic.FAVORITES)) { ActionLabel(R.drawable.ic_heart, "加入我喜欢") }
+                TextButton(enabled = !busy, onClick = { submit { model.setFavorite(track, false, favoriteSource) } }, modifier = Modifier.apiHelp(ApiTopic.FAVORITES)) { Text("移出我喜欢") }
             }
             if (!choosing) {
                 if (track.provider != Provider.BILIBILI) TextButton(onClick = { choosing = true }, enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.ADD_TRACK)) { ActionLabel(R.drawable.ic_add, "添加到流声聚合歌单") }
@@ -380,32 +272,7 @@ internal fun TrackActions(track: Track, model: EngineViewModel, dismiss: () -> U
 }
 
 @Composable
-private fun TextFormDialog(title: String, label: String, limit: Int, close: () -> Unit, completed: () -> Unit,
-    submit: suspend (String, String) -> Unit) {
-    var text by remember { mutableStateOf("") }
-    val requestId = remember(text.trim()) { UUID.randomUUID().toString() }
-    var pending by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    AlertDialog(onDismissRequest = { if (!pending) close() }, title = { Text(title) }, text = {
-        Column {
-            OutlinedTextField(text, { text = it.take(limit) }, label = { Text(label) }, enabled = !pending, singleLine = true)
-            error?.let { Status(it, true) }
-        }
-    }, confirmButton = {
-        TextButton(enabled = !pending && text.isNotBlank(), onClick = {
-            pending = true
-            scope.launch {
-                try { submit(text.trim(), requestId); completed() }
-                catch (e: ApiError) { error = e.message }
-                finally { pending = false }
-            }
-        }, modifier = Modifier.apiHelp(if (title == "导入歌单") ApiTopic.IMPORT_PLAYLIST else ApiTopic.NEW_PLAYLIST)) { Text("确定") }
-    }, dismissButton = { TextButton(onClick = close, enabled = !pending, modifier = Modifier.apiHelp(if (title == "导入歌单") ApiTopic.IMPORT_PLAYLIST else ApiTopic.NEW_PLAYLIST)) { Text("取消") } })
-}
-
-@Composable
-private fun CoverHeader(
+internal fun CoverHeader(
     title: String, description: String, url: String,
     topic: ApiTopic = LocalApiTopic.current, open: (() -> Unit)? = null
 ) {

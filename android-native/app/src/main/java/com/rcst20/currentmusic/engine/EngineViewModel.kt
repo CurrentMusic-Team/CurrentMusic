@@ -55,7 +55,10 @@ internal class EngineViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun playlistDetail(id: String, offset: Int) = runtime.playlistDetail(id, offset)
     suspend fun favorites(platform: Provider, source: String, offset: Int) = runtime.favorites(platform, source, offset)
     suspend fun createPlaylist(platform: Provider, source: String, name: String) = runtime.createPlaylist(platform, source, name)
-    suspend fun setFavorite(track: Track, selected: Boolean) = runtime.setFavorite(track, selected)
+    val favoriteRevision = runtime.favoriteRevision
+    suspend fun libraryPreference(platform: Provider) = runtime.libraryPreference(platform)
+    suspend fun setFavorite(track: Track, selected: Boolean, source: String = "auto") =
+        runtime.setFavorite(track, selected, source)
     suspend fun addTrack(track: Track, playlist: CloudPlaylist) = runtime.addTrack(track, playlist)
     suspend fun importPlaylist(url: String, requestId: String) = runtime.importPlaylist(url, requestId)
     suspend fun devices() = runtime.devices()

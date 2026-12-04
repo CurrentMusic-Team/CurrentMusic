@@ -26,7 +26,18 @@ internal data class HomeContent(
     val playlists: List<CatalogEntry> = emptyList()
 )
 internal data class DiscoverContent(val keywords: List<String>, val charts: List<CatalogEntry>)
-internal data class CloudPlaylist(val id: String, val name: String, val cover: String, val version: Int?, val description: String)
+internal data class CloudPlaylist(
+    val id: String, val name: String, val cover: String, val version: Int?, val description: String,
+    val trackCount: Int? = null
+) {
+    val sourceLabel: String get() = when (id.substringBefore(':')) {
+        "netease" -> Provider.NETEASE.label
+        "kugou" -> Provider.KUGOU.label
+        else -> "流声聚合"
+    }
+}
+internal data class LibraryPreference(val source: String, val binding: String, val writable: Boolean)
+internal data class ImportedPlaylist(val playlist: CloudPlaylist, val skippedCount: Int)
 internal data class CloudPlaylistDetail(val playlist: CloudPlaylist, val tracks: Page<Track>)
 internal data class CommunityPost(
     val id: Long, val title: String, val body: String, val author: String, val likes: Int, val comments: Int
@@ -155,13 +166,19 @@ internal class BrowseApi(private val api: EngineApi) {
         return Page(libraryTracks(data.rows("items")), data.next(offset))
     }
 
-    suspend fun createPlaylist(platform: Provider, source: String, name: String, token: String) {
-        api.request("/library/v2/playlists", mapOf("platform" to platform.wire, "source" to source),
+    suspend fun libraryPreference(platform: Provider, token: String): LibraryPreference? =
+        api.request("/library/v2/preferences", token = token).optJSONObject("providers")?.optJSONObject(platform.wire)?.let {
+            LibraryPreference(it.value("source"), it.value("binding"), it.optBoolean("writable"))
+        }
+
+    suspend fun createPlaylist(platform: Provider, source: String, name: String, token: String): CloudPlaylist {
+        val data = api.request("/library/v2/playlists", libraryTarget(platform, source),
             body = json("name" to name), token = token)
+        return playlistResource(data)
     }
 
-    suspend fun setFavorite(track: Track, selected: Boolean, token: String) {
-        api.request("/library/v2/favorites", mapOf("platform" to track.provider.wire),
+    suspend fun setFavorite(track: Track, selected: Boolean, source: String, token: String) {
+        api.request("/library/v2/favorites", libraryTarget(track.provider, source),
             body = json("selected" to selected, "track" to reference(track)), token = token, method = "PUT")
     }
 
@@ -171,10 +188,15 @@ internal class BrowseApi(private val api: EngineApi) {
         ), token = token)
     }
 
-    suspend fun importPlaylist(url: String, requestId: String, token: String, qq: String?) {
-        api.request("/library/v2/playlists/import", body = json("url" to url, "requestId" to requestId),
+    suspend fun importPlaylist(url: String, requestId: String, token: String, qq: String?): ImportedPlaylist {
+        val data = api.request("/library/v2/playlists/import", body = json("url" to url, "requestId" to requestId),
             token = token, qqSession = qq)
+        return ImportedPlaylist(playlistResource(data), data.optInt("skippedCount").coerceAtLeast(0))
     }
+
+    private fun playlistResource(data: JSONObject): CloudPlaylist =
+        data.optJSONObject("resource")?.let(::playlist)
+            ?: throw ApiError(502, "playlist", null, "服务未返回歌单资料，请刷新歌单列表确认结果")
 
     suspend fun devices(token: String): List<DeviceSession> =
         api.request("/auth/sessions", token = token).rows("sessions").mapNotNull {
@@ -216,7 +238,14 @@ internal class BrowseApi(private val api: EngineApi) {
     }
 
     private suspend fun library(path: String, token: String, platform: Provider, source: String, offset: Int) =
-        api.request("/library/v2/$path", page(offset) + mapOf("platform" to platform.wire, "source" to source), token = token)
+        api.request("/library/v2/$path", page(offset) + libraryTarget(platform, source), token = token)
+
+    private fun libraryTarget(platform: Provider, source: String): Map<String, String> =
+        buildMap {
+            put("platform", platform.wire)
+            // Omitting source uses the server's account preference. "auto" is a preference mode only.
+            if (source == "aggregate" || source == "native") put("source", source)
+        }
 
     private suspend fun kugou(name: String, input: JSONObject = json(), token: String? = null) =
         api.request("/kugou/v1/$name", body = input, token = token)
@@ -224,8 +253,9 @@ internal class BrowseApi(private val api: EngineApi) {
     private fun playlist(row: JSONObject): CloudPlaylist? {
         val id = row.value("id")
         if (!id.matches(Regex("(aggregate|netease|kugou):[1-9][0-9]*"))) return null
-        return CloudPlaylist(id, row.value("name"), artwork(row), row.optInt("version", -1).takeIf { it >= 0 },
-            row.value("description"))
+        return CloudPlaylist(id, row.value("name").ifBlank { "未命名歌单" }, artwork(row),
+            row.optInt("version", -1).takeIf { it >= 0 }, row.value("description"),
+            row.optInt("trackCount", -1).takeIf { it >= 0 })
     }
 
     private fun entries(provider: Provider, kind: Category, rows: List<JSONObject>?): List<CatalogEntry> =

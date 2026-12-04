@@ -359,7 +359,13 @@ internal class EngineRuntime(
     suspend fun createPlaylist(platform: Provider, source: String, name: String) =
         authorized { browse.createPlaylist(platform, source, name, it) }
 
-    suspend fun setFavorite(track: Track, selected: Boolean) = authorized { browse.setFavorite(track, selected, it) }
+    private val _favoriteRevision = MutableStateFlow(0)
+    val favoriteRevision = _favoriteRevision.asStateFlow()
+    suspend fun libraryPreference(platform: Provider) = authorized { browse.libraryPreference(platform, it) }
+    suspend fun setFavorite(track: Track, selected: Boolean, source: String) {
+        authorized { browse.setFavorite(track, selected, source, it) }
+        _favoriteRevision.update { it + 1 }
+    }
 
     suspend fun addTrack(track: Track, playlist: CloudPlaylist) = authorized { browse.addTrack(track, playlist, it) }
 
@@ -424,7 +430,7 @@ internal class EngineRuntime(
             val credential = bridge.signIn(start.getJSONObject("publicKey"))
             if (revision != _account.value.revision || token != null) throw ApiError(401, "stale_session", null, "账号已变化，请重新操作")
             val result = api.request("/auth/passkeys/login/verify", body = json("challengeToken" to start.getString("challengeToken"),
-                "credential" to credential, "device" to "流声引擎掌上客户端", "platform" to "app"), origin = bridge.origin)
+                "credential" to credential, "device" to app.getString(R.string.app_name), "platform" to "app"), origin = bridge.origin)
             if (revision != _account.value.revision || token != null) throw ApiError(401, "stale_session", null, "账号已变化，请重新操作")
             applyLogin(EngineApi.parseLogin(result))
         } catch (error: ApiError) { _account.update { it.copy(message = issue(error)) } }

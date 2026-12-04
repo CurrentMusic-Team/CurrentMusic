@@ -99,6 +99,10 @@ internal class EngineApi(
         .followSslRedirects(false)
         .callTimeout(32, TimeUnit.SECONDS)
         .build()
+    private val importHttp = http.newBuilder()
+        .readTimeout(65, TimeUnit.SECONDS)
+        .callTimeout(75, TimeUnit.SECONDS)
+        .build()
 
     init {
         require(base.isHttps && base.username.isEmpty() && base.password.isEmpty() &&
@@ -130,7 +134,8 @@ internal class EngineApi(
         }.build()
 
         return suspendCancellableCoroutine { continuation ->
-            val call = http.newCall(request)
+            val client = if (path == "/library/v2/playlists/import") importHttp else http
+            val call = client.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
@@ -163,7 +168,7 @@ internal class EngineApi(
     }
 
     suspend fun login(path: String, fields: JSONObject): LoginOutcome {
-        fields.put("device", "流声引擎掌上客户端")
+        fields.put("device", "流声音乐")
         fields.put("platform", "android")
         return parseLogin(request("/auth/$path", body = fields))
     }
