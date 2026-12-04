@@ -1,0 +1,349 @@
+/* New! M+: Material expressive forms, lavender actions, album-led atmosphere.
+   All overrides are scoped. Fixed action colors stay legible as covers change. */
+html[data-ui-preset="mplus"] {
+  --mp-bg: #faf6ff;
+  --mp-surface: #f0e9f7;
+  --mp-raised: #e9dff2;
+  --mp-fg: #261e30;
+  --mp-muted: #665b70;
+  --mp-primary: #70509a;
+  --mp-on-primary: #ffffff;
+  --mp-active: #e5d4fb;
+  --mp-line: rgba(79, 57, 99, .14);
+  --mp-haze: rgba(165, 115, 216, .13);
+  --cm-primary: var(--mp-primary) !important;
+  --cm-accent: var(--mp-primary) !important;
+  --cm-primary-deep: #604078 !important;
+  --cm-primary-dark: #302039 !important;
+  --hairline: var(--mp-line);
+  --cm-radius: 24px;
+  --cm-mini-h: 76px;
+  --cm-nav-h: 76px;
+  --settings-panel: var(--mp-surface);
+  --settings-line: var(--mp-line);
+  --settings-muted: var(--mp-muted);
+  --label: var(--mp-fg);
+  --label-2: var(--mp-muted);
+  --label-3: var(--mp-muted);
+  --surface: var(--mp-surface);
+  --bg: var(--mp-bg);
+  --mdui-color-primary: 112, 80, 154 !important;
+  --mdui-color-on-primary: 255, 255, 255 !important;
+  --mdui-color-primary-container: 229, 212, 251 !important;
+  --mdui-color-on-primary-container: 48, 30, 65 !important;
+  --mdui-color-secondary: 103, 89, 119 !important;
+  --mdui-color-secondary-container: 233, 223, 242 !important;
+  --mdui-color-on-secondary-container: 38, 30, 48 !important;
+  --mdui-color-surface: 250, 246, 255 !important;
+  --mdui-color-surface-container-lowest: 255, 255, 255 !important;
+  --mdui-color-surface-container-low: 246, 240, 251 !important;
+  --mdui-color-surface-container: 240, 233, 247 !important;
+  --mdui-color-surface-container-high: 233, 223, 242 !important;
+  --mdui-color-surface-container-highest: 225, 215, 234 !important;
+  --mdui-color-on-surface: 38, 30, 48 !important;
+  --mdui-color-on-surface-variant: 102, 91, 112 !important;
+  --mdui-color-outline: 127, 113, 140 !important;
+  --mdui-color-outline-variant: 211, 198, 221 !important;
+  color-scheme: light;
+}
+html[data-ui-preset="mplus"].mdui-theme-dark {
+  --mp-bg: #17131e;
+  --mp-surface: #241d2e;
+  --mp-raised: #34283f;
+  --mp-fg: #f4edf9;
+  --mp-muted: #c0b3cd;
+  --mp-primary: #d5bcff;
+  --mp-on-primary: #37224f;
+  --mp-active: #4b365f;
+  --mp-line: rgba(216, 190, 242, .13);
+  --mp-haze: rgba(151, 92, 190, .16);
+  --mdui-color-primary: 213, 188, 255 !important;
+  --mdui-color-on-primary: 55, 34, 79 !important;
+  --mdui-color-primary-container: 75, 54, 95 !important;
+  --mdui-color-on-primary-container: 237, 220, 255 !important;
+  --mdui-color-secondary: 207, 188, 222 !important;
+  --mdui-color-secondary-container: 67, 53, 80 !important;
+  --mdui-color-on-secondary-container: 244, 237, 249 !important;
+  --mdui-color-surface: 23, 19, 30 !important;
+  --mdui-color-surface-container-lowest: 17, 13, 23 !important;
+  --mdui-color-surface-container-low: 30, 24, 39 !important;
+  --mdui-color-surface-container: 36, 29, 46 !important;
+  --mdui-color-surface-container-high: 52, 40, 63 !important;
+  --mdui-color-surface-container-highest: 62, 49, 74 !important;
+  --mdui-color-on-surface: 244, 237, 249 !important;
+  --mdui-color-on-surface-variant: 192, 179, 205 !important;
+  --mdui-color-outline: 151, 134, 167 !important;
+  --mdui-color-outline-variant: 77, 62, 91 !important;
+  color-scheme: dark;
+}
+.cm-swatch.mplus {
+  background: linear-gradient(135deg, #d5bcff 0 46%, #302039 46% 76%, #e9ac85 76%);
+  border-color: #b899df;
+}
+html[data-ui-preset="mplus"] body {
+  color: var(--mp-fg);
+  background-color: var(--mp-bg);
+  background-image: var(--cm-bg-image, radial-gradient(ellipse at 90% 0, var(--mp-haze), transparent 60%));
+}
+html[data-ui-preset="mplus"] #boot,
+html[data-ui-preset="mplus"] #topbar,
+html[data-ui-preset="mplus"] #bottomNav {
+  color: var(--mp-fg);
+  background: var(--mp-bg);
+  box-shadow: none;
+}
+html[data-ui-preset="mplus"] #topbar.scrolled { background: var(--mp-surface); }
+html[data-ui-preset="mplus"] #pageTitle { font-weight: 780; letter-spacing: -.035em; }
+html[data-ui-preset="mplus"][data-mplus-home] #pageTitle { font-size: 0; }
+html[data-ui-preset="mplus"][data-mplus-home] #pageTitle::before {
+  content: 'CurrentMusic'; font-size: calc(20px * var(--cm-fs, 1));
+}
+html[data-ui-preset="mplus"][data-mplus-home] body.cm-has-account #topbar { --cm-account-slot: 28px; }
+html[data-ui-preset="mplus"][data-mplus-empty] #out { bottom: calc(var(--cm-nav-h) + max(env(safe-area-inset-bottom), var(--safe-b, 0px))); }
+html[data-ui-preset="mplus"] #bottomNav { border-color: var(--mp-line); }
+html[data-ui-preset="mplus"] .navItem { color: var(--mp-muted); }
+html[data-ui-preset="mplus"] .navItem.cur { color: var(--mp-primary); }
+html[data-ui-preset="mplus"] .nav-ic { width: 60px; height: 34px; border-radius: 18px; }
+html[data-ui-preset="mplus"] .navItem.cur .nav-ic::before { background: var(--mp-active); }
+html[data-ui-preset="mplus"] #mini { padding: 4px 12px 8px; box-sizing: border-box; }
+html[data-ui-preset="mplus"] .cm-mini-inner {
+  height: 64px; box-sizing: border-box; gap: 10px; padding: 8px 12px;
+  border: 1px solid var(--mp-line); border-radius: 22px;
+  background: var(--mp-raised); color: var(--mp-fg);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .12);
+}
+html[data-ui-preset="mplus"] .cm-mini-inner img,
+html[data-ui-preset="mplus"] .cm-mini-ph { width: 46px; height: 46px; border-radius: 12px; }
+html[data-ui-preset="mplus"] #miniPlay { display: grid; place-items: center; min-width: 44px; min-height: 44px; }
+html[data-ui-preset="mplus"] #miniPlay .material-icons-outlined { color: var(--mp-primary); font-size: 40px; }
+html[data-ui-preset="mplus"] #miniNext .material-icons-outlined { color: var(--mp-fg); font-size: 26px; }
+html[data-ui-preset="mplus"] .cm-mini-prog {
+  --pl-seek-thickness: 2px; --pl-seek-background: transparent;
+  left: 32px; right: 32px; top: auto; bottom: 8px; height: 2px;
+  --mini-track-top: 0px;
+}
+html[data-ui-preset="mplus"] .cm-mini-prog input { height: 14px; top: -6px; }
+
+/* Shared surfaces keep dialogs, settings, search and libraries in the same palette. */
+html[data-ui-preset="mplus"] .cm-setting-list,
+html[data-ui-preset="mplus"] .cm-settings-card,
+html[data-ui-preset="mplus"] .cm-quick,
+html[data-ui-preset="mplus"] .cm-login-tip,
+html[data-ui-preset="mplus"] .cm-bindbox,
+html[data-ui-preset="mplus"] .cm-ucard,
+html[data-ui-preset="mplus"] .cm-roomcard,
+html[data-ui-preset="mplus"] .cm-hot-chart,
+html[data-ui-preset="mplus"] .cm-hot-list,
+html[data-ui-preset="mplus"] .cm-platform-select,
+html[data-ui-preset="mplus"] .cm-search-bar,
+html[data-ui-preset="mplus"] .cm-settings-search,
+html[data-ui-preset="mplus"] .cmt-composer,
+html[data-ui-preset="mplus"] .cmt-be {
+  color: var(--mp-fg); background: var(--mp-surface); border-color: var(--mp-line);
+  box-shadow: none;
+}
+html[data-ui-preset="mplus"] .cm-setting { border-color: var(--mp-line); }
+html[data-ui-preset="mplus"] .cm-setting i,
+html[data-ui-preset="mplus"] .cm-card-sub,
+html[data-ui-preset="mplus"] .cm-song-sub,
+html[data-ui-preset="mplus"] .cm-song-idx,
+html[data-ui-preset="mplus"] .cm-plsub,
+html[data-ui-preset="mplus"] .cm-sec-sub,
+html[data-ui-preset="mplus"] .cm-more-s { color: var(--mp-muted); }
+html[data-ui-preset="mplus"] .cm-quick { border-radius: 24px; }
+html[data-ui-preset="mplus"] .cm-sec-head h2 { font-size: calc(21px * var(--cm-fs, 1)); letter-spacing: -.025em; }
+html[data-ui-preset="mplus"] .cm-sec-more {
+  display: inline-flex; align-items: center; gap: 4px; padding: 8px 12px;
+  color: var(--mp-primary); border-radius: 24px; background: var(--mp-surface);
+  font-size: calc(12px * var(--cm-fs, 1));
+}
+html[data-ui-preset="mplus"] .cm-song { border-radius: 16px; }
+html[data-ui-preset="mplus"] .cm-song:hover,
+html[data-ui-preset="mplus"] .cm-song:focus-within { background: var(--mp-surface); }
+html[data-ui-preset="mplus"] .cm-song-pic,
+html[data-ui-preset="mplus"] .cm-plcover,
+html[data-ui-preset="mplus"] .cm-card img { border-radius: 16px; }
+html[data-ui-preset="mplus"] .cm-song-more,
+html[data-ui-preset="mplus"] .cm-song-like { color: var(--mp-muted); }
+html[data-ui-preset="mplus"] .cm-song-like.on { color: #ef9cae; }
+html[data-ui-preset="mplus"] .sk { background: var(--mp-raised); }
+html[data-ui-preset="mplus"] .cm-sheet,
+html[data-ui-preset="mplus"] .cm-queue,
+html[data-ui-preset="mplus"] #commentOverlay { color: var(--mp-fg); background: var(--mp-bg); }
+html[data-ui-preset="mplus"] mdui-dialog::part(panel) { border: 1px solid var(--mp-line); border-radius: 28px; }
+html[data-ui-preset="mplus"] a:focus-visible,
+html[data-ui-preset="mplus"] button:focus-visible { outline: 2px solid var(--mp-primary); outline-offset: 3px; }
+
+/* Home: real recommendation cover as the hero; no demo content or new requests. */
+html[data-ui-preset="mplus"] .cm-home-layout { --home-line: var(--mp-line); --home-tint: var(--mp-surface); }
+html[data-ui-preset="mplus"] .cm-home-intro,
+html[data-ui-preset="mplus"] .cm-greet { margin: 12px 0 24px; }
+html[data-ui-preset="mplus"] .cm-home-intro > h1,
+html[data-ui-preset="mplus"] .cm-greet-title { display: none; }
+html[data-ui-preset="mplus"] .cm-home-date,
+html[data-ui-preset="mplus"] .cm-greet-date { color: var(--mp-muted); }
+html[data-ui-preset="mplus"] .mplus-welcome h1 {
+  margin: 10px 0 8px; color: var(--mp-fg); font-size: calc(32px * var(--cm-fs, 1));
+  line-height: 1.25; font-weight: 780; letter-spacing: -.045em;
+}
+html[data-ui-preset="mplus"] .mplus-welcome p { margin: 0 0 18px; font-size: calc(14px * var(--cm-fs, 1)); color: var(--mp-muted); }
+html[data-ui-preset="mplus"] .cm-home-finder { border-radius: 24px; padding: 4px; }
+html[data-ui-preset="mplus"] .cm-home-finder .cm-platform-select { border-radius: 20px; }
+html[data-ui-preset="mplus"] .mplus-hero {
+  position: relative; display: flex; align-items: flex-end; width: 100%; min-height: 250px;
+  box-sizing: border-box; overflow: hidden; margin: 0 0 28px; padding: 24px;
+  border: 1px solid var(--mp-line); border-radius: 28px; text-align: left;
+  color: #fff5ff; background: linear-gradient(135deg, #6c4b79, #382c49 60%, #9a674e);
+  font: inherit; text-decoration: none; cursor: pointer; isolation: isolate;
+}
+html[data-ui-preset="mplus"] .mplus-hero > img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2;
+}
+html[data-ui-preset="mplus"] .mplus-hero::before {
+  content: ''; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(0deg, rgba(21, 14, 30, .96), rgba(21, 14, 30, .45) 58%, rgba(21, 14, 30, .12));
+}
+html[data-ui-preset="mplus"] .mplus-hero-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 8px; }
+html[data-ui-preset="mplus"] .mplus-hero-copy small { font-size: calc(12px * var(--cm-fs, 1)); font-weight: 650; }
+html[data-ui-preset="mplus"] .mplus-hero-copy strong {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  font-size: calc(30px * var(--cm-fs, 1)); line-height: 1.2; letter-spacing: -.035em; overflow-wrap: break-word;
+}
+html[data-ui-preset="mplus"] .mplus-hero-copy > span { font-size: calc(13px * var(--cm-fs, 1)); opacity: .85; }
+html[data-ui-preset="mplus"] .mplus-hero-action {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 4px;
+  min-height: 44px; padding: 0 16px; margin-left: 14px; border-radius: 24px;
+  background: #d5bcff; color: #37224f; font-size: calc(13px * var(--cm-fs, 1)); font-weight: 700;
+}
+html[data-ui-preset="mplus"] .cm-home-daily { color: var(--mp-fg); background: transparent; padding: 0; border-radius: 0; margin-bottom: 26px; }
+html[data-ui-preset="mplus"] .cm-home-daily-backdrop { display: none; }
+html[data-ui-preset="mplus"] .cm-home-daily-count { color: var(--mp-muted); }
+html[data-ui-preset="mplus"] .cm-home-play-all,
+html[data-ui-preset="mplus"] .cm-home-daily-empty button { background: var(--mp-primary); color: var(--mp-on-primary); min-height: 40px; }
+html[data-ui-preset="mplus"] .cm-home-rail-controls button { color: var(--mp-primary); background: var(--mp-surface); }
+html[data-ui-preset="mplus"] .cm-home-daily .cm-home-daily-rail > .cm-card { flex-basis: calc((100% - 12px) / 2); }
+html[data-ui-preset="mplus"] .cm-home-art { border-radius: 20px; }
+html[data-ui-preset="mplus"] .cm-home-track-play { color: #37224f; background: #d5bcff; }
+html[data-ui-preset="mplus"] .cm-home-listen-card,
+html[data-ui-preset="mplus"] .cm-home-library { background: var(--mp-surface); color: var(--mp-fg); border-color: var(--mp-line); border-radius: 24px; }
+html[data-ui-preset="mplus"] .cm-home-listen-icon { background: var(--mp-active); color: var(--mp-primary); }
+html[data-ui-preset="mplus"] .cm-home-listen-card small,
+html[data-ui-preset="mplus"] .cm-home-library a { color: var(--mp-muted); }
+html[data-ui-preset="mplus"] .cm-home-listen-card > .material-icons-outlined,
+html[data-ui-preset="mplus"] .cm-home-library .material-icons-outlined { color: var(--mp-primary); }
+
+/* Player keeps the shared background, seeking, queue, lyric timing and actions. */
+html[data-ui-preset="mplus"] #playerOverlay { --mp-player-accent: #d5bcff; color: #f4edf9; background: #17131e; }
+html[data-ui-preset="mplus"] #playerOverlay .pl-background::after { background: linear-gradient(rgba(23, 19, 30, .35), rgba(23, 19, 30, .93)); }
+html[data-ui-preset="mplus"] #playerOverlay .pl-page {
+  padding: 12px 24px calc(18px + max(env(safe-area-inset-bottom), var(--safe-b, 0px)));
+}
+html[data-ui-preset="mplus"] #playerOverlay .pl-top { min-height: 48px; gap: 8px; }
+html[data-ui-preset="mplus"] #playerOverlay .pl-quality { color: #e1d0f5; border-color: rgba(213, 188, 255, .24); background: rgba(45, 33, 61, .6); }
+html[data-ui-preset="mplus"] #playerOverlay .pl-btn { opacity: 1; color: #e9e0f2; }
+html[data-ui-preset="mplus"] #playerOverlay .pl-btn.on { color: var(--mp-player-accent); }
+html[data-ui-preset="mplus"] #playerOverlay #plCover { border-radius: var(--pl-cover-radius, 24px); box-shadow: 0 18px 44px rgba(10, 5, 15, .25); }
+html[data-ui-preset="mplus"] #playerOverlay .pl-info { width: 100%; max-width: none; text-align: left; }
+html[data-ui-preset="mplus"] #playerOverlay .pl-name { font-size: calc(28px * var(--cm-fs, 1)); letter-spacing: -.03em; }
+html[data-ui-preset="mplus"] #playerOverlay .pl-artist { font-size: calc(14px * var(--cm-fs, 1)); color: #d2c4dd; opacity: 1; }
+html[data-ui-preset="mplus"] #playerOverlay .pl-stats { color: #c0b3cd; }
+html[data-ui-preset="mplus"] #playerOverlay .pl-waveform { height: 20px; opacity: .5; }
+html[data-ui-preset="mplus"] #playerOverlay .pl-progress-stack {
+  --cm-primary: #d5bcff; --cm-accent: #d5bcff;
+  --pl-seek-background: rgba(213, 188, 255, .21); --pl-seek-buffer: rgba(213, 188, 255, .36);
+}
+html[data-ui-preset="mplus"] #playerOverlay .pl-seek-times { font-size: calc(12px * var(--cm-fs, 1)); color: #d2c4dd; }
+html[data-ui-preset="mplus"] #playerOverlay .pl-transport { justify-content: space-evenly; width: 100%; gap: 12px; margin: 12px 0; }
+html[data-ui-preset="mplus"] #playerOverlay #plPlay {
+  display: grid; place-items: center; width: 76px; height: 76px; box-sizing: border-box;
+  color: #37224f; background: #d5bcff; border-radius: 28px;
+  transition: border-radius .22s ease, transform .22s ease;
+}
+html[data-ui-preset="mplus"] #playerOverlay #plPlay:active { border-radius: 38px; transform: scale(.94); }
+html[data-ui-preset="mplus"] #playerOverlay #plPlay svg { width: 36px; height: 36px; }
+html[data-ui-preset="mplus"] #playerOverlay .pl-ctrl {
+  justify-content: space-between; gap: 0; width: 100%; padding: 6px; margin: 6px 0;
+  box-sizing: border-box; border: 1px solid rgba(213, 188, 255, .12); border-radius: 26px;
+  background: rgba(45, 33, 61, .6);
+}
+html[data-ui-preset="mplus"] #playerOverlay .pl-ctrl .pl-btn { display: grid; place-items: center; min-width: 36px; min-height: 40px; padding: 0; }
+html[data-ui-preset="mplus"] #playerOverlay .pl-ctrl .material-icons-outlined { font-size: 21px; }
+html[data-ui-preset="mplus"] #playerOverlay .mplus-lyric-toggle { border: 0; border-radius: 20px; background: transparent; font: inherit; }
+html[data-ui-preset="mplus"] #playerOverlay .pl-lyric-line.cur { color: #f4edf9; }
+
+@media (max-width: 599px) {
+  /* Flatten the shared left column for a cover / metadata / lyric preview flow. */
+  @supports (display: contents) {
+    html[data-ui-preset="mplus"] #playerOverlay .pl-body {
+      display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(80px, 1fr) auto 72px auto auto auto;
+      align-content: start; align-items: stretch; gap: 8px; overflow-y: auto; overflow-x: hidden;
+    }
+    html[data-ui-preset="mplus"] #playerOverlay .pl-left { display: contents; }
+    html[data-ui-preset="mplus"] #playerOverlay .pl-cover-wrap { grid-row: 1; height: 100%; margin: 6px 0; min-height: 0; }
+    html[data-ui-preset="mplus"] #playerOverlay #plCover {
+      height: min(100%, calc(100vw - 48px), 360px) !important;
+      width: auto !important; max-height: none; max-width: 100%; object-fit: contain;
+    }
+    html[data-ui-preset="mplus"] #playerOverlay .pl-info { grid-row: 2; }
+    html[data-ui-preset="mplus"] #playerOverlay .pl-right { grid-row: 3; display: flex; height: 72px; min-height: 0; }
+    html[data-ui-preset="mplus"] #playerOverlay .pl-progress-stack { grid-row: 4; }
+    html[data-ui-preset="mplus"] #playerOverlay .pl-transport { grid-row: 5; }
+    html[data-ui-preset="mplus"] #playerOverlay .pl-ctrl { grid-row: 6; }
+    html[data-ui-preset="mplus"] #playerOverlay .pl-body.view-lyric { grid-template-rows: minmax(160px, 1fr) auto auto auto; }
+    html[data-ui-preset="mplus"] #playerOverlay .pl-body.view-lyric .pl-cover-wrap,
+    html[data-ui-preset="mplus"] #playerOverlay .pl-body.view-lyric .pl-info { display: none; }
+    html[data-ui-preset="mplus"] #playerOverlay .pl-body.view-lyric .pl-right { grid-row: 1; height: auto; }
+    html[data-ui-preset="mplus"] #playerOverlay .pl-body.view-lyric .pl-progress-stack { grid-row: 2; }
+    html[data-ui-preset="mplus"] #playerOverlay .pl-body.view-lyric .pl-transport { grid-row: 3; }
+    html[data-ui-preset="mplus"] #playerOverlay .pl-body.view-lyric .pl-ctrl { grid-row: 4; }
+    html[data-ui-preset="mplus"] #playerOverlay .view-cover .pl-lyric-tools,
+    html[data-ui-preset="mplus"] #playerOverlay .view-cover .pl-stats { display: none; }
+    html[data-ui-preset="mplus"] #playerOverlay .view-cover .pl-lyric { font-size: calc(16px * var(--cm-fs, 1)) !important; }
+  }
+}
+@media (min-width: 600px) {
+  html[data-ui-preset="mplus"] .mplus-hero { min-height: 320px; padding: 32px; }
+  html[data-ui-preset="mplus"] .mplus-hero-copy strong { font-size: calc(40px * var(--cm-fs, 1)); }
+  html[data-ui-preset="mplus"] .cm-home-daily .cm-home-daily-rail > .cm-card { flex-basis: calc((100% - 36px) / 4); }
+  html[data-ui-preset="mplus"] #playerOverlay .pl-body { gap: clamp(28px, 6vw, 96px); }
+  html[data-ui-preset="mplus"] #playerOverlay .pl-left { justify-content: center; }
+  html[data-ui-preset="mplus"] #playerOverlay .pl-lyric { text-align: left; }
+  html[data-ui-preset="mplus"] #playerOverlay .mplus-lyric-toggle { display: none; }
+}
+@media (min-width: 900px) {
+  html[data-ui-preset="mplus"] #bottomNav { width: 96px; border-right: 1px solid var(--mp-line); }
+  html[data-ui-preset="mplus"] #out { left: calc(96px + max(env(safe-area-inset-left), var(--safe-l, 0px))); }
+  html[data-ui-preset="mplus"] #mini { left: calc(96px + max(env(safe-area-inset-left), var(--safe-l, 0px))); height: 84px; padding-bottom: 12px; }
+  html[data-ui-preset="mplus"][data-mplus-empty] #out { bottom: 0; }
+  html[data-ui-preset="mplus"] .cm-mini-prog { bottom: 16px; }
+  html[data-ui-preset="mplus"] .mplus-welcome h1 { font-size: calc(40px * var(--cm-fs, 1)); }
+  html[data-ui-preset="mplus"] #playerOverlay .pl-page { padding: 20px 48px; }
+}
+@media (max-width: 359px) {
+  html[data-ui-preset="mplus"][data-mplus-home] #pageTitle::before { font-size: calc(18px * var(--cm-fs, 1)); }
+  html[data-ui-preset="mplus"] .mplus-welcome h1 { font-size: calc(27px * var(--cm-fs, 1)); }
+  html[data-ui-preset="mplus"] .mplus-hero { min-height: 230px; padding: 18px; flex-wrap: wrap; gap: 14px; }
+  html[data-ui-preset="mplus"] .mplus-hero-copy { flex-basis: 100%; }
+  html[data-ui-preset="mplus"] .mplus-hero-action { margin-left: 0; }
+  html[data-ui-preset="mplus"] #playerOverlay .pl-page { padding-left: 14px; padding-right: 14px; }
+}
+@media (max-height: 700px) and (max-width: 599px) {
+  html[data-ui-preset="mplus"] #playerOverlay .pl-body { grid-template-rows: minmax(70px, 1fr) auto 52px auto auto auto; gap: 4px; }
+  html[data-ui-preset="mplus"] #playerOverlay .pl-right { height: 52px; }
+  html[data-ui-preset="mplus"] #playerOverlay .pl-name { font-size: calc(23px * var(--cm-fs, 1)); }
+  html[data-ui-preset="mplus"] #playerOverlay .pl-waveform { display: none; }
+  html[data-ui-preset="mplus"] #playerOverlay #plPlay { width: 60px; height: 60px; border-radius: 22px; }
+  html[data-ui-preset="mplus"] #playerOverlay .pl-transport { margin: 4px 0; }
+}
+@media (max-height: 430px) and (max-width: 430px) {
+  html[data-ui-preset="mplus"] { --cm-nav-h: 56px; --cm-mini-h: 60px; }
+  html[data-ui-preset="mplus"] #mini { padding: 2px 6px; }
+  html[data-ui-preset="mplus"] .cm-mini-inner { height: 56px; }
+  html[data-ui-preset="mplus"] #playerOverlay .pl-body { grid-template-rows: 80px auto 44px auto auto auto; }
+  html[data-ui-preset="mplus"] #playerOverlay .pl-ctrl { flex-wrap: wrap; }
+  html[data-ui-preset="mplus"] .mplus-hero { min-height: 180px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-ui-preset="mplus"] #playerOverlay #plPlay,
+  html[data-ui-preset="mplus"] .nav-ic { transition: none; }
+}

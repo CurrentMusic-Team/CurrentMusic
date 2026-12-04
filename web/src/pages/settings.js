@@ -46,6 +46,10 @@ export function applyTheme() {
       root.classList.add('mdui-theme-light');
       return;
     }
+    if (root.getAttribute('data-ui-preset') === 'mplus') {
+      root.classList.add('mdui-theme-dark');
+      return;
+    }
     // auto：Android 壳里跟随系统（桥查询），浏览器里用 media query
     const sysDark = typeof window.NativeApi !== 'undefined' && window.NativeApi.isDarkMode
       ? window.NativeApi.isDarkMode()

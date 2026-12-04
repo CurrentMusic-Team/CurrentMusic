@@ -45,10 +45,12 @@
       var p = localStorage.getItem('cm.uiPreset');
       // 翱翔鸟Music：auto 不跟随系统变深色（首帧也不能闪黑）
       if (p === 'soaringbird' && bootTheme !== 'light' && bootTheme !== 'dark') bootTheme = 'light';
+      // New! M+ 的自动外观以深色沉浸为默认，显式浅色仍然保留。
+      if (p === 'mplus' && bootTheme !== 'light' && bootTheme !== 'dark') bootTheme = 'dark';
       document.documentElement.classList.add('mdui-theme-' + (bootTheme === 'dark' || bootTheme === 'light' ? bootTheme : 'auto'));
       // 默认皮肤 = CurrentMusicX 风格（v1.28.74 起）：未选择过 → cmx；
       // 显式选了 Material 3 → 不打属性（基础样式）；其余按所存值。
-      if (p === 'frost' || p === 'glass' || p === 'cmx' || p === 'soaringbird' || p === 'aimo') document.documentElement.setAttribute('data-ui-preset', p);
+      if (p === 'frost' || p === 'glass' || p === 'cmx' || p === 'soaringbird' || p === 'aimo' || p === 'mplus') document.documentElement.setAttribute('data-ui-preset', p);
       else if (p !== 'md3') document.documentElement.setAttribute('data-ui-preset', 'cmx');
       // 个性化（背景图 / 玻璃效果值）也要在样式表之前打上，否则会先闪一帧默认底色
       var bg = localStorage.getItem('cm.bgImage');
@@ -59,7 +61,7 @@
       if (gt !== null && gt !== '') document.documentElement.style.setProperty('--frs-alpha', gt);
     } catch (e) { /* 忽略 */ }
   </script>
-  <link rel="stylesheet" href="app.css?v=312d058966">
+  <link rel="stylesheet" href="app.css?v=5a16330162">
   <style>
     html, body { margin: 0; height: 100%; overscroll-behavior-y: none; }
     #boot { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 10000; display: flex;
@@ -327,6 +329,6 @@ html.mdui-theme-dark[data-ui-preset="soaringbird"] .cm-route-loading{background:
       }, 9000);
     })();
   </script>
-  <script src="app.js?v=312d058966"></script>
+  <script src="app.js?v=5a16330162"></script>
 </body>
 </html>
