@@ -4,6 +4,8 @@
 // 皮肤样式全部写在 html[data-ui-preset="..."] 之下。
 // 默认（无该属性）时不匹配任何皮肤规则，原 UI 一行都不受影响，
 // 因此新增皮肤零风险、可随时加更多套。
+import { initMplus, syncMplus } from './mplus.js';
+
 const KEY = 'cm.uiPreset';
 // 默认皮肤 = CurrentMusicX 风格（v1.28.74 起）。
 // 未做过选择的用户（localStorage 无值）都会得到 cmx；
@@ -14,6 +16,7 @@ export const DEFAULT_PRESET = 'cmx';
 
 export const UI_PRESETS = [
   { key: 'cmx', name: 'CurrentMusicX 风格', desc: '默认 · 浅灰底 · 白色大圆角卡片 · 折射液态玻璃底栏', swatch: 'cmx' },
+  { key: 'mplus', name: 'New! M+', desc: 'Material 灵动形态 · 淡紫强调色 · 封面取色的沉浸播放页', swatch: 'mplus' },
   { key: 'aimo', name: 'Aimo 设计', desc: '中性纸墨 · 严谨档案风格 · 衬线大字与胶囊质感', swatch: 'aimo' },
   { key: 'soaringbird', name: '翱翔鸟Music', desc: 'Apple Music 风格 · 流体封面背景 · 逐字羽化歌词', swatch: 'soaringbird' },
   { key: 'frost', name: '简约玻璃', desc: '玻璃浮层 · 卡片磨砂白 + 发丝线', swatch: 'frost' },
@@ -40,8 +43,9 @@ export function applyUiPreset(key) {
   // md3 是**基础样式**（不带 data-ui-preset 属性，皮肤规则一行都不匹配）；
   // frost/glass 靠属性作用域生效。默认值改为 frost 后不能再用
   // 「key !== DEFAULT_PRESET 就打属性」的写法——那会把 md3 也打成属性。
-  if (key === 'frost' || key === 'glass' || key === 'cmx' || key === 'soaringbird' || key === 'aimo') el.setAttribute('data-ui-preset', key);
+  if (KEYS.includes(key) && key !== 'md3') el.setAttribute('data-ui-preset', key);
   else el.removeAttribute('data-ui-preset');
+  syncMplus();
 }
 
 export function setUiPreset(key) {
@@ -65,6 +69,7 @@ function syncSbNav() {
 
 /** 启动时套用（main.js 很早就调用；index.html 里另有一段内联脚本防闪白）。 */
 export function bootUiPreset() {
+  initMplus();
   applyUiPreset(uiPresetKey());
   if (!sbNavBound) {
     sbNavBound = true;
