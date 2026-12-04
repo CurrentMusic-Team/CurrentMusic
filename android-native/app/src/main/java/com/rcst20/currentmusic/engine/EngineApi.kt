@@ -62,7 +62,14 @@ internal data class Track(
     val artwork: String = ""
 )
 internal data class SearchPage(val tracks: List<Track>, val nextOffset: Int?)
-internal data class User(val name: String, val id: Long = 0)
+internal data class User(
+    val name: String, val id: Long = 0, val username: String = "", val nickname: String = "",
+    val avatar: String = "", val bio: String = "", val hasEmail: Boolean = false, val phone: String = "",
+    val isAdmin: Boolean = false, val isSuper: Boolean = false, val isOwner: Boolean = false,
+    val title: String = "", val level: Int = 0, val publicSquare: Boolean = true,
+    val permissions: Set<String> = emptySet(), val createdAt: Long = 0, val ipRegion: String = "",
+    val avatarDecoration: String = "", val isBot: Boolean = false, val passportUid: String = ""
+)
 internal data class Session(val token: String, val user: User)
 internal data class Challenge(val token: String, val question: String?, val expiresInSeconds: Int)
 internal sealed interface LoginOutcome {
@@ -104,16 +111,19 @@ internal class EngineApi(
         body: JSONObject? = null,
         token: String? = null,
         qqSession: String? = null,
-        method: String = if (body == null) "GET" else "POST"
+        method: String = if (body == null) "GET" else "POST",
+        origin: String? = null
     ): JSONObject {
         require(path.startsWith('/') && !path.startsWith("//"))
         require(qqSession == null || token != null)
+        require(origin == null || (path.startsWith("/auth/passkeys") && Regex("android:apk-key-hash:[A-Za-z0-9_-]{43}").matches(origin)))
         val url = base.newBuilder().apply {
             path.drop(1).split('/').forEach { addPathSegment(it) }
             query.forEach { (key, value) -> addQueryParameter(key, value) }
         }.build()
         val request = Request.Builder().url(url).header("Accept", "application/json")
             .header("User-Agent", "CurrentMusicEngineAndroid/1").apply {
+            origin?.let { header("Origin", it) }
             token?.let { header("Authorization", "Bearer " + it) }
             qqSession?.let { header("X-QQ-Session", it) }
             method(method, body?.toString()?.toRequestBody(JSON))
@@ -230,7 +240,12 @@ internal class EngineApi(
         internal fun parseUser(data: JSONObject): User {
             val name = data.value("nickname").ifBlank { data.value("username") }
             if (name.isBlank()) throw ApiError(200, "invalid_user", null, "服务未返回用户资料")
-            return User(name, data.optLong("id").coerceAtLeast(0))
+            return User(name, data.optLong("id").coerceAtLeast(0), data.value("username"), data.value("nickname"),
+                data.value("avatar"), data.value("bio"), data.optBoolean("hasEmail"), data.value("phone"),
+                data.optBoolean("isAdmin"), data.optBoolean("isSuper"), data.optBoolean("isOwner"),
+                data.value("title"), data.optInt("level"), data.optBoolean("publicSquare", true),
+                createdAt = data.optLong("createdAt"), ipRegion = data.value("ipRegion"),
+                avatarDecoration = data.value("avatarDecoration"), isBot = data.optBoolean("isBot"), passportUid = data.value("passportUid"))
         }
 
         internal fun parseLogin(data: JSONObject): LoginOutcome {

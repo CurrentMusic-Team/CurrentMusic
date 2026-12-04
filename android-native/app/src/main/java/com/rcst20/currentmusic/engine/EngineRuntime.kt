@@ -33,7 +33,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 internal data class AccountState(
-    val user: User? = null, val checking: Boolean = true, val busy: Boolean = false,
+    val user: User? = null, val revision: Long = 0, val checking: Boolean = true, val busy: Boolean = false,
     val challenge: Challenge? = null, val message: String? = null, val retryAt: Long = 0, val sms: Boolean = false
 )
 
@@ -270,11 +270,12 @@ internal class EngineRuntime(
                 resetPlayback(clearSaved = false)
                 val restored = withContext(Dispatchers.IO) { vault.save(session.token) }
                 token = session.token
+                ownerId = 0L
                 activateOwner(session.user)
                 qqToken = null
                 _qq.value = QqState()
                 _account.update {
-                    it.copy(user = session.user, challenge = null,
+                    it.copy(user = session.user, revision = it.revision + 1, challenge = null,
                         message = if (restored) null else "本机无法保存会话，重启后需重新登录")
                 }
             }
@@ -293,7 +294,7 @@ internal class EngineRuntime(
         vault.clear()
         resetPlayback(clearSaved = true)
         ownerId = 0L
-        _account.update { it.copy(user = null, challenge = null) }
+        _account.update { it.copy(user = null, revision = it.revision + 1, challenge = null) }
     }
 
     fun provider(provider: Provider) {
@@ -377,9 +378,59 @@ internal class EngineRuntime(
 
     private suspend fun <T> authorized(request: suspend (String) -> T): T {
         val session = token ?: throw ApiError(401, "missing_session", null, "请先登录流声账号")
-        val result = request(session)
+        val result = try { request(session) } catch (error: ApiError) {
+            if (error.status == 401 && token == session) {
+                endSession()
+                _account.update { it.copy(message = "登录已失效，请重新登录") }
+            }
+            throw error
+        }
         if (token != session) throw ApiError(401, "stale_session", null, "账号已切换，请刷新")
         return result
+    }
+
+    fun accountClient() = AccountClient(this, _account.value.revision)
+    internal suspend fun accountRequest(revision: Long, path: String, body: JSONObject?, method: String,
+        query: Map<String, String>, origin: String?): JSONObject {
+        requireAccountRevision(revision)
+        val result = authorized { api.request(path, query, body, token = it, method = method, origin = origin) }
+        requireAccountRevision(revision)
+        return result
+    }
+    internal fun requireAccountRevision(revision: Long) {
+        if (revision != _account.value.revision || token == null) throw ApiError(401, "stale_session", null, "账号已变化，请重新操作")
+    }
+    internal fun updateAccount(data: JSONObject, revision: Long) {
+        requireAccountRevision(revision)
+        val user = EngineApi.parseUser(data)
+        if (user.id != _account.value.user?.id) throw ApiError(502, "identity_mismatch", null, "账号资料不匹配，请重新登录")
+        _account.update { it.copy(user = user.copy(permissions = if (user.isAdmin || user.isSuper || user.isOwner) it.user?.permissions.orEmpty() else emptySet())) }
+    }
+    suspend fun refreshStaffPermissions() {
+        val revision = _account.value.revision
+        if (_account.value.user?.let { it.isAdmin || it.isSuper || it.isOwner } != true) return
+        val permissions = try { accountRequest(revision, "/admin/access/me", null, "GET", emptyMap(), null) }
+            catch (error: ApiError) { if (error.status == 403) return else throw error }
+        val list = permissions.optJSONArray("permissions")
+        _account.update { it.copy(user = it.user?.copy(permissions = (0 until (list?.length() ?: 0)).mapNotNull { i -> list?.optString(i) }.toSet())) }
+    }
+    suspend fun loginPasskey(context: android.content.Context) {
+        if (_account.value.busy || _account.value.checking || token != null) return
+        val revision = _account.value.revision
+        _account.update { it.copy(busy = true, message = null) }
+        try {
+            val bridge = PasskeyBridge(context)
+            val start = api.request("/auth/passkeys/login/options", body = json("platform" to "app"), origin = bridge.origin)
+            val credential = bridge.signIn(start.getJSONObject("publicKey"))
+            if (revision != _account.value.revision || token != null) throw ApiError(401, "stale_session", null, "账号已变化，请重新操作")
+            val result = api.request("/auth/passkeys/login/verify", body = json("challengeToken" to start.getString("challengeToken"),
+                "credential" to credential, "device" to "流声引擎掌上客户端", "platform" to "app"), origin = bridge.origin)
+            if (revision != _account.value.revision || token != null) throw ApiError(401, "stale_session", null, "账号已变化，请重新操作")
+            applyLogin(EngineApi.parseLogin(result))
+        } catch (error: ApiError) { _account.update { it.copy(message = issue(error)) } }
+        catch (error: kotlinx.coroutines.CancellationException) { throw error }
+        catch (_: Exception) { _account.update { it.copy(message = "通行密钥登录未完成，请重试") } }
+        finally { _account.update { it.copy(busy = false) } }
     }
 
     fun chooseFrom(track: Track, tracks: List<Track>) {

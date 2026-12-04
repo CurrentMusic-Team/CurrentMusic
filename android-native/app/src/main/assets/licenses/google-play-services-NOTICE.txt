@@ -1,0 +1,5 @@
+Google Play services client components, obtained through AndroidX Credentials Play Services Auth 1.6.0.
+These components retain Google's copyright and are not covered by CurrentMusic's MIT license.
+License: Android Software Development Kit License
+https://developer.android.com/studio/terms
+https://developers.google.com/android/guides/overview

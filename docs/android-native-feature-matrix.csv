@@ -29,15 +29,15 @@ QUALITY-15,1,音质逐档登记,P0,用户,QQ,播放器/音质,手动音质 exhig
 QUALITY-16,1,音质逐档登记,P0,用户,QQ,播放器/音质,手动音质 standard,代码已接入,songurl.js;music-platform.js,EngineApi.kt:Provider/resolve;EngineViewModel.kt:quality,需分别记录取流档位、实际编码、播放与输出；菜单枚举和构建成功均不能替代真实样本证据,X,待授权真实样本的使用证据
 QUALITY-17,1,音质逐档登记,P0,用户,B站,播放器/音质,手动音质 dolby,代码已接入,songurl.js;music-platform.js,EngineApi.kt:Provider/resolve;EngineViewModel.kt:quality,需分别记录取流档位、实际编码、播放与输出；菜单枚举和构建成功均不能替代真实样本证据,X,缺少兼容真机与接收端证据
 QUALITY-18,1,音质逐档登记,P0,用户,B站,播放器/音质,手动音质 standard,代码已接入,songurl.js;music-platform.js,EngineApi.kt:Provider/resolve;EngineViewModel.kt:quality,需分别记录取流档位、实际编码、播放与输出；菜单枚举和构建成功均不能替代真实样本证据,X,待授权真实样本的使用证据
-ACCOUNT-01,2,Web 功能对齐,P0,用户,站内,#/welcome,新用户欢迎、安全引导与重看引导,未接入,pages/welcome.js;auth-flow.js,MainActivity.kt:Subpage,接上引导状态、返回及账号安全入口,A2,待实际使用证据
-ACCOUNT-02,2,Web 功能对齐,P0,用户,站内,#/user,账号完整资料、唯一 ID 与权限模型,部分接入,pages/user.js:renderProfile,EngineApi.kt:User/parseUser;EngineRuntime.kt:activateOwner,已保留稳定账号 ID 并用于队列隔离；完整资料和服务端细分权限仍待 A2,A2,待实际使用证据
-ACCOUNT-03,2,Web 功能对齐,P0,用户,站内,#/user,昵称、头像和个人资料修改,未接入,pages/user.js:renderProfile,MainActivity.kt:AccountPanel,补资料读写、上传、错误和取消；不只显示名字,A2,待实际使用证据
-ACCOUNT-04,2,Web 功能对齐,P0,用户,站内,#/settings,绑定邮箱与已登录修改密码,未接入,pages/settings.js;api.js,EngineViewModel.kt:reset（仅未登录找回）,接入绑定验证码、保存和已登录改密；与找回密码区分,A2,待实际使用证据
-ACCOUNT-05,2,Web 功能对齐,P0,用户,站内,#/two-factor;#/security-question,启停两步验证、恢复码与密保管理,未接入,twofactor.js;pages/security-question.js,MainActivity.kt:Subpage,补设置流程、服务端互斥条件和恢复码一次性展示；已有挑战登录不能计为管理完成,A2,待实际使用证据
-ACCOUNT-06,2,Web 功能对齐,P0,用户,站内,#/passkeys,通行密钥注册、登录与撤销,未接入,passkeys.js,app/build.gradle.kts;MainActivity.kt:Subpage,先核对 RP、Android 关联配置及已有签名；再接原生凭据能力和撤销流程,A2,待实际使用证据
-ACCOUNT-07,2,Web 功能对齐,P0,用户,站内,#/settings,设备列表与单个会话退出,代码已接入,pages/settings.js,Browse.kt:devices/revokeDevice;BrowseUi.kt:DevicesPage,保留并补设备详情、当前设备与错误状态记录,A2,待实际使用证据
-ACCOUNT-08,2,Web 功能对齐,P0,用户,站内,#/settings,退出其他设备与完整会话管理,未接入,pages/settings.js,Browse.kt:revokeDevice（仅单个）,接退出其他设备、确认、计数及重新读取,A2,待实际使用证据
-ACCOUNT-09,2,Web 功能对齐,P0,用户,站内,#/passport/authorize;#/settings,通行证授权、回跳与授权撤销,未接入,pages/passport.js;pages/settings.js,MainActivity.kt:Subpage,核对允许的回跳目标、授权清单和撤销；不能仅外开授权地址,A2,待实际使用证据
+ACCOUNT-01,2,Web 功能对齐,P0,用户,站内,#/welcome,新用户欢迎、安全引导与重看引导,代码已接入,pages/welcome.js;auth-flow.js,AccountUi.kt:WelcomePage;MainActivity.kt,A2 已接按账号首次引导、跳过、安全入口和重看；运行待验收,A2,待实际使用证据
+ACCOUNT-02,2,Web 功能对齐,P0,用户,站内,#/user,账号完整资料、唯一 ID 与权限模型,代码已接入,pages/user.js:renderProfile,EngineApi.kt:User/parseUser;EngineRuntime.kt:refreshStaffPermissions,A2 已保留基础资料、角色及服务端管理权限，客户端不代替服务端授权；运行待验收,A2,待实际使用证据
+ACCOUNT-03,2,Web 功能对齐,P0,用户,站内,#/user,昵称、头像和个人资料修改,代码已接入,pages/user.js:renderProfile,AccountUi.kt:ProfileEditor;AccountApi.kt,A2 已接头像选择/缩放上传、昵称、简介及公开范围写入；运行待验收,A2,待实际使用证据
+ACCOUNT-04,2,Web 功能对齐,P0,用户,站内,#/settings,绑定邮箱与已登录修改密码,代码已接入,pages/settings.js;api.js,AccountUi.kt:EmailEditor/PasswordEditor;AccountApi.kt,A2 已接绑定/换绑邮箱、验证码冷却和原密码/邮箱验证码改密；运行待验收,A2,待实际使用证据
+ACCOUNT-05,2,Web 功能对齐,P0,用户,站内,#/two-factor;#/security-question,启停两步验证、恢复码与密保管理,代码已接入,twofactor.js;pages/security-question.js,SecurityUi.kt:TotpEditor/QuestionEditor;AccountApi.kt,A2 已接验证器和密保启停、互斥、一次性恢复码展示；真实安全操作待验收,A2,待实际使用证据
+ACCOUNT-06,2,Web 功能对齐,P0,用户,站内,#/passkeys,通行密钥注册、登录与撤销,代码已接入,passkeys.js,PasskeyBridge.kt;SecurityUi.kt:PasskeyEditor;EngineRuntime.kt:loginPasskey,A2 已接原生通行密钥登录/绑定/撤销，生产 DAL 与 Origin 映射已部署；设备凭据交互待验收,A2,待实际使用证据
+ACCOUNT-07,2,Web 功能对齐,P0,用户,站内,#/settings,设备列表与单个会话退出,代码已接入,pages/settings.js,PassportUi.kt:AccountDevices;AccountApi.kt,A2 补全设备/平台/登录与最近使用时间，保留单设备退出；运行待验收,A2,待实际使用证据
+ACCOUNT-08,2,Web 功能对齐,P0,用户,站内,#/settings,退出其他设备与完整会话管理,代码已接入,pages/settings.js,PassportUi.kt:AccountDevices;AccountApi.kt:revokeOthers,A2 已接退出其他设备、确认和重新读取；运行待验收,A2,待实际使用证据
+ACCOUNT-09,2,Web 功能对齐,P0,用户,站内,#/passport/authorize;#/settings,通行证授权、回跳与授权撤销,代码已接入,pages/passport.js;pages/settings.js,PassportUi.kt:GrantsPage/AuthorizationPage;AccountApi.kt:AuthorizationRequest,A2 已接授权清单/撤销、原生同意页、官方链接和显式原生 scheme、已核准 HTTPS 回跳；跨应用待验收,A2,待实际使用证据
 ACCOUNT-10,2,Web 功能对齐,P1,用户,站内,#/settings,通行证身份和开发者应用管理,未接入,pages/settings.js;pages/passport.js,MainActivity.kt:SettingsPage,按 Web 的开发者入口及角色能力接入，文档阅读不等于应用管理,D3,待实际使用证据
 BIND-01,2,Web 功能对齐,P1,用户,网易云,#/account;#/user,短信验证码绑定、状态读取与解绑,代码已接入,pages/account.js,Browse.kt:connection/sendBindingCode/bindPhone/unbind,保留现有基本绑定；补状态失效后的统一刷新,B1,待实际使用证据
 BIND-02,2,Web 功能对齐,P1,用户,网易云,#/account,二维码绑定、登录态刷新、同步和完整上游资料,未接入,pages/account.js,Browse.kt:connection（仅基本状态）,补 QR 等待与取消、刷新、同步报告；不导出上游 cookie,B1,待实际使用证据
@@ -117,7 +117,7 @@ PREF-04,5,Web 功能对齐,P1,用户,Android 与 Web 支持的平台,#/settings;
 PREF-05,5,原生交付补充,P1,用户,Android 与 Web 支持的平台,Android 设置（原生补充）,数据导入导出、缓存与重置,未接入,pages/settings.js,MainActivity.kt:SettingsPage,本次未发现完整 Web 数据备份导出/缓存重置入口；作为原生交付补充单列，先明确导出范围与凭据排除，再实现本地数据管理,E1,待实际使用证据
 PREF-06,5,Web 功能对齐,P1,用户,Android 与 Web 支持的平台,#/settings;#/network;原生系统入口,政策、隐私和关于,部分接入,pages/legal.js;pages/settings.js,MainActivity.kt:AuthForm（注册页外链）,补登录后仍可到达的原生入口、版本与许可说明,E1,待实际使用证据
 NATIVE-01,5,Android 等效实现,P1,用户,Android 与 Web 支持的平台,#/settings;#/network;原生系统入口,独立签名 APK、在线更新和安装确认,代码已接入,update.js;pages/settings.js,.github/workflows/android-native.yml;EngineUpdate.kt,沿用现有独立更新源；校核版本、同证书、SHA-256 与完整下载,E2,待实际使用证据
-NATIVE-02,5,Android 等效实现,P1,用户,Android 与 Web 支持的平台,#/settings;#/network;原生系统入口,App Links、消息/下载通知与分享接入,未接入,main.js:ROUTES;share.js,app/src/main/AndroidManifest.xml（仅启动入口）,按 Android 权限和频道接通知；补歌曲、歌单、帖子及房间深链，点击通知回到具体功能；不混用文档阅读器,E2,待实际使用证据
+NATIVE-02,5,Android 等效实现,P1,用户,Android 与 Web 支持的平台,#/settings;#/network;原生系统入口,App Links、消息/下载通知与分享接入,部分接入,main.js:ROUTES;share.js,app/src/main/AndroidManifest.xml（仅启动入口）,A2 已接授权确认专用 scheme 与核准回跳；歌曲/歌单/帖子/房间深链及消息/下载通知仍待 E2,E2,待实际使用证据
 NATIVE-03,5,Android 等效实现,P1,用户,Android 与 Web 支持的平台,#/settings;#/network;原生系统入口,平板、小屏、旋转与大字体,部分接入,tablet-scale.js;watch.css,NowPlayingScreen.kt:BoxWithConstraints;MainActivity.kt,当前主要覆盖播放器；逐页补列表/详情布局与文字缩放,E2,待实际使用证据
 NATIVE-04,5,Android 等效实现,P1,用户,Android 与 Web 支持的平台,#/settings;#/network;原生系统入口,无障碍、长按替代操作和状态播报,部分接入,ui.js;player-ui.js,ApiHelp.kt:customActions;MainActivity.kt:Status,已有功能帮助与状态播报；补新页面及控件的语义、焦点、触达与可读性,E2,待实际使用证据
 NATIVE-05,5,Android 等效实现,P1,用户,Android 与 Web 支持的平台,#/settings;#/network;原生系统入口,性能、缓存、迁移和故障恢复,部分接入,player.js;api.js,SessionVault.kt;EngineViewModel.kt（局部重试）,按实际功能完善分页缓存、数据迁移和恢复，不以一次构建代替稳定性证据,E2,待实际使用证据

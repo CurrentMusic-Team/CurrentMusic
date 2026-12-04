@@ -59,6 +59,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -86,6 +87,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class EngineApplication : Application(), ViewModelStoreOwner {
     override val viewModelStore = ViewModelStore()
@@ -93,12 +95,22 @@ class EngineApplication : Application(), ViewModelStoreOwner {
 }
 
 class MainActivity : ComponentActivity() {
+    private var incomingAuthorization by mutableStateOf<AuthorizationRequest?>(null)
+    private fun readAuthorization(intent: android.content.Intent) {
+        incomingAuthorization = intent.dataString?.let { runCatching { AuthorizationRequest.parse(it) }.getOrNull() }
+    }
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readAuthorization(intent)
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        readAuthorization(intent)
         val model = ViewModelProvider(application as EngineApplication,
             ViewModelProvider.AndroidViewModelFactory.getInstance(application))[EngineViewModel::class.java]
-        setContent { EngineScreen(model) }
+        setContent { EngineScreen(model, incomingAuthorization) { incomingAuthorization = null } }
     }
 }
 
@@ -107,12 +119,12 @@ private enum class MainTab(val label: String, val icon: Int) {
     LIBRARY("歌单", R.drawable.ic_library), PROFILE("我的", R.drawable.ic_user)
 }
 
-private enum class Subpage { SEARCH, DEVICES, SETTINGS, PLATFORM }
+private enum class Subpage { SEARCH, DEVICES, SETTINGS, PLATFORM, ACCOUNT, WELCOME }
 
 private enum class ThemeChoice(val label: String) { SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色") }
 
 @Composable
-internal fun EngineScreen(model: EngineViewModel) {
+internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: AuthorizationRequest? = null, consumeAuthorization: () -> Unit = {}) {
     val account by model.account.collectAsStateWithLifecycle()
     val catalog by model.catalog.collectAsStateWithLifecycle()
     val now by model.now.collectAsStateWithLifecycle()
@@ -128,6 +140,8 @@ internal fun EngineScreen(model: EngineViewModel) {
     var searchSeed by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf(AuthMode.PASSWORD) }
     var binding by rememberSaveable { mutableStateOf(Provider.NETEASE) }
+    var accountInitial by rememberSaveable { mutableStateOf(AccountSection.OVERVIEW) }
+    var authorization by remember { mutableStateOf<AuthorizationRequest?>(null) }
     val appContext = LocalContext.current.applicationContext
     val preferences = remember(appContext) { appContext.getSharedPreferences("engine_style", Context.MODE_PRIVATE) }
     var theme by remember { mutableStateOf(ThemeChoice.entries.firstOrNull {
@@ -149,6 +163,11 @@ internal fun EngineScreen(model: EngineViewModel) {
             playerOpen -> playerOpen = false
             entry != null -> entry = null
             playlist != null -> playlist = null
+            route == Subpage.WELCOME -> {
+                account.user?.let { preferences.edit().putBoolean("welcome.${it.id}", true).apply() }
+                route = null
+            }
+            route == Subpage.ACCOUNT -> { authorization = null; accountInitial = AccountSection.OVERVIEW; route = null }
             route == Subpage.DEVICES && devicesFromSettings -> {
                 devicesFromSettings = false
                 route = Subpage.SETTINGS
@@ -171,6 +190,30 @@ internal fun EngineScreen(model: EngineViewModel) {
     val trackActions: (Track) -> Unit = { track ->
         if (account.user == null) login() else trackMenu = track
     }
+    LaunchedEffect(incomingAuthorization) {
+        if (incomingAuthorization != null) {
+            authorization = incomingAuthorization
+            accountInitial = AccountSection.AUTHORIZE
+            playerOpen = false; entry = null; playlist = null
+            if (account.user != null) route = Subpage.ACCOUNT else login()
+            consumeAuthorization()
+        }
+    }
+    LaunchedEffect(account.user?.id, account.revision, account.checking) {
+        if (!account.checking) {
+            val current = account.user
+            if (current == null && route in listOf(Subpage.ACCOUNT, Subpage.WELCOME, Subpage.DEVICES, Subpage.PLATFORM)) login()
+            else if (current != null && authorization != null) { accountInitial = AccountSection.AUTHORIZE; route = Subpage.ACCOUNT }
+            else if (current != null && current.id > 0 && !preferences.getBoolean("welcome.${current.id}", false)) {
+                playerOpen = false; entry = null; playlist = null; route = Subpage.WELCOME
+            }
+        }
+    }
+    val openAccount: () -> Unit = { accountInitial = AccountSection.OVERVIEW; route = Subpage.ACCOUNT }
+    val finishWelcome: () -> Unit = {
+        account.user?.let { preferences.edit().putBoolean("welcome.${it.id}", true).apply() }
+        route = null; tab = MainTab.PROFILE
+    }
     val subpage = playerOpen || route != null || entry != null || playlist != null
 
     LaunchedEffect(now.track) { if (now.track == null) playerOpen = false }
@@ -180,6 +223,8 @@ internal fun EngineScreen(model: EngineViewModel) {
         val helpTopic = when {
             playerOpen -> ApiTopic.PLAYBACK
             route == Subpage.SEARCH -> ApiTopic.platform(catalog.provider)
+            route == Subpage.ACCOUNT -> ApiTopic.ACCOUNT
+            route == Subpage.WELCOME -> ApiTopic.WELCOME
             route == Subpage.DEVICES -> ApiTopic.DEVICES
             route == Subpage.PLATFORM -> if (binding == Provider.KUGOU) ApiTopic.KUGOU_BIND else ApiTopic.NCM_BIND
             route == Subpage.SETTINGS -> ApiTopic.OVERVIEW
@@ -236,6 +281,8 @@ internal fun EngineScreen(model: EngineViewModel) {
                         entry != null -> entry?.category?.label.orEmpty()
                         playlist != null -> "歌单"
                         route == Subpage.SEARCH -> "搜索"
+                        route == Subpage.ACCOUNT -> "账号与安全"
+                        route == Subpage.WELCOME -> "欢迎使用"
                         route == Subpage.DEVICES -> "设备管理"
                         route == Subpage.SETTINGS -> "设置"
                         route == Subpage.PLATFORM -> binding.label
@@ -258,12 +305,23 @@ internal fun EngineScreen(model: EngineViewModel) {
                         catalogEntry != null -> CatalogDetailPage(catalogEntry, model, trackActions)
                         cloudPlaylist != null -> CloudDetailPage(cloudPlaylist, model, trackActions)
                         route == Subpage.SEARCH -> SearchPanel(catalog, searchSeed, model, { entry = it }, trackActions)
+                        route == Subpage.ACCOUNT -> account.user?.let { user ->
+                            AccountCenter(user, account.revision, model, accountInitial, authorization,
+                                welcome = { route = Subpage.WELCOME },
+                                authorizationDone = { authorization = null; accountInitial = AccountSection.OVERVIEW })
+                        }
+                        route == Subpage.WELCOME -> account.user?.let { user ->
+                            WelcomePage(user, security = {
+                                preferences.edit().putBoolean("welcome.${user.id}", true).apply()
+                                accountInitial = AccountSection.SECURITY; route = Subpage.ACCOUNT
+                            }, complete = finishWelcome)
+                        }
                         route == Subpage.DEVICES -> DevicesPage(account.user, model)
                         route == Subpage.PLATFORM -> PlatformAccountPage(binding, account.user, model)
                         route == Subpage.SETTINGS -> SettingsPage(model, theme, {
                             theme = it
                             preferences.edit().putString("theme", it.name).apply()
-                        }, account.user != null, openDevices = {
+                        }, account.user != null, openAccount = openAccount, openDevices = {
                             devicesFromSettings = true
                             route = Subpage.DEVICES
                         })
@@ -281,7 +339,8 @@ internal fun EngineScreen(model: EngineViewModel) {
                         tab == MainTab.LIBRARY -> CloudPage(account.user, model, login, { playlist = it }, trackActions)
                         tab == MainTab.PROFILE -> Box(Modifier.padding(horizontal = 16.dp)) {
                             AccountPanel(account, qq, mode, { model.clearChallenge(); mode = it }, model,
-                                devices = { devicesFromSettings = false; route = Subpage.DEVICES },
+                                accountCenter = openAccount,
+                            devices = { devicesFromSettings = false; route = Subpage.DEVICES },
                                 platform = { binding = it; route = Subpage.PLATFORM })
                         }
                     }
@@ -295,7 +354,7 @@ internal fun EngineScreen(model: EngineViewModel) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (ThemeChoice) -> Unit, signedIn: Boolean, openDevices: () -> Unit) {
+private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (ThemeChoice) -> Unit, signedIn: Boolean, openDevices: () -> Unit, openAccount: () -> Unit) {
     val context = LocalContext.current
     val playback by model.queueState.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -325,6 +384,7 @@ private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (Th
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
         if (signedIn) {
             SectionTitle("账户与安全")
+            AccountEntry("账号与安全", "资料、密码、登录保护与应用授权", R.drawable.ic_shield, ApiTopic.ACCOUNT, openAccount)
             ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 headlineContent = { Text("设备管理") },
                 leadingContent = { Icon(painterResource(R.drawable.ic_devices), null) },
@@ -459,13 +519,16 @@ internal enum class AuthMode(val label: String) {
 @Composable
 private fun AccountPanel(
     state: AccountState, qq: QqState, mode: AuthMode, changeMode: (AuthMode) -> Unit,
-    model: EngineViewModel, devices: () -> Unit, platform: (Provider) -> Unit
+    model: EngineViewModel, devices: () -> Unit, platform: (Provider) -> Unit, accountCenter: () -> Unit
 ) {
+    val activityContext = LocalContext.current
+    val authScope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         if (state.checking) {
             CircularProgressIndicator(Modifier.size(28.dp))
             return@Column
         }
+        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         state.user?.let {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
@@ -479,6 +542,7 @@ private fun AccountPanel(
                         color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
                 }
             }
+            AccountEntry("账号与安全", "资料、密码、登录保护与应用授权", R.drawable.ic_shield, ApiTopic.ACCOUNT, accountCenter)
             ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 headlineContent = { Text("设备管理") },
                 leadingContent = { Icon(painterResource(R.drawable.ic_devices), null) },
@@ -514,6 +578,8 @@ private fun AccountPanel(
                 }
             }
             AuthForm(state, mode, model, changeMode)
+            TextButton(onClick = { authScope.launch { model.loginPasskey(activityContext) } }, enabled = !state.busy,
+                modifier = Modifier.apiHelp(ApiTopic.PASSKEYS)) { ActionLabel(R.drawable.ic_key, "使用通行密钥登录") }
         }
         state.message?.let { Status(it) }
         Spacer(Modifier.height(12.dp))

@@ -32,6 +32,9 @@ internal class EngineViewModel(app: Application) : AndroidViewModel(app) {
     val now = runtime.now
     val qq = runtime.qq
     val queueState = runtime.queueState
+    fun accountClient() = runtime.accountClient()
+    suspend fun refreshStaffPermissions() = runtime.refreshStaffPermissions()
+    suspend fun loginPasskey(context: android.content.Context) = runtime.loginPasskey(context)
     fun sendCode(path: String, key: String, target: String) = runtime.sendCode(path, key, target)
     fun login(path: String, body: JSONObject) = runtime.login(path, body)
     fun verify(answer: String) = runtime.verify(answer)

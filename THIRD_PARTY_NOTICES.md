@@ -163,3 +163,14 @@ be imported without installing the Qt GUI stack.
 - Android vector icons adapted from Lucide 0.468.0 (ISC; Feather-derived icons MIT),
   https://github.com/lucide-icons/lucide/tree/f12b0de177fbc2a6795e99be065887e72b237123.
   The original notice is included in the APK under `assets/licenses/lucide.txt`.
+
+## 掌上客户端账号与安全组件
+
+- AndroidX Credentials / Credentials Play Services Auth 1.6.0，Apache-2.0：
+  https://developer.android.com/jetpack/androidx/releases/credentials 。许可副本随 APK 放在
+  `assets/licenses/androidx-credentials-LICENSE.txt`。系统凭据交互由 Android 及所选凭据提供程序完成。
+- ZXing Core 3.5.4，Apache-2.0：https://github.com/zxing/zxing/tree/zxing-3.5.4 。
+  仅在设备上生成验证器二维码；许可随包保留在 `assets/licenses/zxing-LICENSE.txt`。
+- Credentials Play Services Auth 的 Google Play 服务传递组件适用 Google 的 Android Software
+  Development Kit License，不由本项目 MIT 覆盖；随包 `assets/licenses/google-play-services-NOTICE.txt`
+  保留来源和许可入口：https://developer.android.com/studio/terms 。

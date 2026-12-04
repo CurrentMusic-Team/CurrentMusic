@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -287,36 +288,9 @@ internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, ac
 @Composable
 internal fun DevicesPage(user: User?, model: EngineViewModel) {
     if (user == null) return
-    var retry by remember { mutableIntStateOf(0) }
-    val state = Load(user, retry) { model.devices() }
-    var pending by remember { mutableStateOf<DeviceSession?>(null) }
-    val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    LazyColumn(Modifier.fillMaxSize()) {
-        if (state.pending || state.error != null) item { LoadNotice(state.pending, state.error) { retry++ } }
-        items(state.data.orEmpty(), key = { it.id }) { session ->
-            ListItem(headlineContent = { Text(session.name) },
-                supportingContent = { if (session.current) Text("当前设备") },
-                trailingContent = { if (!session.current) TextButton(onClick = { pending = session }, modifier = Modifier.apiHelp(ApiTopic.REVOKE_DEVICE)) { Text("退出") } })
-        }
-    }
-    pending?.let { device ->
-        AlertDialog(onDismissRequest = { if (!busy) { pending = null; error = null } },
-            title = { Text("退出设备") },
-            text = { Text(error ?: "退出「${device.name}」上的流声账号？") },
-            confirmButton = {
-                TextButton(enabled = !busy, onClick = {
-                    busy = true
-                    scope.launch {
-                        try { model.revokeDevice(device.id); pending = null; retry++ }
-                        catch (e: ApiError) { error = e.message }
-                        finally { busy = false }
-                    }
-                }, modifier = Modifier.apiHelp(ApiTopic.REVOKE_DEVICE)) { Text("退出设备") }
-            },
-            dismissButton = { TextButton(enabled = !busy, onClick = { pending = null; error = null }, modifier = Modifier.apiHelp(ApiTopic.REVOKE_DEVICE)) { Text("取消") } })
-    }
+    val account by model.account.collectAsStateWithLifecycle()
+    val client = remember(user.id, account.revision) { model.accountClient() }
+    AccountDevices(client)
 }
 
 @Composable
