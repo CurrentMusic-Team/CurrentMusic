@@ -5447,12 +5447,13 @@ def route(handler, method):
     if path == "/ncm/lyric" and method == "GET":
         ncm_id = int(q.get("id") or 0)
         auto = q.get("strategy") == "auto"
-        version = "auto-v1" if auto else cm_ncm.LYRIC_CACHE_VERSION
+        official_first = q.get("strategy") == "official-first"
+        version = "official-first-v1" if official_first else "auto-v1" if auto else cm_ncm.LYRIC_CACHE_VERSION
         key = f"lyric:{version}:{ncm_id}"
         cached = cm_db.cache_get(key)
         if cached:
             return jresp(handler, 200, json.loads(cached))
-        out = cm_ncm.lyric(ncm_id, auto=auto)
+        out = cm_ncm.lyric(ncm_id, auto=auto, official_first=official_first)
         cm_db.cache_set(key, json.dumps(out, ensure_ascii=False), cm_lddc.cache_ttl(out, auto=auto))
         return jresp(handler, 200, out)
 

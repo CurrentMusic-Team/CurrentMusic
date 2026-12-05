@@ -144,7 +144,7 @@ internal class BrowseApi(private val api: EngineApi) {
     suspend fun lyrics(track: Track, title: String = "", artist: String = ""): LyricDocument {
         val id = mapOf("id" to track.id)
         val data = when (track.provider) {
-            Provider.NETEASE -> api.request("/ncm/lyric", id)
+            Provider.NETEASE -> api.request("/ncm/lyric", id + ("strategy" to "official-first"))
             Provider.KUGOU -> kugou("track.lyrics", json("id" to track.id))
             Provider.QQ -> api.request("/qqmusic/lyric", id)
             Provider.BILIBILI -> api.request("/bilibili/lyrics", buildMap {
@@ -153,7 +153,7 @@ internal class BrowseApi(private val api: EngineApi) {
                 if (artist.isNotBlank()) put("artist", artist.take(100))
             })
         }
-        // Deliberately omit strategy=auto: that strategy prioritizes QQ ahead of official YRC.
+        // Never use strategy=auto, which prioritizes QQ ahead of official YRC.
         return parseLyrics(data)
     }
 

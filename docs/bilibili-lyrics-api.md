@@ -37,7 +37,7 @@
 
 ## 优先级边界
 
-网易云原曲仍使用 `GET /cm/ncm/lyric?id=…`（省略 `strategy`），严格采用
+网易云原曲仍使用 `GET /cm/ncm/lyric?id=…`（`strategy=official-first`），严格采用
 官方可用 YRC → 复核 LDDC → 网易云 LRC/估算轴。
 `strategy=auto` 属于 Web 另一路择优策略，不用于 OpenCM 本次优先级。
 B 站没有官方网易云歌曲 ID，不会用未经确认的同名歌曲时间轴冒充官方歌词；
