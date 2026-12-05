@@ -1,6 +1,6 @@
 # A3 曲库完整读写交付记录
 
-目标版本：OpenCM 0.2.12 / code 14；基于 0.2.11。对应 `LIB-01..09` 和 `LIB-11`。
+交付版本：OpenCM 0.2.12 / code 14；基于 0.2.11。对应 `LIB-01..09` 和 `LIB-11`。
 本记录说明代码接入与生产交付边界，不代表已经运行验收。
 
 ## 入口与行为
@@ -27,3 +27,13 @@
 生产交付核对包名、版本、签名、SHA-256、完整下载及在线更新元数据。
 来源跨端、真实平台写入、批量移除/排序、冲突处理、分享开关与游客访问的实际交互仍待使用反馈，构建成功不能作为行为验证。
 后续批次为 B1：搜索发现、上游连接与账号源歌单导入。
+
+## 生产产物记录
+
+- 代码提交：`3a37a4e6fd4fb420354f158dd0042955e7acac8d`；后续文档提交不改变 APK 源码。
+- [GitHub 签名生产构建 47491664528](https://github.com/CurrentMusic-Team/CurrentMusic/actions/runs/47491664528)：成功，仅生产构建，未运行测试。
+- APK 标识核对：`com.rcst20.currentmusic.engine`、OpenCM、`0.2.12` / `14`；自适应与主题图标资源存在，签名证书与原版及域名关联一致。
+- [下载 APK](https://music.20110208.xyz/app/engine-download/currentmusic-engine-pocket-14-0.2.12.apk)；后端下载路径 `/cm/download/currentmusic-engine-pocket-14-0.2.12.apk` 同步可用。
+- 两条链路均完整下载 HTTP 200，大小 14304433 字节，SHA-256 与 CI 元数据一致：`a59c4c754f733c6fc21b4f640b4138e04a037d86899b13f31c463fca6b955b83`。
+- 在线更新源 `/app/engine-android.json` 已返回相同版本、文件名、大小与哈希。
+- 以上为代码/生产产物证据，真实账号读写、跨端状态和设备交互仍待实际使用反馈。

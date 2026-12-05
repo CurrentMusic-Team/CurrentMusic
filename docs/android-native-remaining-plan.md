@@ -1,6 +1,6 @@
 # OpenCM 剩余补齐计划
 
-修订：2026-12-05。代码基线 `e668de9` / v0.2.11；本批进入 A3，生产目标 v0.2.12 / code 14。
+修订：2026-12-05。代码基线 `e668de9` / v0.2.11；本批交付 A3，版本 v0.2.12 / code 14。
 依据现有 Web 页面、服务端实现、[五阶段计划](android-native-five-phase-plan.md)及[功能矩阵](android-native-feature-matrix.csv)核对，不将 UI 改版视为业务阶段完成。
 
 ## 当前状态
