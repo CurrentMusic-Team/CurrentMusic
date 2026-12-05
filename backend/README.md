@@ -157,3 +157,7 @@ python3 tools/check-open-source.py
 
 LDDC 是独立的 GPL-3.0-only 程序，仅以本机 HTTP 方式调用，源码不进入本仓库；
 分发时请保留 `THIRD_PARTY_NOTICES.md` 与 LDDC 的来源/许可证说明。
+
+### CurrentTV 影视平台
+
+通过独立部署的 LibreTV 提供影视片源、搜索、详情、分集与播放代理，入口为 `/cm/currenttv`，外接协议的平台名为 `currenttv`。[完整接口与部署说明](../docs/currenttv-api.md)。

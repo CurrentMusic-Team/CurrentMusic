@@ -95,8 +95,11 @@ class DocumentationTests(unittest.TestCase):
             self.assertIn('/cm/donation/qr/{recipientId}/{paymentMethod}', (output/'endpoints.md').read_text())
             services = json.loads((output/'music-service-capabilities.json').read_text())['operations']
             schema = json.loads((output/'music-service.openapi.json').read_text())['paths']
-            published = {item['path'] for item in manifest if item['group'] == '外接音乐服务'}
+            published = {item['path'] for item in manifest if item['group'] in ('外接音乐服务', 'CurrentTV 影视')}
             self.assertEqual(published, set(schema))
+            self.assertEqual(services['catalog.search']['currenttvSearchKinds'], ['video'])
+            self.assertEqual(set(schema['/cm/currenttv/media/{ticket}/{index}']), {'get', 'head'})
+            self.assertIn('playback.video', schema['/cm/currenttv/v1/{operation}']['post']['parameters'][0]['schema']['enum'])
             self.assertEqual(set(services), set(schema['/cm/music-service/v1/{operation}']['post']
                                                 ['parameters'][0]['schema']['enum']))
             sidebar = (output/'_sidebar.md').read_text()

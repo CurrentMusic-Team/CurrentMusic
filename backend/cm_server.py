@@ -26,6 +26,7 @@ import cm_cast
 import cm_2fa
 import cm_passkeys
 import cm_db
+import cm_currenttv
 import cm_bilibili
 import cm_decor
 import cm_feedback
@@ -2527,6 +2528,19 @@ def route(handler, method):
     if path.startswith("/library/v2/"):
         return _library_route(handler, method, path, q, body)
 
+    if path == "/currenttv/capabilities" and method == "GET":
+        return jresp(handler, 200, cm_currenttv.capabilities(), cache_control="no-store")
+
+    currenttv_operation = re.fullmatch(r"/currenttv/v1/([a-z.]{3,64})", path)
+    if currenttv_operation and method == "POST":
+        name = currenttv_operation[1]
+        uid = require_user(handler, allow_query=False)["id"] if name.startswith("playback.") else 0
+        return jresp(handler, 200, cm_currenttv.operation(name, body, uid, base_url(handler)), cache_control="no-store")
+
+    currenttv_media = re.fullmatch(r"/currenttv/media/([A-Za-z0-9_-]{32})/([0-9]{1,4})", path)
+    if currenttv_media and method in ("GET", "HEAD"):
+        return cm_currenttv.stream(handler, currenttv_media[1], int(currenttv_media[2]))
+
     if path == "/music-service/descriptor" and method == "GET":
         return jresp(handler, 200, cm_music_service.descriptor(base_url(handler)))
 
@@ -3355,6 +3369,9 @@ def route(handler, method):
             ("GET", "/x/releases", "公开", "CurrentMusicX CI 更新元数据，传 channel=ci；结果共享缓存 60 秒"),
             ("GET", "/usage", "公开", "API 调用与歌曲流量的年、月、周、日聚合"),
             ("POST", "/usage/audio", "Bearer", "幂等上报直连歌曲的累计估算字节"),
+            ("GET", "/currenttv/capabilities", "公开", "CurrentTV 影视平台目录与播放能力开关。"),
+            ("POST", "/currenttv/v1/{operation}", "按能力", "CurrentTV 片源、影视搜索、视频详情、分集与播放解析；播放需要 Bearer。"),
+            ("GET", "/currenttv/media/{ticket}/{index}", "短期媒体票据", "CurrentTV HLS 清单、分片和密钥转发；支持 HEAD 与单段 Range。"),
             ("GET", "/music-service/descriptor", "公开", "外接音乐服务协议 v1 描述与已启用能力"),
             ("GET", "/music-service/connect", "公开", "由流声引擎侧发起外接音乐服务连接"),
             ("POST", "/music-service/v1/{operation}", "按能力", "调用白名单中的音乐能力。详见 /api-docs/reference/guide-music-service-api/"),
@@ -6794,10 +6811,12 @@ class Handler(BaseHTTPRequestHandler):
             jresp(self, 502, {"error": str(e)})
         except cm_qq.Error as e:
             jresp(self, e.status, e.body)
+        except cm_currenttv.Error as e:
+            jresp(self, e.status, {"error": str(e), "code": e.code}, cache_control="no-store")
         except cm_bilibili.Error as e:
             jresp(self, e.status, {"error": str(e), "code": e.code}, cache_control="no-store")
         except Exception as e:  # noqa: BLE001
-            if urlparse(self.path).path.startswith(("/kugou/", "/bilibili/", "/admin/bilibili/")):
+            if urlparse(self.path).path.startswith(("/kugou/", "/bilibili/", "/currenttv/", "/admin/bilibili/")):
                 log.error("音乐网关内部错误 %s", type(e).__name__)
                 jresp(self, 500, {"error": "音乐网关内部错误"})
             elif cm_qq.is_path(urlparse(self.path).path):
