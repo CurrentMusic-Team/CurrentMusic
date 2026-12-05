@@ -36,3 +36,14 @@ B 站匹配只接受本站视频 ID 及有界修正元数据；不接收用户�
 服务端定向部署只增加 B 站歌词模块/路由与 YRC 回退修正，保留主工作区原有改动；部署前在仓库外保存仅本机可读备份。
 在线文档从 CI 产物增量发布相关章节及所需内容指纹资源，保留其他已部署章节和资源。新功能长按帮助与无障碍替代入口同步更新。
 代码/签名/大小/哈希/完整下载记录与设备交互结果分开登记；Pad、动画、真实歌词匹配和上游续播仍待使用反馈。
+
+## 生产交付记录
+
+- 源码：`6e73553fe31d7b3fb3fd18eb2c100c6e57ed92c6`，包含独立 official-first 策略及内容指纹搜索索引；后续文档提交不改变 App 代码。
+- [GitHub Actions 47519649106](https://github.com/CurrentMusic-Team/CurrentMusic/actions/runs/47519649106)：签名生产 APK、文档生产构建及 Python 服务模块编译全部成功；没有运行测试或 lint。
+- 生产 APK artifact `15932413755`；包名 `com.rcst20.currentmusic.engine`、OpenCM、0.2.13 / code 15，签名证书与原版及域名关联一致。
+- [下载 APK](https://music.20110208.xyz/app/engine-download/currentmusic-engine-pocket-15-0.2.13.apk)，后端路径 `/cm/download/currentmusic-engine-pocket-15-0.2.13.apk` 同步可用；两条链路完整 HTTP 200。
+- 文件大小 14369969 字节，SHA-256 `acdef6888cdfdd0c7b70278a5b8cec55c31284a2f47b8271340ebdc74e99811e`，与 CI 元数据一致；在线更新源返回同一版本、大小和哈希。
+- 文档 artifact `15932508056` 已增量上线 [B 站 LDDC 匹配](https://music.20110208.xyz/api-docs/reference/guide-bilibili-lyrics-api/) 与 [严格歌词优先路径](https://music.20110208.xyz/api-docs/reference/guide-lyrics-api/)。公网 HTML 保留 CI 正文，仅有 CDN 脚本注入；引用的内容指纹资源已核对，其他既有章节/索引未被覆盖。
+- 后端仅定向部署本批路由/模块及 YRC/official-first 修正，运行服务和独立 LDDC 均 active；保留原工作区改动及仓库外私有备份。没有执行真实歌曲匹配或用户写入来冒充运行验收。
+- 实际 Pad、动画、上游逐字匹配、后台续播与设备输出仍待使用反馈。用户明确暂缓 AV3A 通用解码；没有将第 6 项登记为支持。

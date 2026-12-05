@@ -29,9 +29,9 @@
 28,公开 main 与工作区共有,/^#\/events$/,web/src/pages/events.js,动态与话题,CHAT-02,未接入,D2,
 29,公开 main 与工作区共有,/^#\/account$/,web/src/pages/account.js,网易云账号,BIND-01;BIND-02,代码已接入;未接入,B1,
 30,公开 main 与工作区共有,/^#\/cloud$/,web/src/pages/cloud.js,音乐云盘,ASSET-02,未接入,B2,
-31,公开 main 与工作区共有,/^#\/radio$/,web/src/pages/radio.js,电台,DISC-08,未接入,B2,
-32,公开 main 与工作区共有,/^#\/radio\/(\d+)$/,web/src/pages/radio.js,电台,DISC-08,未接入,B2,
-33,公开 main 与工作区共有,/^#\/podcast$/,web/src/pages/podcast.js,播客与 FM,DISC-08,未接入,B2,
+31,公开 main 与工作区共有,/^#\/radio$/,web/src/pages/radio.js,电台,DISC-08,部分接入,B2,0.2.13 仅接播放器心动/酷狗漫游续播；独立电台/播客页面与订阅仍未接入
+32,公开 main 与工作区共有,/^#\/radio\/(\d+)$/,web/src/pages/radio.js,电台,DISC-08,部分接入,B2,0.2.13 仅接播放器心动/酷狗漫游续播；独立电台/播客页面与订阅仍未接入
+33,公开 main 与工作区共有,/^#\/podcast$/,web/src/pages/podcast.js,播客与 FM,DISC-08,部分接入,B2,0.2.13 仅接播放器心动/酷狗漫游续播；独立电台/播客页面与订阅仍未接入
 34,公开 main 与工作区共有,/^#\/member$/,web/src/pages/member.js,会员与云贝,ASSET-03,未接入,B2,
 35,公开 main 与工作区共有,/^#\/services$/,web/src/pages/services.js,网易云服务,ASSET-03,未接入,B2,
 36,公开 main 与工作区共有,/^#\/rep$/,web/src/pages/rep.js,云小编,ASSET-03,未接入,B2,
@@ -52,7 +52,7 @@
 51,公开 main 与工作区共有,/^#\/network$/,web/src/pages/network.js,CDN 与音源,PREF-03;PREF-04,未接入,E1,
 52,公开 main 与工作区共有,/^#\/donate$/,web/src/pages/donate.js,捐赠支持,SERVICE-03,未接入,D3,
 53,公开 main 与工作区共有,/^#\/feedback$/,web/src/pages/feedback.js,意见反馈,SERVICE-02,未接入,D3,
-54,公开 main 与工作区共有,/^#\/settings(?:\/([a-z-]+)(?:\/([a-z-]+))?)?$/,web/src/pages/settings.js,设置,ACCOUNT-04;ACCOUNT-07;ACCOUNT-08;ACCOUNT-09;ACCOUNT-10;PREF-01;PREF-02;PREF-05;DOC-01;DOC-02;NATIVE-01;LYRIC-04,代码已接入;未接入,A2;D3;E1;E2;持续;C1,
+54,公开 main 与工作区共有,/^#\/settings(?:\/([a-z-]+)(?:\/([a-z-]+))?)?$/,web/src/pages/settings.js,设置,ACCOUNT-04;ACCOUNT-07;ACCOUNT-08;ACCOUNT-09;ACCOUNT-10;PREF-01;PREF-02;PREF-05;DOC-01;DOC-02;NATIVE-01;LYRIC-04,代码已接入;未接入;部分接入,A2;D3;E1;E2;持续;C1,
 55,公开 main 与工作区共有,/^#\/legal\/(privacy|terms)$/,web/src/pages/legal.js,政策与协议,PREF-06,部分接入,E1,
 56,公开 main 与工作区共有,/^#\/admin$/,web/src/pages/admin.js,管理员,ADMIN-01;ADMIN-02;ADMIN-03;ADMIN-04;ADMIN-05;ADMIN-06;ADMIN-07;ADMIN-08;ADMIN-09;ADMIN-10;ADMIN-11;ADMIN-12;ADMIN-13,未接入,D4,
 57,公开 main 与工作区共有,/^#\/post\/new$/,web/src/pages/post-new.js,发帖,POST-03,未接入,D1,
