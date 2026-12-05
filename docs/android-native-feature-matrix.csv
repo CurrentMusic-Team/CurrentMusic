@@ -12,7 +12,7 @@ PLAY-04,1,Android 等效实现,P0,用户,全平台,播放器,后台、通知与�
 PLAY-05,1,Web 功能对齐,P0,用户,全平台,播放器,票据刷新、网络重试与降档说明,代码已接入,songurl.js;player.js,EngineRuntime.kt:play/recoverNetwork/recoverSpatial,A1 迁移并保留恢复链路；取流中暂停遵循最新播放意图；真实上游仍待验收,A1,待实际使用证据
 PLAY-06,1,Web 功能对齐,P0,用户,网易云、酷狗、B站,播放器/音质,原生或关联 B 站杜比音源选择和实际来源展示,部分接入,songurl.js;android-atmos.js,PlaybackService.kt:supportsJoc;EngineViewModel.kt:onTracksChanged,取流、JOC 音轨选择与接收端 Atmos 输出分开登记；当前缺真实输出证据,X,缺少兼容真机与接收端证据
 QUALITY-01,1,音质逐档登记,P0,用户,网易云,播放器/音质,手动音质 dolby,代码已接入,songurl.js;music-platform.js,EngineApi.kt:Provider/resolve;EngineViewModel.kt:quality,需分别记录取流档位、实际编码、播放与输出；菜单枚举和构建成功均不能替代真实样本证据,X,缺少兼容真机与接收端证据
-QUALITY-02,1,音质逐档登记,P0,用户,网易云,播放器/音质,手动音质 vivid,受阻,songurl.js;music-platform.js,EngineApi.kt:Provider/resolve;EngineViewModel.kt:quality,当前显式禁用并发送 supportsVivid=0；先核查解码可行性、许可与接入，不能用降档宣称全档完成,X,缺少 AV3A 解码实现与样本证据
+QUALITY-02,1,音质逐档登记,P0,用户,网易云,播放器/音质,手动音质 vivid,受阻,songurl.js;music-platform.js,EngineApi.kt:Provider/resolve;EngineViewModel.kt:quality,仍禁用并发送 supportsVivid=0；2026-12-05 用户确认暂无可分发 SDK/授权，先完成其他功能；不得以降档替代臻音支持,X,暂缓：缺可分发 AV3A SDK/授权及样本证据
 QUALITY-03,1,音质逐档登记,P0,用户,网易云,播放器/音质,手动音质 jymaster,代码已接入,songurl.js;music-platform.js,EngineApi.kt:Provider/resolve;EngineViewModel.kt:quality,需分别记录取流档位、实际编码、播放与输出；菜单枚举和构建成功均不能替代真实样本证据,X,待授权真实样本的使用证据
 QUALITY-04,1,音质逐档登记,P0,用户,网易云,播放器/音质,手动音质 sky,代码已接入,songurl.js;music-platform.js,EngineApi.kt:Provider/resolve;EngineViewModel.kt:quality,需分别记录取流档位、实际编码、播放与输出；菜单枚举和构建成功均不能替代真实样本证据,X,待授权真实样本的使用证据
 QUALITY-05,1,音质逐档登记,P0,用户,网易云,播放器/音质,手动音质 jyeffect,代码已接入,songurl.js;music-platform.js,EngineApi.kt:Provider/resolve;EngineViewModel.kt:quality,需分别记录取流档位、实际编码、播放与输出；菜单枚举和构建成功均不能替代真实样本证据,X,待授权真实样本的使用证据
@@ -60,7 +60,7 @@ DISC-04,2,Web 功能对齐,P1,用户,网易云,#/song/:id,歌曲详情、百科�
 DISC-05,2,Web 功能对齐,P1,用户,网易云、酷狗,#/ncmpl/:id;#/kugou/charts,榜单和榜单详情,部分接入,pages/playlist.js;pages/kugou-discover.js,Browse.kt:discover/detail,已有榜单入口；核对榜单专用详情、分页与平台差异,B1,待实际使用证据
 DISC-06,2,Web 功能对齐,P1,用户,网易云,#/artists;#/followed,歌手分类、关注和取消关注,未接入,pages/artists.js;pages/followed.js,MainActivity.kt:Subpage,补分类与关注读写，不能以歌手搜索替代,B2,待实际使用证据
 DISC-07,2,Web 功能对齐,P1,用户,网易云、酷狗,#/style/:id;#/albums;#/plaza,曲风、新碟、歌单广场和分类筛选,未接入,pages/style.js;pages/albums.js;pages/plaza.js,MainActivity.kt:Subpage,按 Web 和各平台实际开放的分类与分页接入,B2,待实际使用证据
-DISC-08,2,Web 功能对齐,P1,用户,网易云、酷狗,#/radio;#/podcast,私人漫游、FM、电台和播客订阅,未接入,pages/radio.js;pages/podcast.js,MainActivity.kt:Subpage,补漫游队列、喜欢/不喜欢、节目详情、订阅及连续播放,B2,待实际使用证据
+DISC-08,2,Web 功能对齐,P1,用户,网易云、酷狗,#/radio;#/podcast,私人漫游、FM、电台和播客订阅,部分接入,pages/radio.js;pages/podcast.js,Browse.kt:heart;EngineRuntime.kt:extendHeart;PlayModeButton.kt,0.2.13 接网易云心动及酷狗漫游续播；独立 FM/电台/播客详情和订阅仍待 B2,B2,未运行测试；待实际使用反馈
 DISC-09,2,Web 功能对齐,P1,用户,酷狗,#/kugou/podcast/:id,酷狗有声节目与节目分页,未接入,pages/kugou-podcast.js,MainActivity.kt:Subpage,补栏目与节目列表并复用服务持有队列,B2,待实际使用证据
 HIST-01,2,Web 功能对齐,P1,用户,网易云、酷狗,#/footprint;#/home,历史、足迹、排行和唱片墙,部分接入,pages/footprint.js;pages/home.js,Browse.kt:home（仅 recent）,只有首页最近播放展示；补完整历史页面与筛选，不计为足迹全覆盖,B2,待实际使用证据
 HIST-02,2,Web 功能对齐,P1,用户,站内,播放器;#/footprint,播放历史写入与跨端同步,未接入,playback-checkpoint.js;player.js,EngineViewModel.kt:play/updatePlayer,接播放记录和同步规则、账号隔离及失败重试；不把读取 recent 当作写入,B2,待实际使用证据
@@ -73,8 +73,8 @@ PLAYER-02,3,Web 功能对齐,P0,用户,全平台或 Web 实际支持平台,播�
 PLAYER-03,3,Web 功能对齐,P0,用户,全平台或 Web 实际支持平台,播放器;#/settings,队列、位置、音质偏好与重启恢复,代码已接入,player.js:restoreQueue;pages/settings.js,PlaybackQueue.kt:QueueStore;EngineRuntime.kt:activateOwner/checkpoint,A1 按账号保存标识、顺序、模式、进度和音质；恢复保持暂停且重新取流；实际恢复和隔离待验收,A1,待实际使用证据
 PLAYER-04,3,Web 功能对齐,P0,用户,全平台或 Web 实际支持平台,播放器,定时关闭、取消与本曲结束后停止,代码已接入,sleep-timer.js;player-ui.js,EngineRuntime.kt:setSleep/tickSleep/onTrackEnded;QueueUi.kt:SleepSheet,A1 运行层计时、取消和曲终停止；服务/进程重启取消定时；休眠下实际行为待验收,A1,待实际使用证据
 PLAYER-05,3,Web 功能对齐,P1,用户,全平台或 Web 实际支持平台,播放器,音量、均衡器、音效和下一曲预取,未接入,eq.js;binaural-audio.js;player.js;player-ui.js,PlaybackService.kt:onCreate,核对真实存在的音效模块和路由能力；不宣称普通音效等于 Atmos,C2,待实际使用证据
-LYRIC-01,3,Web 功能对齐,P1,用户,全平台或 Web 实际支持平台,播放器,同步逐行歌词、译文与点按跳转,代码已接入,lyric-manager.js;player-ui.js,Browse.kt:lyrics;BrowseUi.kt:LyricPage,保留并补歌词形态差异、缺失和偏移场景说明,C1,待实际使用证据
-LYRIC-02,3,Web 功能对齐,P1,用户,全平台或 Web 实际支持平台,播放器,逐字歌词、语言切换、字体与偏移,未接入,lyric-manager.js;player-ui.js,Browse.kt:LyricLine（只有行级 t/txt/trans）,补逐字时间模型和渲染，区分原始逐字与估算结果,C1,待实际使用证据
+LYRIC-01,3,Web 功能对齐,P1,用户,全平台或 Web 实际支持平台,播放器,同步逐行歌词、译文与点按跳转,代码已接入,lyric-manager.js;player-ui.js,Browse.kt:lyrics;LyricsUi.kt;cm_bilibili_lyrics.py,逐行、译文、罗马音、点按跳转与本机偏移；B 站 LDDC 可修正匹配，真实版本匹配仍待反馈,C1,未运行测试；待实际使用反馈
+LYRIC-02,3,Web 功能对齐,P1,用户,全平台或 Web 实际支持平台,播放器,逐字歌词、语言切换、字体与偏移,部分接入,lyric-manager.js;player-ui.js,PlayerLyrics.kt;LyricsUi.kt;backend/cm_ncm.py,0.2.13 接官方 YRC 优先、复核 LDDC、LRC/估算轴的逐字渲染及偏移；语言显示偏好和字体设置仍待 C1,C1,未运行测试；待实际使用反馈
 LYRIC-03,3,Web 功能对齐,P1,用户,全平台或 Web 实际支持平台,#/lyricmarks;播放器,歌词本、按歌词搜索、编辑、对齐和导入导出,未接入,pages/lyricmarks.js;local-lyrics.js;player-ui.js,MainActivity.kt:Subpage,对齐 Web 已有歌词工具，保留用户修改、文件交换和失败状态,C1,待实际使用证据
 LYRIC-04,3,Android 等效实现,P1,用户,全平台或 Web 实际支持平台,#/settings,Android 桌面悬浮歌词,未接入,pages/settings.js;app/src/main/java/com/rcst20/currentmusic/MainActivity.java,app/src/main/AndroidManifest.xml（原生端无悬浮歌词服务）,原 WebView Android 壳已有此能力；原生补权限、开关和撤权处理，不要求 Windows 专属接口,C1,待实际使用证据
 MEDIA-01,3,Web 功能对齐,P1,用户,全平台或 Web 实际支持平台,播放器;#/settings,歌曲下载、目录选择、任务管理和错误重试,未接入,player-ui.js;pages/settings.js,EngineUpdate.kt:download（仅 APK 下载）,音乐下载独立于 APK 更新；按音源权限保存媒体及元数据,C2,待实际使用证据
@@ -111,14 +111,14 @@ ADMIN-11,4,Web 功能对齐,P2,具备相应授权的管理员,站内,#/admin,AI 
 ADMIN-12,4,Web 功能对齐,P2,具备相应授权的管理员,站内,#/admin,B站配置与管理,未接入,pages/admin-bilibili.js,EngineApi.kt:User;MainActivity.kt:Subpage,按服务端 bilibili.manage 及写入细分权限控制；不能仅凭本地 isAdmin 开放或绕过接口鉴权,D4,待实际使用证据
 ADMIN-13,4,Web 功能对齐,P2,具备相应授权的管理员,站内,#/admin,系统维护和缓存,未接入,pages/admin.js,EngineApi.kt:User;MainActivity.kt:Subpage,按服务端 system.cache 及写入细分权限控制；不能仅凭本地 isAdmin 开放或绕过接口鉴权,D4,待实际使用证据
 PREF-01,5,Web 功能对齐,P1,用户,Android 与 Web 支持的平台,#/settings;#/network;原生系统入口,外观主题：系统、浅色和深色,代码已接入,pages/settings.js,EngineTheme.kt;MainActivity.kt:ThemeChoice,保留原生设计与主题偏好，不重做已交付播放页,E1,待实际使用证据
-PREF-02,5,Web 功能对齐,P1,用户,Android 与 Web 支持的平台,#/settings;#/network;原生系统入口,配色、字体、背景、封面、首页及波形频谱偏好,未接入,pages/settings.js;customize.js;uipreset.js;waveform.js,MainActivity.kt:SettingsPage（仅基本主题）,提供原生等效偏好；不要求复制每套 CSS，但保留可设置的用户目标,E1,待实际使用证据
+PREF-02,5,Web 功能对齐,P1,用户,Android 与 Web 支持的平台,#/settings;#/network;原生系统入口,配色、字体、背景、封面、首页及波形频谱偏好,部分接入,pages/settings.js;customize.js;uipreset.js;waveform.js,PlayerBackground.kt;HomeUi.kt:PlatformTabs;EngineRuntime.kt:provider,0.2.13 接四种播放背景、速度、雾化、本机图片和首页统一平台；其余配色/字体/波形偏好仍待 E1,E1,未运行测试；待实际使用反馈
 PREF-03,5,Web 功能对齐,P1,用户,Android 与 Web 支持的平台,#/settings;#/network;原生系统入口,API 镜像、线路检测和服务器选择,未接入,pages/network.js;network.js,EngineApi.kt:ROOT（固定来源）,补显式来源策略与受信任镜像；凭据不发给任意服务器,E1,待实际使用证据
 PREF-04,5,Web 功能对齐,P1,用户,Android 与 Web 支持的平台,#/settings;#/network;原生系统入口,音源策略、CDN、外部音源与落雪令牌,未接入,pages/network.js;server-audio-source.js;api.js,EngineApi.kt:resolve（固定引擎策略）,逐项列明本机策略与服务端接口；外部音源失败不擅自跨来源降级,E1,待实际使用证据
 PREF-05,5,原生交付补充,P1,用户,Android 与 Web 支持的平台,Android 设置（原生补充）,数据导入导出、缓存与重置,未接入,pages/settings.js,MainActivity.kt:SettingsPage,本次未发现完整 Web 数据备份导出/缓存重置入口；作为原生交付补充单列，先明确导出范围与凭据排除，再实现本地数据管理,E1,待实际使用证据
 PREF-06,5,Web 功能对齐,P1,用户,Android 与 Web 支持的平台,#/settings;#/network;原生系统入口,政策、隐私和关于,部分接入,pages/legal.js;pages/settings.js,MainActivity.kt:AuthForm（注册页外链）,补登录后仍可到达的原生入口、版本与许可说明,E1,待实际使用证据
 NATIVE-01,5,Android 等效实现,P1,用户,Android 与 Web 支持的平台,#/settings;#/network;原生系统入口,独立签名 APK、在线更新和安装确认,代码已接入,update.js;pages/settings.js,.github/workflows/android-native.yml;EngineUpdate.kt,沿用现有独立更新源；校核版本、同证书、SHA-256 与完整下载,E2,待实际使用证据
 NATIVE-02,5,Android 等效实现,P1,用户,Android 与 Web 支持的平台,#/settings;#/network;原生系统入口,App Links、消息/下载通知与分享接入,部分接入,main.js:ROUTES;share.js,app/src/main/AndroidManifest.xml（仅启动入口）,A2 已接授权确认专用 scheme 与核准回跳；歌曲/歌单/帖子/房间深链及消息/下载通知仍待 E2,E2,待实际使用证据
-NATIVE-03,5,Android 等效实现,P1,用户,Android 与 Web 支持的平台,#/settings;#/network;原生系统入口,平板、小屏、旋转与大字体,部分接入,tablet-scale.js;watch.css,NowPlayingScreen.kt:BoxWithConstraints;MainActivity.kt,当前主要覆盖播放器；逐页补列表/详情布局与文字缩放,E2,待实际使用证据
+NATIVE-03,5,Android 等效实现,P1,用户,Android 与 Web 支持的平台,#/settings;#/network;原生系统入口,平板、小屏、旋转与大字体,部分接入,tablet-scale.js;watch.css,NowPlayingScreen.kt:宽屏左右分栏;MainActivity.kt,640dp 起左侧封面/控制、右侧常驻歌词，各栏独立滚动；全页面适配和设备证据仍待 E2,E2,未运行测试；待实际使用反馈
 NATIVE-04,5,Android 等效实现,P1,用户,Android 与 Web 支持的平台,#/settings;#/network;原生系统入口,无障碍、长按替代操作和状态播报,部分接入,ui.js;player-ui.js,ApiHelp.kt:customActions;MainActivity.kt:Status,已有功能帮助与状态播报；补新页面及控件的语义、焦点、触达与可读性,E2,待实际使用证据
 NATIVE-05,5,Android 等效实现,P1,用户,Android 与 Web 支持的平台,#/settings;#/network;原生系统入口,性能、缓存、迁移和故障恢复,部分接入,player.js;api.js,SessionVault.kt;EngineViewModel.kt（局部重试）,按实际功能完善分页缓存、数据迁移和恢复，不以一次构建代替稳定性证据,E2,待实际使用证据
 DOC-01,5,用户追加要求,P1,用户,Android 与 Web 支持的平台,#/settings;#/network;原生系统入口,应用内完整在线 API 文档,代码已接入,api-docs/;pages/settings.js,DocumentationActivity.kt;ApiHelp.kt:OVERVIEW,保留目录、索引、浏览历史、失败重试与浏览器打开；文档需要联网,E2,待实际使用证据

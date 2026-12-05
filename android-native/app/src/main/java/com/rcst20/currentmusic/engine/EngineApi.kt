@@ -59,7 +59,7 @@ internal fun qualityName(level: String, provider: Provider): String = when (leve
 
 internal data class Track(
     val provider: Provider, val id: String, val title: String, val artist: String,
-    val artwork: String = ""
+    val artwork: String = "", val durationMs: Long = 0, val album: String = ""
 )
 internal data class SearchPage(val tracks: List<Track>, val nextOffset: Int?)
 internal data class User(
@@ -276,13 +276,16 @@ internal class EngineApi(
                 else data.value("id").ifBlank { data.value("ncm_id") }
             if (!provider.idPattern.matches(id)) return null
             val title = data.value("name").ifBlank { data.value("title") }
-            val artist = data.optJSONArray("artists")?.let { artists ->
+            val artist = (data.optJSONArray("artists") ?: data.optJSONArray("ar"))?.let { artists ->
                 (0 until artists.length()).map { index ->
                     artists.optJSONObject(index)?.value("name") ?: artists.optString(index)
                 }.filter(String::isNotBlank).joinToString(" / ")
             } ?: data.value("artists").ifBlank { data.value("uploader") }
             val artwork = data.value("artwork").ifBlank { data.value("pic") }.ifBlank { data.value("picUrl") }
-            return Track(provider, id, title.ifBlank { "未命名曲目" }, artist, artwork)
+                .ifBlank { (data.optJSONObject("al") ?: data.optJSONObject("album"))?.value("picUrl").orEmpty() }
+            return Track(provider, id, title.ifBlank { "未命名曲目" }, artist, artwork,
+                data.optLong("durationMs", data.optLong("duration", data.optLong("dt"))).coerceAtLeast(0),
+                (data.optJSONObject("album") ?: data.optJSONObject("al"))?.value("name") ?: data.value("album"))
         }
 
         internal fun parseStream(base: HttpUrl, provider: Provider, data: JSONObject): Stream {

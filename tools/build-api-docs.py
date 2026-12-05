@@ -43,6 +43,7 @@ GUIDES = {
     'admin-overview-api': '管理台用户来源统计',
     'usage-api': 'API 调用与歌曲流量',
     'song-insights-api': '歌曲音质、副歌与其他版本',
+    'bilibili-lyrics-api': '哔哩哔哩 LDDC 歌词匹配',
     'search-history-api': '账号搜索历史与多端同步',
     'search-lyrics-api': '歌词搜索与命中前后文',
     'search-catalog': '搜索地区与公开曲库补充',

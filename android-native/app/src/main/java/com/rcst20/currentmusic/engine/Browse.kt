@@ -45,7 +45,11 @@ internal data class CloudPlaylistDetail(val playlist: CloudPlaylist, val tracks:
 internal data class CommunityPost(
     val id: Long, val title: String, val body: String, val author: String, val likes: Int, val comments: Int
 )
-internal data class LyricLine(val start: Long, val text: String, val translation: String)
+internal data class LyricWord(val start: Long, val end: Long, val text: String)
+internal data class LyricLine(val start: Long, val text: String, val translation: String,
+    val romanization: String = "", val words: List<LyricWord> = emptyList(), val estimated: Boolean = false)
+internal data class LyricDocument(val lines: List<LyricLine> = emptyList(), val source: String = "none",
+    val wordLevel: Boolean = false, val instrumental: Boolean = false, val notice: String = "")
 internal data class DeviceSession(val id: String, val name: String, val current: Boolean)
 internal data class PlatformConnection(val enabled: Boolean, val bound: Boolean, val name: String)
 
@@ -137,19 +141,50 @@ internal class BrowseApi(private val api: EngineApi) {
         return Page(posts, (offset + rows.size).takeIf { rows.isNotEmpty() && it < data.optInt("total") })
     }
 
-    suspend fun lyrics(track: Track): List<LyricLine> {
+    suspend fun lyrics(track: Track, title: String = "", artist: String = ""): LyricDocument {
         val id = mapOf("id" to track.id)
         val data = when (track.provider) {
             Provider.NETEASE -> api.request("/ncm/lyric", id)
             Provider.KUGOU -> kugou("track.lyrics", json("id" to track.id))
             Provider.QQ -> api.request("/qqmusic/lyric", id)
-            Provider.BILIBILI -> return emptyList()
+            Provider.BILIBILI -> api.request("/bilibili/lyrics", buildMap {
+                put("id", track.id)
+                if (title.isNotBlank()) put("title", title.take(200))
+                if (artist.isNotBlank()) put("artist", artist.take(100))
+            })
         }
-        return data.rows("lines").mapNotNull {
-            val t = it.optLong("t", -1)
-            val text = it.value("txt")
-            if (t < 0 || text.isBlank()) null else LyricLine(t, text, it.value("trans"))
-        }.sortedBy { it.start }
+        // Deliberately omit strategy=auto: that strategy prioritizes QQ ahead of official YRC.
+        return parseLyrics(data)
+    }
+
+    suspend fun heart(seed: Track, excluded: List<Track>, token: String): List<Track> {
+        if (seed.provider == Provider.KUGOU) {
+            val result = kugou("roaming.songs", json("seedId" to seed.id, "excludeIds" to JSONArray().apply {
+                excluded.filter { it.provider == Provider.KUGOU }.takeLast(100).forEach { put(it.id) }
+            }, "limit" to 20), token)
+            return tracks(Provider.KUGOU, result.rows("items"))
+        }
+        if (seed.provider != Provider.NETEASE) throw ApiError(400, "heart_unavailable", null, "当前平台未提供心动推荐")
+        val binding = api.request("/ncmbind", token = token)
+        val uid = binding.optJSONObject("profile")?.value("uid")?.takeIf { it.toLongOrNull()?.let { id -> id > 0 } == true }
+            ?: throw ApiError(403, "binding_required", null, "心动模式需要先绑定网易云账号")
+        var offset = 0
+        var liked: String? = null
+        while (offset <= 10000 && liked == null) {
+            val page = api.request("/ncm/user/playlist", mapOf("uid" to uid, "offset" to "$offset", "limit" to "200"), token = token)
+            if (page.optInt("code", 200) != 200) throw ApiError(403, "binding_required", null, "网易云未返回本人歌单，请检查绑定")
+            val rows = page.rows("playlist")
+            liked = rows.firstOrNull { row ->
+                val owner = row.value("userId").ifBlank { row.optJSONObject("creator")?.value("userId").orEmpty() }
+                row.optInt("specialType") == 5 && !row.optBoolean("subscribed") && (owner.isBlank() || owner == uid)
+            }?.value("id")
+            if (rows.isEmpty() || !page.optBoolean("more")) break
+            offset += rows.size
+        }
+        if (liked.isNullOrBlank()) throw ApiError(404, "liked_playlist", null, "未找到本人「我喜欢的音乐」歌单")
+        val result = api.request("/ncm/playmode/intelligence/list", mapOf("id" to seed.id, "sid" to seed.id, "pid" to liked, "count" to "20"), token = token)
+        if (result.optInt("code", 200) != 200) throw ApiError(502, "heart_upstream", null, "网易云未确认心动推荐，请检查绑定后重试")
+        return tracks(Provider.NETEASE, result.rows("data").map { it.optJSONObject("songInfo") ?: it })
     }
 
     suspend fun playlists(platform: Provider, source: String, offset: Int, token: String): Page<CloudPlaylist> {

@@ -68,3 +68,29 @@ jobs:
           name: currentmusic-engine-pocket-production
           if-no-files-found: error
           path: android-native/build/production/
+
+  api-docs:
+    name: API 文档生产构建
+    if: github.ref == 'refs/heads/codex/engine-pocket-production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: api-docs/package-lock.json
+      - name: 编译歌词服务模块
+        run: python3 -m compileall -q backend/cm_bilibili_lyrics.py backend/cm_ncm.py backend/cm_server.py
+      - name: 安装文档依赖
+        run: npm --prefix api-docs ci
+      - name: 构建生产文档
+        run: npm --prefix api-docs run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opencm-api-docs-production
+          if-no-files-found: error
+          path: api-docs/build/

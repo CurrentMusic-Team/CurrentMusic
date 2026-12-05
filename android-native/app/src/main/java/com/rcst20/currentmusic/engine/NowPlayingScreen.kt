@@ -24,7 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NowPlayingScreen(
-    now: NowPlaying,
+    snapshot: NowPlaying,
     model: EngineViewModel,
     loggedIn: Boolean,
     qqAuthorized: Boolean,
@@ -32,19 +32,24 @@ internal fun NowPlayingScreen(
     login: () -> Unit,
     actions: (Track) -> Unit
 ) {
+    val now = smoothPlayback(snapshot)
     val track = now.track ?: return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val appearance = remember(context) { PlayerAppearance(context) }
+    var backgroundOpen by remember { mutableStateOf(false) }
     var lyrics by rememberSaveable { mutableStateOf(false) }
     var queueOpen by remember { mutableStateOf(false) }
     var qualityOpen by remember { mutableStateOf(false) }
     val queueState by model.queueState.collectAsStateWithLifecycle()
     var sleepOpen by remember { mutableStateOf(false) }
-    val canShowLyrics = track.provider != Provider.BILIBILI
+    val canShowLyrics = true
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        ArtworkMist(track.artwork)
-        val wide = maxWidth >= 720.dp
+        PlayerBackground(track, now.playing, appearance)
+        val wide = maxWidth >= 640.dp
         val short = !wide && (maxHeight < 740.dp || LocalDensity.current.fontScale > 1.3f)
         val shortCoverHeight = if (maxHeight < 520.dp) 180.dp else 260.dp
+        val padCoverHeight = if (maxHeight < 550.dp) 180.dp else minOf(300.dp, maxHeight * 0.42f)
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
@@ -62,17 +67,17 @@ internal fun NowPlayingScreen(
             }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (wide) {
-                    Row(Modifier.widthIn(max = 1040.dp).fillMaxSize().padding(horizontal = 28.dp),
-                        horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                            if (lyrics && canShowLyrics) LyricPage(track, now.position, model)
-                            else PlayerCover(track)
-                        }
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    Row(Modifier.widthIn(max = 1200.dp).fillMaxSize().padding(horizontal = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                            Box(Modifier.fillMaxWidth().height(padCoverHeight), contentAlignment = Alignment.Center) { PlayerCover(track) }
                             PlaybackDetails(now, model, queueState.canPrevious, queueState.canNext,
                                 loggedIn, qqAuthorized, login, queueState, { actions(track) }, { qualityOpen = true })
-                            PlayerTools(lyrics && canShowLyrics, canShowLyrics, { lyrics = !lyrics },
-                                { qualityOpen = true }, { queueOpen = true }, queueState, { sleepOpen = true })
+                            PlayerTools(false, true, {}, { qualityOpen = true }, { queueOpen = true }, queueState,
+                                { sleepOpen = true }, { backgroundOpen = true }, showLyrics = false)
+                        }
+                        GlassPanel(Modifier.weight(1f).fillMaxHeight().padding(bottom = 12.dp)) {
+                            LyricPage(track, now.position, model)
                         }
                     }
                 } else if (short) {
@@ -84,7 +89,7 @@ internal fun NowPlayingScreen(
                         PlaybackDetails(now, model, queueState.canPrevious, queueState.canNext,
                             loggedIn, qqAuthorized, login, queueState, { actions(track) }, { qualityOpen = true })
                         PlayerTools(lyrics && canShowLyrics, canShowLyrics, { lyrics = !lyrics },
-                            { qualityOpen = true }, { queueOpen = true }, queueState, { sleepOpen = true })
+                            { qualityOpen = true }, { queueOpen = true }, queueState, { sleepOpen = true }, { backgroundOpen = true })
                     }
                 } else {
                     Column(Modifier.widthIn(max = 540.dp).fillMaxSize().padding(horizontal = 24.dp)) {
@@ -96,13 +101,14 @@ internal fun NowPlayingScreen(
                         PlaybackDetails(now, model, queueState.canPrevious, queueState.canNext,
                             loggedIn, qqAuthorized, login, queueState, { actions(track) }, { qualityOpen = true })
                         PlayerTools(lyrics && canShowLyrics, canShowLyrics, { lyrics = !lyrics },
-                            { qualityOpen = true }, { queueOpen = true }, queueState, { sleepOpen = true })
+                            { qualityOpen = true }, { queueOpen = true }, queueState, { sleepOpen = true }, { backgroundOpen = true })
                     }
                 }
             }
         }
     }
 
+    if (backgroundOpen) PlayerBackgroundSheet(appearance) { backgroundOpen = false }
     if (qualityOpen) GlassSheet(onDismissRequest = { qualityOpen = false }) {
         Text("播放音质", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
         Text("选择的档位将保存为当前账号默认音质。其他平台不支持该档位时使用自动。",
@@ -112,7 +118,7 @@ internal fun NowPlayingScreen(
                 val available = tier != "vivid" && (tier != "dolby" || now.dolby)
                 val selected = now.requested == tier
                 val detail = when {
-                    tier == "vivid" -> "当前设备暂不支持 AV3A"
+                    tier == "vivid" -> "本版本暂不支持臻音解码"
                     tier == "dolby" && !now.dolby -> "当前输出设备不支持"
                     tier == "auto" -> "按音源与设备能力选择"
                     selected -> "已选择"
@@ -196,12 +202,11 @@ private fun PlaybackDetails(
             Text(it.sourceTitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        queue.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         PlaybackSeekBar(now, model)
         Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp), horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = model::cycleMode, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
-                Icon(painterResource(queue.mode.icon), queue.mode.label, tint = MaterialTheme.colorScheme.primary)
-            }
+            PlayModeButton(queue, model)
             IconButton(onClick = { model.move(-1) }, enabled = previous, modifier = Modifier.size(48.dp).apiHelp(ApiTopic.QUEUE)) {
                 Icon(painterResource(R.drawable.ic_previous), "上一首", Modifier.size(30.dp))
             }
@@ -218,11 +223,12 @@ private fun PlaybackDetails(
 
 @Composable
 private fun PlayerTools(lyrics: Boolean, lyricsAvailable: Boolean, toggleLyrics: () -> Unit,
-    quality: () -> Unit, queue: () -> Unit, state: QueueState, sleep: () -> Unit) {
+    quality: () -> Unit, queue: () -> Unit, state: QueueState, sleep: () -> Unit, background: () -> Unit, showLyrics: Boolean = true) {
     GlassPanel(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            PlayerTool(if (lyrics) R.drawable.ic_disc else R.drawable.ic_lyrics, if (lyrics) "封面" else "歌词",
+            if (showLyrics) PlayerTool(if (lyrics) R.drawable.ic_disc else R.drawable.ic_lyrics, if (lyrics) "封面" else "歌词",
                 ApiTopic.LYRICS, toggleLyrics, lyricsAvailable)
+            PlayerTool(R.drawable.ic_disc, "背景", ApiTopic.PLAYER_BACKGROUND, background)
             PlayerTool(R.drawable.ic_quality, "音质", ApiTopic.QUALITY, quality)
             PlayerTool(R.drawable.ic_library, "队列 ${state.tracks.size}", ApiTopic.QUEUE, queue)
             PlayerTool(R.drawable.ic_clock, if (state.sleepRemainingMs > 0 || state.sleepWaiting) state.sleepLabel else "定时",

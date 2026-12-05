@@ -197,6 +197,7 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
         route = Subpage.SEARCH
         if (word.isNotBlank()) model.search(word)
     }
+    val openHome: () -> Unit = { route = null; entry = null; playlist = null; playerOpen = false; tab = MainTab.HOME }
     val trackActions: (Track) -> Unit = { track ->
         if (account.user == null) login() else {
             favoriteSource = "auto"
@@ -333,7 +334,7 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
                                         trackMenu = track
                                     }
                                 }, deleted = { playlist = null }, login = login)
-                                route == Subpage.SEARCH -> SearchPanel(catalog, searchSeed, model, { entry = it }, trackActions)
+                                route == Subpage.SEARCH -> SearchPanel(catalog, searchSeed, model, { entry = it }, trackActions, openHome)
                                 route == Subpage.ACCOUNT -> account.user?.let { user ->
                                     AccountCenter(user, account.revision, model, accountInitial, authorization,
                                         welcome = { route = Subpage.WELCOME },
@@ -368,10 +369,10 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
                                             { ActionLabel(R.drawable.ic_messages, "动态") }, modifier = Modifier.apiHelp(ApiTopic.COMMUNITY))
                                     }
                                     if (showCommunity) CommunityPage(account.user, model)
-                                    else DiscoverPage(catalog.provider, model, openSearch, { entry = it })
+                                    else DiscoverPage(catalog.provider, model, openSearch, { entry = it }, openHome)
                                 }
                                 tab == MainTab.LIBRARY -> libraryState.SaveableStateProvider("library-${account.user?.id ?: 0}") {
-                                    CloudPage(account.user, model, login, { playlist = it }, onBind = {
+                                    CloudPage(account.user, model, login, { playlist = it }, home = openHome, onBind = {
                                         binding = it
                                         route = Subpage.PLATFORM
                                     }, actions = { track, source ->
@@ -465,7 +466,7 @@ private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (Th
 @Composable
 private fun SearchPanel(
     state: CatalogState, seed: String, model: EngineViewModel,
-    open: (CatalogEntry) -> Unit, actions: (Track) -> Unit
+    open: (CatalogEntry) -> Unit, actions: (Track) -> Unit, home: () -> Unit
 ) {
     var keyword by rememberSaveable(seed) { mutableStateOf(seed.ifBlank { state.query }) }
     var submitted by rememberSaveable(seed) { mutableStateOf(seed.ifBlank { state.query }) }
@@ -505,7 +506,7 @@ private fun SearchPanel(
             }
         }
     }
-    PlatformTabs(state.provider, model::provider)
+    PlatformLocation(state.provider, home)
     SearchCategories(state.provider, category) { selected ->
         category = selected
         if (selected == Category.SONG && submitted.isNotBlank() && state.query != submitted) model.search(submitted)

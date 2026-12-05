@@ -2516,6 +2516,14 @@ def route(handler, method):
     if path == "/music-service/connect" and method == "GET":
         return hresp(handler, 200, cm_music_service.connection_page(base_url(handler)))
 
+    if path == "/bilibili/lyrics" and method == "GET":
+        import cm_bilibili_lyrics
+        try:
+            result = cm_bilibili_lyrics.lyrics(q.get("id"), q.get("title"), q.get("artist"))
+        except cm_bilibili.Error as exc:
+            return jresp(handler, exc.status, {"code": exc.code, "error": str(exc)}, cache_control="no-store")
+        return jresp(handler, 200, result, cache_control="no-store")
+
     if path == "/bilibili/capabilities" and method == "GET":
         return jresp(handler, 200, {"catalog": bool(cm_bilibili.base()), "playback": cm_bilibili.playback_enabled()})
 

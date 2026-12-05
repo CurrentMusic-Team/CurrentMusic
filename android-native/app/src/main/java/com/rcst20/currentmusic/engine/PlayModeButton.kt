@@ -1,0 +1,59 @@
+package com.rcst20.currentmusic.engine
+
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+
+/** Long press is an action menu; help remains available inside it and to accessibility services. */
+@Composable
+internal fun PlayModeButton(state: QueueState, model: EngineViewModel, label: Boolean = false) {
+    var menu by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val title = if (state.heart) "心动 · ${state.mode.label}" else state.mode.label
+    Row(Modifier.heightIn(min = 48.dp).clip(CircleShape).combinedClickable(
+        role = Role.Button, onClick = model::cycleMode, onLongClick = { menu = true })
+        .semantics {
+            contentDescription = "$title，长按管理心动模式"
+            customActions = listOf(CustomAccessibilityAction("管理心动模式") { menu = true; true },
+                CustomAccessibilityAction("如何调用它？") { context.openApiDocs(ApiTopic.HEART); true })
+        }.padding(horizontal = if (label) 12.dp else 0.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            Icon(painterResource(if (state.heart) R.drawable.ic_heart else state.mode.icon), null,
+                tint = MaterialTheme.colorScheme.primary)
+            if (state.heartBusy) CircularProgressIndicator(Modifier.size(34.dp), strokeWidth = 1.5.dp)
+        }
+        if (label) Text(title, style = MaterialTheme.typography.labelLarge)
+    }
+    if (menu) GlassSheet(onDismissRequest = { menu = false }) {
+        Text("播放顺序与心动续播", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(20.dp))
+        ListItem(headlineContent = { Text(if (state.heart) "关闭心动模式" else "开启心动模式") },
+            supportingContent = { Text("网易云需绑定本人账号；酷狗使用漫游推荐。QQ 与 B 站暂无对应续播接口。") },
+            leadingContent = { Icon(painterResource(R.drawable.ic_heart), null) },
+            modifier = Modifier.helpClickable(ApiTopic.HEART) { model.setHeart(!state.heart); menu = false })
+        PlayMode.entries.forEach { mode ->
+            ListItem(headlineContent = { Text(mode.label) }, leadingContent = { Icon(painterResource(mode.icon), null) },
+                trailingContent = { if (mode == state.mode) RadioButton(true, null) },
+                modifier = Modifier.helpClickable(ApiTopic.QUEUE) {
+                    model.setMode(mode)
+                    menu = false
+                })
+        }
+        ListItem(headlineContent = { Text("如何调用它？") }, leadingContent = { Icon(painterResource(R.drawable.ic_book), null) },
+            modifier = Modifier.helpClickable(ApiTopic.HEART) { menu = false; context.openApiDocs(ApiTopic.HEART) })
+        Spacer(Modifier.navigationBarsPadding().height(12.dp))
+    }
+}

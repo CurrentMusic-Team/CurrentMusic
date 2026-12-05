@@ -30,6 +30,7 @@ internal class EngineViewModel(app: Application) : AndroidViewModel(app) {
     val account = runtime.account
     val catalog = runtime.catalog
     val now = runtime.now
+    val chorus = runtime.chorus
     val qq = runtime.qq
     val queueState = runtime.queueState
     fun accountClient() = runtime.accountClient()
@@ -48,7 +49,7 @@ internal class EngineViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun suggestions(provider: Provider, query: String) = runtime.suggestions(provider, query)
     suspend fun find(provider: Provider, kind: Category, query: String, offset: Int) = runtime.find(provider, kind, query, offset)
     suspend fun community(offset: Int) = runtime.community(offset)
-    suspend fun lyrics(track: Track) = runtime.lyrics(track)
+    suspend fun lyrics(track: Track, title: String = "", artist: String = "") = runtime.lyrics(track, title, artist)
     suspend fun detail(entry: CatalogEntry, offset: Int) = runtime.detail(entry, offset)
     suspend fun playlists(platform: Provider, source: String, offset: Int) = runtime.playlists(platform, source, offset)
     suspend fun playlistDetail(id: String) = runtime.playlistDetail(id, 0)
@@ -87,6 +88,8 @@ internal class EngineViewModel(app: Application) : AndroidViewModel(app) {
     fun reorderQueue(from: Int, to: Int) = runtime.reorderQueue(from, to)
     fun clearQueue() = runtime.clearQueue()
     fun cycleMode() = runtime.cycleMode()
+    fun setHeart(enabled: Boolean) = runtime.setHeart(enabled)
+    fun setMode(mode: PlayMode) = runtime.setMode(mode)
     fun setRestoreEnabled(enabled: Boolean) = runtime.setRestoreEnabled(enabled)
     fun setSleep(minutes: Int, finishCurrent: Boolean) = runtime.setSleep(minutes, finishCurrent)
     fun cancelSleep() = runtime.cancelSleep()

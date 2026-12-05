@@ -31,7 +31,7 @@ internal fun QueueSheet(state: QueueState, model: EngineViewModel, sleep: (() ->
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = model::cycleMode, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) { ActionLabel(state.mode.icon, state.mode.label) }
+            PlayModeButton(state, model, label = true)
             if (sleep != null) TextButton(onClick = sleep, modifier = Modifier.apiHelp(ApiTopic.SLEEP)) { ActionLabel(R.drawable.ic_clock, state.sleepLabel) }
         }
         state.notice?.let { Text(it, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),

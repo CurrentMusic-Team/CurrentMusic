@@ -92,14 +92,21 @@ internal fun PlatformTabs(provider: Provider, change: (Provider) -> Unit, option
     }
 }
 
+@Composable
+internal fun PlatformLocation(provider: Provider, home: () -> Unit) {
+    TextButton(onClick = home, modifier = Modifier.padding(horizontal = 12.dp).apiHelp(ApiTopic.platform(provider))) {
+        ActionLabel(R.drawable.ic_home, "${provider.label} · 首页切换平台")
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DiscoverPage(provider: Provider, model: EngineViewModel, search: (String) -> Unit,
-    open: (CatalogEntry) -> Unit) {
+    open: (CatalogEntry) -> Unit, home: () -> Unit) {
     var retry by remember(provider) { mutableIntStateOf(0) }
     val data = Load(provider, retry) { model.discover(provider) }
     Column(Modifier.fillMaxSize()) {
-        PlatformTabs(provider, model::provider)
+        PlatformLocation(provider, home)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
             if (data.pending || data.error != null) item { LoadNotice(data.pending, data.error) { retry++ } }
             val content = data.data
@@ -365,34 +372,6 @@ internal fun PlatformAccountPage(provider: Provider, user: User?, model: EngineV
                 perform { model.unbind(provider); refresh++ }
             }, modifier = Modifier.apiHelp(if (provider == Provider.KUGOU) ApiTopic.KUGOU_BIND else ApiTopic.NCM_BIND)) { Text("解绑") }
         }, dismissButton = { TextButton(onClick = { confirm = false }, modifier = Modifier.apiHelp(if (provider == Provider.KUGOU) ApiTopic.KUGOU_BIND else ApiTopic.NCM_BIND)) { Text("取消") } })
-}
-
-@Composable
-internal fun LyricPage(track: Track, position: Long, model: EngineViewModel) {
-    var retry by remember(track) { mutableIntStateOf(0) }
-    val result = Load(track, retry) { model.lyrics(track) }
-    val lines = result.data.orEmpty()
-    val current = lines.indexOfLast { it.start <= position }
-    val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
-    androidx.compose.runtime.LaunchedEffect(current, lines) {
-        if (current >= 0) scroll.animateScrollToItem((current - 2).coerceAtLeast(0))
-    }
-    LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 36.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        items(lines.size) { i ->
-            val line = lines[i]
-            val palette = if (i == current) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-            Column(Modifier.fillMaxWidth().helpClickable(ApiTopic.LYRICS) { model.seek(line.start) }.padding(vertical = 6.dp)) {
-                Text(line.text, color = palette, style = MaterialTheme.typography.titleLarge,
-                    fontWeight = if (i == current) FontWeight.Bold else FontWeight.Normal)
-                if (line.translation.isNotBlank()) Text(line.translation, color = palette, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        if (lines.isEmpty()) item {
-            LoadNotice(result.pending, result.error ?: "这首曲目暂无歌词",
-                if (result.error != null) ({ retry++ }) else null)
-        }
-    }
 }
 
 @Composable

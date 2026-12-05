@@ -96,7 +96,7 @@ private enum class LibrarySource(val label: String) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, open: (CloudPlaylist) -> Unit,
-    onBind: (Provider) -> Unit, actions: (Track, String) -> Unit) {
+    home: () -> Unit, onBind: (Provider) -> Unit, actions: (Track, String) -> Unit) {
     var sharedOpen by remember { mutableStateOf(false) }
     if (sharedOpen) SharedPlaylistDialog({ sharedOpen = false }) { sharedOpen = false; open(it) }
     if (user == null) {
@@ -114,7 +114,9 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
     val client = remember(user.id, account.revision) { model.libraryClient() }
     var preferencesOpen by remember { mutableStateOf(false) }
     val libraryRevision by model.libraryRevision.collectAsStateWithLifecycle()
-    var provider by rememberSaveable { mutableStateOf(Provider.NETEASE) }
+    val catalog by model.catalog.collectAsStateWithLifecycle()
+    val aggregateOnly = catalog.provider !in listOf(Provider.NETEASE, Provider.KUGOU)
+    val provider = if (catalog.provider == Provider.KUGOU) Provider.KUGOU else Provider.NETEASE
     var source by rememberSaveable { mutableStateOf(LibrarySource.AUTO) }
     var favorites by rememberSaveable { mutableStateOf(false) }
     var form by remember { mutableStateOf<Boolean?>(null) }
@@ -126,8 +128,8 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
         value = null; preferenceError = null
         value = try { client.preferences()[provider] } catch (error: ApiError) { preferenceError = error; null }
     }
-    val effectiveSource = if (source == LibrarySource.AUTO) preference?.source else source.wire
-    val sourceName = when (source) {
+    val effectiveSource = if (aggregateOnly) "aggregate" else if (source == LibrarySource.AUTO) preference?.source else source.wire
+    val sourceName = if (aggregateOnly) "流声聚合" else when (source) {
         LibrarySource.AUTO -> when (preference?.source) {
             "native" -> "${provider.label}歌单"
             "aggregate" -> "流声聚合"
@@ -136,7 +138,7 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
         LibrarySource.NATIVE -> "${provider.label}歌单"
         LibrarySource.AGGREGATE -> "流声聚合"
     }
-    val canCreate = when (source) {
+    val canCreate = if (aggregateOnly) true else when (source) {
         LibrarySource.AUTO -> preference?.writable == true
         LibrarySource.AGGREGATE -> true
         LibrarySource.NATIVE -> preference?.binding == "bound" &&
@@ -165,15 +167,10 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
                             FilterChip(favorites, { favorites = true }, { ActionLabel(R.drawable.ic_heart, "我喜欢") },
                                 modifier = Modifier.apiHelp(ApiTopic.FAVORITES))
                         }
+                        PlatformLocation(catalog.provider, home)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(Provider.NETEASE, Provider.KUGOU).forEach { option ->
-                                FilterChip(provider == option, { provider = option }, { Text(option.label) },
-                                    modifier = Modifier.apiHelp(ApiTopic.platform(option)))
-                            }
-                        }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            LibrarySource.entries.forEach { option ->
-                                FilterChip(source == option, { source = option }, { Text(option.label) },
+                            (if (aggregateOnly) listOf(LibrarySource.AGGREGATE) else LibrarySource.entries).forEach { option ->
+                                FilterChip((aggregateOnly && option == LibrarySource.AGGREGATE) || source == option, { source = option }, { Text(option.label) },
                                     modifier = Modifier.apiHelp(ApiTopic.LIBRARY))
                             }
                         }
@@ -242,7 +239,7 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
     if (preferencesOpen) LibraryPreferencesDialog(client, { preferencesOpen = false }, onBind)
 
     form?.let { importing ->
-        val target = if (source == LibrarySource.AUTO) preference?.source ?: "auto" else source.wire
+        val target = requireNotNull(effectiveSource)
         PlaylistForm(importing, close = { changed ->
             form = null
             if (changed) listRevision++

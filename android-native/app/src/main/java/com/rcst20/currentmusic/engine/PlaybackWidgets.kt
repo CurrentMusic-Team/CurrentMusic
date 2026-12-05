@@ -1,9 +1,14 @@
 package com.rcst20.currentmusic.engine
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -47,10 +52,13 @@ internal fun PlaybackToggle(now: NowPlaying, model: EngineViewModel, loggedIn: B
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PlaybackSeekBar(now: NowPlaying, model: EngineViewModel, compact: Boolean = false) {
-    var seeking by remember(now.track?.key) { mutableStateOf(false) }
-    var position by remember(now.track?.key) { mutableFloatStateOf(0f) }
+    val chorus by model.chorus.collectAsStateWithLifecycle()
+    val segments = if (now.stream?.source == Provider.NETEASE && now.stream.tier !in listOf("matched", "legacy")) chorus.within(now.duration) else emptyList()
+    var seeking by remember(now.generation, now.track?.key) { mutableStateOf(false) }
+    var position by remember(now.generation, now.track?.key) { mutableFloatStateOf(0f) }
     val duration = now.duration.coerceAtLeast(1).toFloat()
     val shown = if (seeking) position.coerceIn(0f, duration) else now.position.toFloat().coerceIn(0f, duration)
     val label: @Composable (Long) -> Unit = { value ->
@@ -58,10 +66,32 @@ internal fun PlaybackSeekBar(now: NowPlaying, model: EngineViewModel, compact: B
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
     val slider: @Composable (Modifier) -> Unit = { modifier ->
+        val colors = MaterialTheme.colorScheme
         Slider(value = shown, onValueChange = { seeking = true; position = it },
-            onValueChangeFinished = { if (seeking) model.seek(position.toLong()); seeking = false },
-            enabled = now.duration > 0 && now.stream != null && now.ready,
-            valueRange = 0f..duration, modifier = modifier.semantics { contentDescription = "播放进度" }.apiHelp(ApiTopic.QUEUE))
+            onValueChangeFinished = {
+                if (seeking && model.now.value.generation == now.generation && model.now.value.track?.key == now.track?.key && model.now.value.duration > 0)
+                    model.seek(position.toLong())
+                seeking = false
+            }, enabled = now.duration > 0 && now.stream != null && now.connected,
+            valueRange = 0f..duration, track = {
+                Canvas(Modifier.fillMaxWidth().height(if (compact) 5.dp else 9.dp)) {
+                    val round = CornerRadius(size.height / 2)
+                    drawRoundRect(colors.surfaceContainerHighest, cornerRadius = round)
+                    val buffered = (now.buffered.toFloat() / duration).coerceIn(0f, 1f)
+                    drawRoundRect(colors.primary.copy(alpha = 0.18f), size = Size(size.width * buffered, size.height), cornerRadius = round)
+                    drawRoundRect(colors.primary, size = Size(size.width * (shown / duration).coerceIn(0f, 1f), size.height), cornerRadius = round)
+                    segments.forEach { segment ->
+                        val left = size.width * segment.start / duration
+                        val right = size.width * segment.end / duration
+                        drawRoundRect(Color(0xFFD7A235), Offset(left, 0f), Size(right - left, size.height), round)
+                        val played = minOf(right, size.width * shown / duration)
+                        if (played > left) drawRoundRect(Color(0xFFFFD879), Offset(left, 0f), Size(played - left, size.height), round)
+                    }
+                }
+            }, modifier = modifier.semantics {
+                contentDescription = if (segments.isEmpty()) "播放进度" else "播放进度，副歌 " +
+                    segments.joinToString("、") { "${playbackTime(it.start)}至${playbackTime(it.end)}" }
+            }.apiHelp(ApiTopic.CHORUS))
     }
     if (compact) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -74,12 +104,17 @@ internal fun PlaybackSeekBar(now: NowPlaying, model: EngineViewModel, compact: B
             label(shown.toLong())
             if (now.duration > 0) label(now.duration) else Text("—:—", style = MaterialTheme.typography.labelSmall)
         }
+        val nextChorus = segments.firstOrNull { it.end > shown } ?: segments.firstOrNull()
+        if (nextChorus != null) TextButton(onClick = {
+            if (model.now.value.generation == now.generation && model.now.value.duration > 0) model.seek(nextChorus.start)
+        }, modifier = Modifier.apiHelp(ApiTopic.CHORUS)) { ActionLabel(R.drawable.ic_play, "播放副歌 · ${playbackTime(nextChorus.start)}") }
     }
 }
 
 @Composable
-internal fun MiniPlayer(now: NowPlaying, model: EngineViewModel, open: () -> Unit, login: () -> Unit,
+internal fun MiniPlayer(snapshot: NowPlaying, model: EngineViewModel, open: () -> Unit, login: () -> Unit,
     qqAuthorized: Boolean, loggedIn: Boolean, withNavigation: Boolean) {
+    val now = smoothPlayback(snapshot)
     val track = now.track ?: return
     val queue by model.queueState.collectAsStateWithLifecycle()
     var queueOpen by remember { mutableStateOf(false) }
@@ -123,9 +158,7 @@ internal fun MiniPlayer(now: NowPlaying, model: EngineViewModel, open: () -> Uni
                     if (!roomy) IconButton(onClick = { model.move(-1) }, enabled = queue.canPrevious,
                         modifier = Modifier.apiHelp(ApiTopic.QUEUE)) { Icon(painterResource(R.drawable.ic_previous), "上一首") }
                     Box(Modifier.weight(1f).padding(end = 8.dp)) { PlaybackSeekBar(now, model, compact = true) }
-                    if (roomy) IconButton(onClick = model::cycleMode, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
-                        Icon(painterResource(queue.mode.icon), queue.mode.label)
-                    }
+                    if (roomy) PlayModeButton(queue, model)
                 }
             }
         }

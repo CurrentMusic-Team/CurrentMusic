@@ -28,7 +28,7 @@ internal data class QueueState(
     val restoreEnabled: Boolean = true, val defaultQuality: String = "auto",
     val shufflePrevious: Boolean = false, val sleepRemainingMs: Long = 0,
     val sleepFinishCurrent: Boolean = false, val sleepWaiting: Boolean = false,
-    val notice: String? = null
+    val notice: String? = null, val heart: Boolean = false, val heartBusy: Boolean = false
 ) {
     val canPrevious get() = tracks.isNotEmpty() && if (mode == PlayMode.SHUFFLE) shufflePrevious
         else index > 0 || mode != PlayMode.ORDER
@@ -48,6 +48,7 @@ internal class QueueStore(context: Context) {
     fun preferences(owner: Long) = QueueState(
         mode = PlayMode.entries.firstOrNull { it.name == prefs.getString("mode.$owner", null) } ?: PlayMode.LIST,
         restoreEnabled = prefs.getBoolean("restore.$owner", true),
+        heart = prefs.getBoolean("heart.$owner", false),
         defaultQuality = prefs.getString("quality.$owner", "auto").orEmpty().takeIf {
             it == "auto" || (it != "vivid" && Provider.entries.any { p -> it in p.tiers })
         } ?: "auto")
@@ -63,7 +64,8 @@ internal class QueueStore(context: Context) {
             val provider = Provider.fromWire(row.getString("provider")) ?: error("provider")
             val id = row.getString("id")
             require(provider.idPattern.matches(id))
-            Track(provider, id, row.getString("title").take(300), row.optString("artist").take(300), row.optString("artwork").take(2048))
+            Track(provider, id, row.getString("title").take(300), row.optString("artist").take(300), row.optString("artwork").take(2048),
+                row.optLong("durationMs").coerceAtLeast(0), row.optString("album").take(300))
         }
         require(tracks.size == array.length() && tracks.distinctBy { it.key }.size == tracks.size)
         val index = data.getInt("index")
@@ -76,12 +78,13 @@ internal class QueueStore(context: Context) {
     fun write(owner: Long, state: QueueState, now: NowPlaying) {
         if (owner <= 0) return
         val edit = prefs.edit().putString("mode.$owner", state.mode.name)
-            .putBoolean("restore.$owner", state.restoreEnabled).putString("quality.$owner", state.defaultQuality)
+            .putBoolean("restore.$owner", state.restoreEnabled).putString("quality.$owner", state.defaultQuality).putBoolean("heart.$owner", state.heart)
         if (!state.restoreEnabled || state.tracks.isEmpty() || state.index !in state.tracks.indices) edit.remove("queue.$owner")
         else {
             val array = JSONArray()
             state.tracks.forEach { t -> array.put(json("provider" to t.provider.wire, "id" to t.id,
-                "title" to t.title.take(300), "artist" to t.artist.take(300), "artwork" to t.artwork.take(2048))) }
+                "title" to t.title.take(300), "artist" to t.artist.take(300), "artwork" to t.artwork.take(2048),
+                "durationMs" to t.durationMs, "album" to t.album.take(300))) }
             val raw = json("schema" to 1, "owner" to owner, "tracks" to array, "index" to state.index,
                 "position" to (if (now.duration > 0 && now.position >= now.duration && !now.playing) 0L else now.position), "quality" to now.requested).toString()
             if (raw.length <= MAX_BYTES) edit.putString("queue.$owner", raw) else edit.remove("queue.$owner")
