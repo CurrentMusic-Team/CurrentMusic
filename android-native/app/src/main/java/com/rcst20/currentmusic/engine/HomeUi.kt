@@ -11,27 +11,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 @Composable
 internal fun HomePage(provider: Provider, user: User?, model: EngineViewModel, search: () -> Unit,
     open: (CatalogEntry) -> Unit, library: () -> Unit, discover: () -> Unit, actions: (Track) -> Unit) {
     var retry by remember(provider) { mutableIntStateOf(0) }
-    val feed = Load(provider to user?.id, retry) { model.home(provider) }
-    val date = LocalDate.now().format(DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINESE))
+    val hasFeed = provider == Provider.NETEASE || provider == Provider.KUGOU
+    val feed = if (hasFeed) Load(provider to user?.id, retry) { model.home(provider) } else null
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
         item {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 18.dp, bottom = 12.dp),
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(date, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("今天想听点什么？", style = MaterialTheme.typography.headlineMedium)
-                Text(if (user == null) "发现音乐，也发现今天的好心情。" else "${user.name}，让喜欢的音乐陪伴今天。",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Surface(onClick = search, shape = MaterialTheme.shapes.extraLarge,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).apiHelp(ApiTopic.platform(provider))) {
+                    modifier = Modifier.fillMaxWidth().apiHelp(ApiTopic.platform(provider))) {
                     Row(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(painterResource(R.drawable.ic_search), null, tint = MaterialTheme.colorScheme.primary)
@@ -49,18 +42,7 @@ internal fun HomePage(provider: Provider, user: User?, model: EngineViewModel, s
                 HomeShortcut("发现音乐", "热搜与排行榜", R.drawable.ic_chart, ApiTopic.platform(provider), Modifier.weight(1f), discover)
             }
         }
-        if (provider == Provider.QQ || provider == Provider.BILIBILI) {
-            item {
-                GlassPanel(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(painterResource(R.drawable.ic_music), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
-                        Text("探索${provider.label}", style = MaterialTheme.typography.titleLarge)
-                        Text("搜索喜欢的作品，选择音质后开始播放。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Button(onClick = search, modifier = Modifier.apiHelp(ApiTopic.platform(provider))) { ActionLabel(R.drawable.ic_search, "开始搜索") }
-                    }
-                }
-            }
-        } else {
+        if (feed != null) {
             if (feed.pending) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) }
             feed.error?.let { message -> item {
                 Column(Modifier.padding(20.dp)) {
@@ -71,17 +53,17 @@ internal fun HomePage(provider: Provider, user: User?, model: EngineViewModel, s
             feed.data?.let { data ->
                 data.playlists.firstOrNull()?.let { featured -> item { HomeFeature(featured, open) } }
                 if (data.daily.isNotEmpty()) {
-                    item { HomeSectionHeader("每日推荐", "${data.daily.size} 首，为今天挑选", data.daily, model) }
+                    item { HomeSectionHeader("每日推荐", "${data.daily.size} 首", data.daily, model) }
                     item { HomeTrackShelf(data.daily, model, actions) }
                 }
                 if (data.forYou.isNotEmpty()) {
-                    item { HomeSectionHeader(if (provider == Provider.KUGOU) "新歌推荐" else "猜你喜欢", "下一首，也许正合心意", data.forYou, model) }
+                    item { HomeSectionHeader(if (provider == Provider.KUGOU) "新歌推荐" else "猜你喜欢", "${data.forYou.size} 首", data.forYou, model) }
                     items(data.forYou.take(5).distinctBy { it.key }, key = { "pick:${it.key}" }) { track ->
                         TrackRow(track, { model.chooseFrom(track, data.forYou) }, actions)
                     }
                 }
                 if (data.recent.isNotEmpty()) {
-                    item { HomeSectionHeader("最近播放", "让好音乐再次响起", data.recent, model) }
+                    item { HomeSectionHeader("最近播放", "${data.recent.size} 首", data.recent, model) }
                     item { HomeTrackShelf(data.recent, model, actions) }
                 }
                 if (data.playlists.size > 1) {

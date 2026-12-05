@@ -1,9 +1,6 @@
 package com.rcst20.currentmusic.engine
 
 import android.content.Context
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -13,8 +10,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -22,68 +24,113 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 
+/** Lyrics are normalized in start-time order. Equal starts select the last line. */
+private fun activeLyricIndex(lines: List<LyricLine>, time: Long): Int {
+    var low = 0
+    var high = lines.size
+    while (low < high) {
+        val middle = (low + high) ushr 1
+        if (lines[middle].start <= time) low = middle + 1 else high = middle
+    }
+    return low - 1
+}
+
+/** The screen owns one request per track so switching panes retains the result and any in-flight request. */
+internal class PlayerLyricRequest(context: Context, track: Track) {
+    private val preferences = context.getSharedPreferences("engine_lyrics", Context.MODE_PRIVATE)
+    private val queryKey = "match.${track.key}"
+    private val offsetKey = "offset.${track.key}"
+    var query by mutableStateOf(preferences.getString(queryKey, "").orEmpty())
+        private set
+    var offset by mutableIntStateOf(preferences.getInt(offsetKey, 0).coerceIn(-30_000, 30_000))
+        private set
+    var revision by mutableIntStateOf(0)
+        private set
+
+    fun retry() { revision++ }
+
+    fun match(value: String) {
+        query = value
+        preferences.edit().apply { if (value.isEmpty()) remove(queryKey) else putString(queryKey, value) }.apply()
+        retry()
+    }
+
+    fun shift(milliseconds: Int) {
+        offset = milliseconds.coerceIn(-30_000, 30_000)
+        preferences.edit().putInt(offsetKey, offset).apply()
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun LyricPage(track: Track, position: Long, model: EngineViewModel) {
-    val context = LocalContext.current
-    val preferences = remember(context) { context.getSharedPreferences("engine_lyrics", Context.MODE_PRIVATE) }
-    var offset by remember(track.key) { mutableIntStateOf(preferences.getInt("offset.${track.key}", 0).coerceIn(-30_000, 30_000)) }
-    var query by remember(track.key) { mutableStateOf(preferences.getString("match.${track.key}", "").orEmpty()) }
+internal fun LyricPage(track: Track, clock: State<Long>, model: EngineViewModel, request: PlayerLyricRequest,
+    result: Loaded<LyricDocument>) {
+    val topic = if (track.provider == Provider.BILIBILI) ApiTopic.BILIBILI_LYRICS else ApiTopic.LYRICS
+    val offset = request.offset
+    val query = request.query
     var options by remember { mutableStateOf(false) }
-    var retry by remember(track.key) { mutableIntStateOf(0) }
     var follow by remember(track.key) { mutableStateOf(true) }
-    val fields = query.split('\n', limit = 2)
-    val result = Load(track.key to query, retry) { model.lyrics(track, fields[0], fields.getOrElse(1) { "" }) }
     val document = result.data
     val lines = document?.lines.orEmpty()
-    val time = (position + offset).coerceAtLeast(0)
-    val current = lines.indexOfLast { it.start <= time }
+    val current by remember(lines, clock, offset) {
+        derivedStateOf { activeLyricIndex(lines, clock.value + offset) }
+    }
     val scroll = rememberLazyListState()
-    LaunchedEffect(current, lines, follow) {
-        if (follow && current >= 0 && !scroll.isScrollInProgress) scroll.animateScrollToItem((current - 2).coerceAtLeast(0))
+    LaunchedEffect(scroll) {
+        scroll.interactionSource.interactions.collect { if (it is DragInteraction.Start) follow = false }
     }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(document?.sourceLabel() ?: "正在读取歌词", style = MaterialTheme.typography.labelSmall,
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            val source = remember(document) { document?.sourceLabel() }
+            Text(source ?: if (result.pending) "正在读取歌词" else "歌词",
+                style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            if (!follow && current >= 0) TextButton(onClick = { follow = true }, modifier = Modifier.apiHelp(ApiTopic.LYRICS)) { Text("回到当前") }
-            IconButton(onClick = { options = true }, modifier = Modifier.apiHelp(if (track.provider == Provider.BILIBILI) ApiTopic.BILIBILI_LYRICS else ApiTopic.LYRICS)) {
+            if (!follow && current >= 0) TextButton(onClick = { follow = true }, modifier = Modifier.apiHelp(topic)) { Text("回到当前") }
+            IconButton(onClick = { options = true }, modifier = Modifier.apiHelp(topic)) {
                 Icon(painterResource(R.drawable.ic_settings), "歌词偏移与匹配")
             }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().pointerInput(track.key) {
-            awaitEachGesture { awaitFirstDown(requireUnconsumed = false); follow = false; waitForUpOrCancellation() }
-        }, state = scroll, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 26.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp)) {
-            itemsIndexed(lines, key = { index, line -> "$index:${line.start}" }) { index, line ->
-                val active = index == current
-                val dim = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (active) 0.5f else 0.65f)
-                val bright = MaterialTheme.colorScheme.primary
-                Column(Modifier.fillMaxWidth().helpClickable(ApiTopic.LYRICS) {
-                    if (model.now.value.track?.key == track.key) { model.seek((line.start - offset).coerceAtLeast(0)); follow = true }
-                }.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val text = buildAnnotatedString {
-                        if (active && line.words.isNotEmpty()) line.words.forEach { word ->
-                            val progress = ((time - word.start).toFloat() / (word.end - word.start).coerceAtLeast(1)).coerceIn(0f, 1f)
-                            withStyle(SpanStyle(color = lerp(dim, bright, progress))) { append(word.text) }
-                        } else withStyle(SpanStyle(color = if (active) bright else dim)) { append(line.text) }
-                    }
-                    Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
-                    if (line.translation.isNotBlank()) Text(line.translation, style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (line.romanization.isNotBlank()) Text(line.romanization, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val inset = if (maxWidth >= 400.dp) 24.dp else 12.dp
+            val anchor = with(LocalDensity.current) { (maxHeight * 0.30f).roundToPx() }
+            LaunchedEffect(current, follow, anchor, lines) {
+                if (follow && current >= 0 && anchor > 0) {
+                    if (kotlin.math.abs(scroll.firstVisibleItemIndex - current) > 8) scroll.scrollToItem(current, -anchor)
+                    else scroll.animateScrollToItem(current, -anchor)
                 }
             }
-            if (lines.isEmpty()) item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (result.pending) CircularProgressIndicator(Modifier.size(24.dp))
-                    else {
-                        Text(result.error ?: document?.notice?.takeIf(String::isNotBlank)
-                            ?: if (document?.instrumental == true) "这是一首纯音乐" else "暂未取得可用歌词",
+            LazyColumn(Modifier.fillMaxSize(), state = scroll,
+                contentPadding = PaddingValues(start = inset, end = inset, top = 8.dp,
+                    bottom = if (lines.isEmpty()) 8.dp else maxHeight * 0.65f),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                itemsIndexed(lines, key = { index, line -> "$index:${line.start}" }) { index, line ->
+                    val active = index == current
+                    Column(Modifier.fillMaxWidth().semantics { selected = active }.helpClickable(topic) {
+                        val now = model.now.value
+                        if (now.track?.key == track.key && now.connected && now.duration > 0) {
+                            model.seek((line.start - offset).coerceAtLeast(0))
+                            follow = true
+                        }
+                    }.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LyricText(line, active, clock, offset)
+                        if (line.translation.isNotBlank()) Text(line.translation, style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = { retry++ }, modifier = Modifier.apiHelp(ApiTopic.LYRICS)) { ActionLabel(R.drawable.ic_refresh, "重新读取") }
-                        if (track.provider == Provider.BILIBILI) TextButton(onClick = { options = true }, modifier = Modifier.apiHelp(ApiTopic.BILIBILI_LYRICS)) {
-                            ActionLabel(R.drawable.ic_search, "修正歌名与歌手")
+                        if (line.romanization.isNotBlank()) Text(line.romanization, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (lines.isEmpty()) item {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (result.pending) CircularProgressIndicator(Modifier.size(24.dp))
+                        else {
+                            Text(result.error ?: document?.notice?.takeIf(String::isNotBlank)
+                                ?: if (document?.instrumental == true) "这是一首纯音乐" else "暂未取得可用歌词",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = request::retry, modifier = Modifier.apiHelp(topic)) { ActionLabel(R.drawable.ic_refresh, "重新读取") }
+                            if (track.provider == Provider.BILIBILI) TextButton(onClick = { options = true }, modifier = Modifier.apiHelp(topic)) {
+                                ActionLabel(R.drawable.ic_search, "修正歌名与歌手")
+                            }
                         }
                     }
                 }
@@ -91,16 +138,17 @@ internal fun LyricPage(track: Track, position: Long, model: EngineViewModel) {
         }
     }
     if (options) {
+        val fields = remember(query) { query.split('\n', limit = 2) }
         var title by remember(track.key, query) { mutableStateOf(fields[0].ifBlank { track.title }) }
         var artist by remember(track.key, query) { mutableStateOf(fields.getOrElse(1) { "" }) }
         AlertDialog(onDismissRequest = { options = false }, title = { Text("歌词设置") }, text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("${if (offset >= 0) "歌词提前" else "歌词延后"} ${kotlin.math.abs(offset)} ms")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { offset = (offset - 500).coerceAtLeast(-30_000); preferences.edit().putInt("offset.${track.key}", offset).apply() },
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { request.shift(offset - 500) },
                         modifier = Modifier.apiHelp(ApiTopic.LYRICS)) { Text("−500 ms") }
-                    TextButton(onClick = { offset = 0; preferences.edit().remove("offset.${track.key}").apply() }, modifier = Modifier.apiHelp(ApiTopic.LYRICS)) { Text("重置") }
-                    TextButton(onClick = { offset = (offset + 500).coerceAtMost(30_000); preferences.edit().putInt("offset.${track.key}", offset).apply() },
+                    TextButton(onClick = { request.shift(0) }, modifier = Modifier.apiHelp(ApiTopic.LYRICS)) { Text("重置") }
+                    TextButton(onClick = { request.shift(offset + 500) },
                         modifier = Modifier.apiHelp(ApiTopic.LYRICS)) { Text("+500 ms") }
                 }
                 if (track.provider == Provider.BILIBILI) {
@@ -108,14 +156,33 @@ internal fun LyricPage(track: Track, position: Long, model: EngineViewModel) {
                     OutlinedTextField(title, { title = it.replace('\n', ' ').take(200) }, label = { Text("匹配歌名") }, singleLine = true)
                     OutlinedTextField(artist, { artist = it.replace('\n', ' ').take(100) }, label = { Text("歌手（非上传者）") }, singleLine = true)
                     TextButton(onClick = {
-                        query = title.trim() + "\n" + artist.trim()
-                        preferences.edit().putString("match.${track.key}", query).apply(); retry++; options = false
+                        request.match(title.trim() + "\n" + artist.trim())
+                        options = false
                     }, enabled = title.isNotBlank(), modifier = Modifier.apiHelp(ApiTopic.BILIBILI_LYRICS)) { ActionLabel(R.drawable.ic_search, "重新匹配") }
-                    TextButton(onClick = { query = ""; preferences.edit().remove("match.${track.key}").apply(); retry++; options = false },
+                    TextButton(onClick = { request.match(""); options = false },
                         modifier = Modifier.apiHelp(ApiTopic.BILIBILI_LYRICS)) { Text("恢复自动匹配") }
                 }
                 Text("估算逐字轴会明确标注，不作为官方逐字时间。", style = MaterialTheme.typography.bodySmall)
             }
         }, confirmButton = { TextButton(onClick = { options = false }, modifier = Modifier.apiHelp(ApiTopic.LYRICS)) { Text("完成") } })
+    }
+}
+
+@Composable
+private fun LyricText(line: LyricLine, active: Boolean, clock: State<Long>, offset: Int) {
+    val colors = MaterialTheme.colorScheme
+    val style = MaterialTheme.typography.titleLarge
+    if (active && line.words.isNotEmpty()) {
+        val time = clock.value + offset
+        val text = buildAnnotatedString {
+            for (word in line.words) {
+                val progress = ((time - word.start).toFloat() / (word.end - word.start).coerceAtLeast(1)).coerceIn(0f, 1f)
+                withStyle(SpanStyle(color = lerp(colors.onSurfaceVariant, colors.primary, progress))) { append(word.text) }
+            }
+        }
+        Text(text, style = style, fontWeight = FontWeight.SemiBold)
+    } else {
+        Text(line.text, style = style, color = if (active) colors.primary else colors.onSurfaceVariant,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
     }
 }

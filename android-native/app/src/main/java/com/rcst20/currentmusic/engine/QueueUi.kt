@@ -4,13 +4,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -21,45 +23,53 @@ import androidx.compose.ui.unit.dp
 internal fun QueueSheet(state: QueueState, model: EngineViewModel, sleep: (() -> Unit)? = null, close: () -> Unit) {
     var clear by remember { mutableStateOf(false) }
     GlassSheet(onDismissRequest = close) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+        val scroll = rememberLazyListState(initialFirstVisibleItemIndex = state.index.coerceAtLeast(0))
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("播放队列 · ${state.tracks.size} 首", style = MaterialTheme.typography.titleLarge)
-                Text(state.mode.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("播放队列", style = MaterialTheme.typography.titleMedium)
+                Text("${state.tracks.size} 首 · ${if (state.heart) "心动模式" else state.mode.label}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            TextButton(onClick = { clear = true }, enabled = state.tracks.isNotEmpty(), modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
-                ActionLabel(R.drawable.ic_clear, "清空")
+            PlayModeButton(state, model)
+            if (sleep != null) IconButton(onClick = sleep, modifier = Modifier.apiHelp(ApiTopic.SLEEP)) {
+                Icon(painterResource(R.drawable.ic_clock), "定时关闭，${state.sleepLabel}")
+            }
+            IconButton(onClick = { clear = true }, enabled = state.tracks.isNotEmpty(), modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
+                Icon(painterResource(R.drawable.ic_clear), "清空队列")
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            PlayModeButton(state, model, label = true)
-            if (sleep != null) TextButton(onClick = sleep, modifier = Modifier.apiHelp(ApiTopic.SLEEP)) { ActionLabel(R.drawable.ic_clock, state.sleepLabel) }
-        }
-        state.notice?.let { Text(it, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (state.tracks.isEmpty()) Text("队列为空，可从搜索或歌单添加歌曲", modifier = Modifier.padding(24.dp))
-        LazyColumn(Modifier.heightIn(max = 440.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+        state.notice?.let { Text(it, modifier = Modifier.padding(horizontal = 16.dp), maxLines = 2,
+            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        LazyColumn(Modifier.heightIn(max = 520.dp), state = scroll, contentPadding = PaddingValues(bottom = 16.dp)) {
+            if (state.tracks.isEmpty()) item { Text("队列为空，可从搜索或歌单添加歌曲", modifier = Modifier.padding(24.dp)) }
             itemsIndexed(state.tracks, key = { _, track -> track.key }) { index, item ->
-                val selected = index == state.index
-                Surface(color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth().helpClickable(ApiTopic.QUEUE) { model.selectQueue(index); close() }) {
+                val current = index == state.index
+                var edit by remember { mutableStateOf(false) }
+                Surface(color = if (current) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth().semantics { selected = current }.helpClickable(ApiTopic.QUEUE) { model.selectQueue(index); close() }) {
                     Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Cover(item.artwork, 40.dp)
                         Column(Modifier.weight(1f)) {
                             Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(if (selected) "正在播放 · ${item.artist}" else item.artist, maxLines = 1,
+                            Text(item.artist.ifBlank { item.provider.label }, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                         }
-                        IconButton(onClick = { model.reorderQueue(index, index - 1) }, enabled = index > 0,
-                            modifier = Modifier.size(48.dp).apiHelp(ApiTopic.QUEUE)) {
-                            Icon(painterResource(R.drawable.ic_chevron), "上移", Modifier.size(20.dp).rotate(-90f))
-                        }
-                        IconButton(onClick = { model.reorderQueue(index, index + 1) }, enabled = index < state.tracks.lastIndex,
-                            modifier = Modifier.size(48.dp).apiHelp(ApiTopic.QUEUE)) {
-                            Icon(painterResource(R.drawable.ic_chevron), "下移", Modifier.size(20.dp).rotate(90f))
-                        }
-                        IconButton(onClick = { model.removeQueue(index) }, modifier = Modifier.size(48.dp).apiHelp(ApiTopic.QUEUE)) {
-                            Icon(painterResource(R.drawable.ic_clear), "移出队列", Modifier.size(20.dp))
+                        Box {
+                            IconButton(onClick = { edit = true }, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
+                                Icon(painterResource(R.drawable.ic_more), "${item.title}的队列操作")
+                            }
+                            DropdownMenu(expanded = edit, onDismissRequest = { edit = false }) {
+                                DropdownMenuItem(text = { Text("上移") }, enabled = index > 0, onClick = {
+                                    edit = false; model.reorderQueue(index, index - 1)
+                                }, modifier = Modifier.apiHelp(ApiTopic.QUEUE))
+                                DropdownMenuItem(text = { Text("下移") }, enabled = index < state.tracks.lastIndex, onClick = {
+                                    edit = false; model.reorderQueue(index, index + 1)
+                                }, modifier = Modifier.apiHelp(ApiTopic.QUEUE))
+                                DropdownMenuItem(text = { Text("移出队列") }, onClick = {
+                                    edit = false; model.removeQueue(index)
+                                }, modifier = Modifier.apiHelp(ApiTopic.QUEUE))
+                            }
                         }
                     }
                 }

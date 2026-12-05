@@ -1,6 +1,8 @@
 package com.rcst20.currentmusic.engine
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,12 +76,13 @@ internal data class Loaded<T>(val data: T? = null, val pending: Boolean = true, 
 
 @Composable
 internal fun <T> Load(key: Any?, retry: Int, fetch: suspend () -> T): Loaded<T> =
-    produceState(Loaded<T>(), key, retry) {
-        value = Loaded()
-        value = try { Loaded(fetch(), pending = false) }
-        catch (error: CancellationException) { throw error }
-        catch (error: ApiError) { Loaded(pending = false, error = error.message ?: "读取失败") }
-    }.value
+    androidx.compose.runtime.key(key, retry) {
+        produceState(Loaded<T>()) {
+            value = try { Loaded(fetch(), pending = false) }
+            catch (error: CancellationException) { throw error }
+            catch (error: ApiError) { Loaded(pending = false, error = error.message ?: "读取失败") }
+        }.value
+    }
 
 @Composable
 internal fun PlatformTabs(provider: Provider, change: (Provider) -> Unit, options: List<Provider> = Provider.entries) {
@@ -326,7 +329,7 @@ internal fun PlatformAccountPage(provider: Provider, user: User?, model: EngineV
             finally { request = false }
         }
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (state.pending || state.error != null) {
             LoadNotice(state.pending, state.error) { refresh++ }
         }

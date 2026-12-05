@@ -1,6 +1,9 @@
 package com.rcst20.currentmusic.engine
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -101,7 +104,7 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
     if (sharedOpen) SharedPlaylistDialog({ sharedOpen = false }) { sharedOpen = false; open(it) }
     if (user == null) {
         GlassPanel(Modifier.fillMaxWidth().padding(12.dp)) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(painterResource(R.drawable.ic_library), null, tint = MaterialTheme.colorScheme.primary)
                 Text("登录后查看账号中的歌单和收藏。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(onClick = login, modifier = Modifier.apiHelp(ApiTopic.LOGIN)) { ActionLabel(R.drawable.ic_login, "登录") }
@@ -146,11 +149,8 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
     }
     val key = listOf(client, provider, source, effectiveSource, libraryRevision)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val columns = when {
-            maxWidth >= 710.dp -> 3
-            maxWidth >= 360.dp -> 2
-            else -> 1
-        }
+        val cardWidth = 180.dp * LocalDensity.current.fontScale.coerceIn(1f, 2f)
+        val columns = (maxWidth / cardWidth).toInt().coerceIn(1, 3)
         val lists = if (!favorites && effectiveSource != null) libraryPages(key to listRevision, CloudPlaylist::id) { offset ->
             client.playlists(provider, requireNotNull(effectiveSource), offset)
         } else null

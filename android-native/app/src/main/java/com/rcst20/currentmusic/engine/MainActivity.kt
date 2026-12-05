@@ -13,6 +13,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Box
@@ -66,6 +70,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
@@ -228,10 +233,10 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
         account.user?.let { preferences.edit().putBoolean("welcome.${it.id}", true).apply() }
         route = null; tab = MainTab.PROFILE
     }
-    val subpage = playerOpen || route != null || entry != null || playlist != null
+    val subpage = route != null || entry != null || playlist != null
 
     LaunchedEffect(now.track) { if (now.track == null) playerOpen = false }
-    BackHandler(enabled = subpage, onBack = back)
+    BackHandler(enabled = !playerOpen && subpage, onBack = back)
 
     MaterialTheme(colorScheme = if (dark) Dark else Light, shapes = EngineShapes, typography = EngineTypography) {
         val helpTopic = when {
@@ -256,8 +261,9 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
                     containerColor = Color.Transparent,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     bottomBar = {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                            if (!playerOpen && now.track != null) {
+                        val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                        if (!playerOpen && !keyboardVisible && (!subpage || now.track != null)) Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                            if (now.track != null) {
                                 MiniPlayer(now, model, open = { playerOpen = true }, login = login,
                                     qqAuthorized = qq.authorized, loggedIn = account.user != null, withNavigation = !subpage)
                             }
@@ -266,7 +272,7 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
                                     .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
                                     artwork = now.track?.artwork.orEmpty()) {
                                     NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp,
-                                        windowInsets = WindowInsets(0, 0, 0, 0), modifier = Modifier.height(if (LocalDensity.current.fontScale > 1.2f) 88.dp else 70.dp)) {
+                                        windowInsets = WindowInsets(0, 0, 0, 0), modifier = Modifier.heightIn(min = 64.dp)) {
                                         MainTab.entries.forEach { destination ->
                                             NavigationBarItem(
                                                 selected = tab == destination,
@@ -294,99 +300,102 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
                         }
                     }
                 ) { padding ->
-                    if (playerOpen && now.track != null) {
-                        Box(Modifier.fillMaxSize().padding(padding)) {
+                    PlayerHost(expanded = playerOpen && now.track != null, player = {
+                        BackHandler(onBack = back)
+                        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                             NowPlayingScreen(now, model, account.user != null, qq.authorized, back, login, trackActions)
                         }
-                    } else Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-                        Column(Modifier.widthIn(max = 900.dp).fillMaxSize()) {
-                            val title = when {
-                                entry != null -> entry?.category?.label.orEmpty()
-                                playlist != null -> if (playlist?.sharedView == true) "分享歌单" else "歌单"
-                                route == Subpage.SEARCH -> "搜索"
-                                route == Subpage.ACCOUNT -> "账号与安全"
-                                route == Subpage.WELCOME -> "欢迎使用"
-                                route == Subpage.DEVICES -> "设备管理"
-                                route == Subpage.SETTINGS -> "设置"
-                                route == Subpage.PLATFORM -> binding.label
-                                tab == MainTab.HOME -> stringResource(R.string.app_name)
-                                else -> tab.label
-                            }
-                            GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-                                Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 3.dp, bottom = 3.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (subpage) FilledTonalIconButton(onClick = back, modifier = Modifier.apiHelp()) { Icon(painterResource(R.drawable.ic_back), "返回") }
-                                    Text(title, style = MaterialTheme.typography.titleLarge,
-                                        modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    if (!subpage) {
-                                        FilledTonalIconButton(onClick = { openSearch("") }, modifier = Modifier.apiHelp(ApiTopic.platform(catalog.provider))) { Icon(painterResource(R.drawable.ic_search), "搜索") }
-                                        IconButton(onClick = { route = Subpage.SETTINGS }, modifier = Modifier.apiHelp(ApiTopic.THEME)) { Icon(painterResource(R.drawable.ic_settings), "设置") }
+                    }) {
+                        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+                            Column(Modifier.widthIn(max = 900.dp).fillMaxSize()) {
+                                val title = when {
+                                    entry != null -> entry?.category?.label.orEmpty()
+                                    playlist != null -> if (playlist?.sharedView == true) "分享歌单" else "歌单"
+                                    route == Subpage.SEARCH -> "搜索"
+                                    route == Subpage.ACCOUNT -> "账号与安全"
+                                    route == Subpage.WELCOME -> "欢迎使用"
+                                    route == Subpage.DEVICES -> "设备管理"
+                                    route == Subpage.SETTINGS -> "设置"
+                                    route == Subpage.PLATFORM -> binding.label
+                                    tab == MainTab.HOME -> stringResource(R.string.app_name)
+                                    else -> tab.label
+                                }
+                                GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 3.dp, bottom = 3.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        if (subpage) FilledTonalIconButton(onClick = back, modifier = Modifier.apiHelp()) { Icon(painterResource(R.drawable.ic_back), "返回") }
+                                        Text(title, style = MaterialTheme.typography.titleLarge,
+                                            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (!subpage) {
+                                            if (tab != MainTab.HOME) FilledTonalIconButton(onClick = { openSearch("") }, modifier = Modifier.apiHelp(ApiTopic.platform(catalog.provider))) { Icon(painterResource(R.drawable.ic_search), "搜索") }
+                                            IconButton(onClick = { route = Subpage.SETTINGS }, modifier = Modifier.apiHelp(ApiTopic.THEME)) { Icon(painterResource(R.drawable.ic_settings), "设置") }
+                                        }
                                     }
                                 }
-                            }
-                            val catalogEntry = entry
-                            val cloudPlaylist = playlist
-                            when {
-                                catalogEntry != null -> CatalogDetailPage(catalogEntry, model, trackActions)
-                                cloudPlaylist != null -> CloudDetailPage(cloudPlaylist, model, actions = { track ->
-                                    if (account.user == null) login() else {
-                                        favoriteSource = if (cloudPlaylist.aggregate) "aggregate" else "native"
-                                        trackMenu = track
+                                val catalogEntry = entry
+                                val cloudPlaylist = playlist
+                                when {
+                                    catalogEntry != null -> CatalogDetailPage(catalogEntry, model, trackActions)
+                                    cloudPlaylist != null -> CloudDetailPage(cloudPlaylist, model, actions = { track ->
+                                        if (account.user == null) login() else {
+                                            favoriteSource = if (cloudPlaylist.aggregate) "aggregate" else "native"
+                                            trackMenu = track
+                                        }
+                                    }, deleted = { playlist = null }, login = login)
+                                    route == Subpage.SEARCH -> SearchPanel(catalog, searchSeed, model, { entry = it }, trackActions, openHome)
+                                    route == Subpage.ACCOUNT -> account.user?.let { user ->
+                                        AccountCenter(user, account.revision, model, accountInitial, authorization,
+                                            welcome = { route = Subpage.WELCOME },
+                                            authorizationDone = { authorization = null; accountInitial = AccountSection.OVERVIEW })
                                     }
-                                }, deleted = { playlist = null }, login = login)
-                                route == Subpage.SEARCH -> SearchPanel(catalog, searchSeed, model, { entry = it }, trackActions, openHome)
-                                route == Subpage.ACCOUNT -> account.user?.let { user ->
-                                    AccountCenter(user, account.revision, model, accountInitial, authorization,
-                                        welcome = { route = Subpage.WELCOME },
-                                        authorizationDone = { authorization = null; accountInitial = AccountSection.OVERVIEW })
-                                }
-                                route == Subpage.WELCOME -> account.user?.let { user ->
-                                    WelcomePage(user, security = {
-                                        preferences.edit().putBoolean("welcome.${user.id}", true).apply()
-                                        accountInitial = AccountSection.SECURITY; route = Subpage.ACCOUNT
-                                    }, complete = finishWelcome)
-                                }
-                                route == Subpage.DEVICES -> DevicesPage(account.user, model)
-                                route == Subpage.PLATFORM -> PlatformAccountPage(binding, account.user, model)
-                                route == Subpage.SETTINGS -> SettingsPage(model, theme, {
-                                    theme = it
-                                    preferences.edit().putString("theme", it.name).apply()
-                                }, glass = glass, changeGlass = {
-                                    glass = it
-                                    preferences.edit().putBoolean("glass_effects", it).apply()
-                                }, signedIn = account.user != null, openAccount = openAccount, openDevices = {
-                                    devicesFromSettings = true
-                                    route = Subpage.DEVICES
-                                }, openPlatform = { binding = it; route = Subpage.PLATFORM })
-                                tab == MainTab.HOME -> HomePage(catalog.provider, account.user, model, { openSearch("") }, { entry = it },
-                                    library = { tab = MainTab.LIBRARY }, discover = { showCommunity = false; tab = MainTab.DISCOVER },
-                                    actions = trackActions)
-                                tab == MainTab.DISCOVER -> Column(Modifier.fillMaxSize()) {
-                                    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        FilterChip(!showCommunity, { showCommunity = false },
-                                            { ActionLabel(R.drawable.ic_explore, "音乐") }, modifier = Modifier.apiHelp(ApiTopic.platform(catalog.provider)))
-                                        FilterChip(showCommunity, { showCommunity = true },
-                                            { ActionLabel(R.drawable.ic_messages, "动态") }, modifier = Modifier.apiHelp(ApiTopic.COMMUNITY))
+                                    route == Subpage.WELCOME -> account.user?.let { user ->
+                                        WelcomePage(user, security = {
+                                            preferences.edit().putBoolean("welcome.${user.id}", true).apply()
+                                            accountInitial = AccountSection.SECURITY; route = Subpage.ACCOUNT
+                                        }, complete = finishWelcome)
                                     }
-                                    if (showCommunity) CommunityPage(account.user, model)
-                                    else DiscoverPage(catalog.provider, model, openSearch, { entry = it }, openHome)
-                                }
-                                tab == MainTab.LIBRARY -> libraryState.SaveableStateProvider("library-${account.user?.id ?: 0}") {
-                                    CloudPage(account.user, model, login, { playlist = it }, home = openHome, onBind = {
-                                        binding = it
-                                        route = Subpage.PLATFORM
-                                    }, actions = { track, source ->
-                                        favoriteSource = source
-                                        trackMenu = track
-                                    })
-                                }
-                                tab == MainTab.PROFILE -> Box(Modifier.padding(horizontal = 16.dp)) {
-                                    AccountPanel(account, qq, mode, { model.clearChallenge(); mode = it }, model,
-                                        accountCenter = openAccount,
-                                        editProfile = { accountInitial = AccountSection.PROFILE; route = Subpage.ACCOUNT },
-                                        library = { tab = MainTab.LIBRARY },
-                                        devices = { devicesFromSettings = false; route = Subpage.DEVICES },
-                                        platform = { binding = it; route = Subpage.PLATFORM })
+                                    route == Subpage.DEVICES -> DevicesPage(account.user, model)
+                                    route == Subpage.PLATFORM -> PlatformAccountPage(binding, account.user, model)
+                                    route == Subpage.SETTINGS -> SettingsPage(model, theme, {
+                                        theme = it
+                                        preferences.edit().putString("theme", it.name).apply()
+                                    }, glass = glass, changeGlass = {
+                                        glass = it
+                                        preferences.edit().putBoolean("glass_effects", it).apply()
+                                    }, signedIn = account.user != null, openAccount = openAccount, openDevices = {
+                                        devicesFromSettings = true
+                                        route = Subpage.DEVICES
+                                    }, openPlatform = { binding = it; route = Subpage.PLATFORM })
+                                    tab == MainTab.HOME -> HomePage(catalog.provider, account.user, model, { openSearch("") }, { entry = it },
+                                        library = { tab = MainTab.LIBRARY }, discover = { showCommunity = false; tab = MainTab.DISCOVER },
+                                        actions = trackActions)
+                                    tab == MainTab.DISCOVER -> Column(Modifier.fillMaxSize()) {
+                                        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            FilterChip(!showCommunity, { showCommunity = false },
+                                                { ActionLabel(R.drawable.ic_explore, "音乐") }, modifier = Modifier.apiHelp(ApiTopic.platform(catalog.provider)))
+                                            FilterChip(showCommunity, { showCommunity = true },
+                                                { ActionLabel(R.drawable.ic_messages, "动态") }, modifier = Modifier.apiHelp(ApiTopic.COMMUNITY))
+                                        }
+                                        if (showCommunity) CommunityPage(account.user, model)
+                                        else DiscoverPage(catalog.provider, model, openSearch, { entry = it }, openHome)
+                                    }
+                                    tab == MainTab.LIBRARY -> libraryState.SaveableStateProvider("library-${account.user?.id ?: 0}") {
+                                        CloudPage(account.user, model, login, { playlist = it }, home = openHome, onBind = {
+                                            binding = it
+                                            route = Subpage.PLATFORM
+                                        }, actions = { track, source ->
+                                            favoriteSource = source
+                                            trackMenu = track
+                                        })
+                                    }
+                                    tab == MainTab.PROFILE -> Box(Modifier.padding(horizontal = 16.dp)) {
+                                        AccountPanel(account, qq, mode, { model.clearChallenge(); mode = it }, model,
+                                            accountCenter = openAccount,
+                                            editProfile = { accountInitial = AccountSection.PROFILE; route = Subpage.ACCOUNT },
+                                            library = { tab = MainTab.LIBRARY },
+                                            devices = { devicesFromSettings = false; route = Subpage.DEVICES },
+                                            platform = { binding = it; route = Subpage.PLATFORM })
+                                    }
                                 }
                             }
                         }
@@ -396,6 +405,18 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
                 trackMenu?.let { track -> TrackActions(track, model, favoriteSource) { trackMenu = null } }
             }
         }
+    }
+}
+
+/** Keep the browsing composition (including loaded pages) while only placing the visible screen. */
+@Composable
+private fun PlayerHost(expanded: Boolean, player: @Composable () -> Unit, browse: @Composable () -> Unit) {
+    Layout(content = {
+        Box(Modifier.fillMaxSize()) { browse() }
+        if (expanded) Box(Modifier.fillMaxSize()) { player() }
+    }) { screens, constraints ->
+        val visible = screens.last().measure(constraints)
+        layout(visible.width, visible.height) { visible.placeRelative(0, 0) }
     }
 }
 
@@ -506,10 +527,12 @@ private fun SearchPanel(
             }
         }
     }
-    PlatformLocation(state.provider, home)
-    SearchCategories(state.provider, category) { selected ->
-        category = selected
-        if (selected == Category.SONG && submitted.isNotBlank() && state.query != submitted) model.search(submitted)
+    if (WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
+        PlatformLocation(state.provider, home)
+        SearchCategories(state.provider, category) { selected ->
+            category = selected
+            if (selected == Category.SONG && submitted.isNotBlank() && state.query != submitted) model.search(submitted)
+        }
     }
     if (suggestions.isNotEmpty()) {
         LazyColumn(Modifier.fillMaxSize().testTag("search-suggestions")) {

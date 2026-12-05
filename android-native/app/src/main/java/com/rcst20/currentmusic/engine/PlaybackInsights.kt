@@ -19,18 +19,21 @@ internal fun List<ChorusSegment>.within(duration: Long): List<ChorusSegment> {
     return merged
 }
 
-/** Project only while ExoPlayer reports actual playback, never while buffering or paused. */
+/** Only the progress slider and the active lyric consume this clock. */
 @Composable
-internal fun smoothPlayback(now: NowPlaying): NowPlaying {
-    val position by produceState(now.position, now.position, now.playing, now.loading, now.ready, now.generation) {
-        value = now.position
+internal fun rememberPlaybackPosition(now: NowPlaying): State<Long> {
+    val position = remember(now.generation) { mutableLongStateOf(now.position) }
+    LaunchedEffect(now.generation, now.position, now.duration, now.playing, now.ready, now.loading) {
+        position.longValue = now.position
         if (now.playing && now.ready && !now.loading) {
             val anchor = SystemClock.elapsedRealtime()
-            while (true) withFrameNanos {
-                val elapsed = now.position + SystemClock.elapsedRealtime() - anchor
-                value = if (now.duration > 0) elapsed.coerceAtMost(now.duration) else elapsed
+            while (now.duration <= 0 || position.longValue < now.duration) {
+                withFrameNanos {
+                    val projected = now.position + SystemClock.elapsedRealtime() - anchor
+                    position.longValue = if (now.duration > 0) minOf(projected, now.duration) else projected
+                }
             }
         }
     }
-    return now.copy(position = position)
+    return position
 }

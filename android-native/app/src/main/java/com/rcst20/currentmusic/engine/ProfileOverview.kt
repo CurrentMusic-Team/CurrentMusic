@@ -8,6 +8,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -22,10 +24,10 @@ internal fun ProfileOverview(user: User, state: AccountState, qq: QqState, model
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Box(Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer)
-                    .helpClickable(ApiTopic.PROFILE, onClick = edit), contentAlignment = Alignment.Center) {
+                    .semantics { contentDescription = "编辑个人资料" }.helpClickable(ApiTopic.PROFILE, onClick = edit), contentAlignment = Alignment.Center) {
                     if (user.avatar.matches(Regex("[0-9]+(?:-[0-9a-f]{1,8})?\\.(png|jpg|webp)")))
                         Cover(EngineApi.ROOT.toString() + "/avatar/" + user.avatar, 72.dp)
-                    else Icon(painterResource(R.drawable.ic_user), "编辑个人资料", Modifier.size(32.dp),
+                    else Icon(painterResource(R.drawable.ic_user), null, Modifier.size(32.dp),
                         tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
                 Column(Modifier.weight(1f)) {
@@ -39,7 +41,7 @@ internal fun ProfileOverview(user: User, state: AccountState, qq: QqState, model
                     Icon(painterResource(R.drawable.ic_chevron), "编辑个人资料")
                 }
             }
-            Text(user.bio.ifBlank { "从一首喜欢的歌开始。" }, style = MaterialTheme.typography.bodyMedium,
+            if (user.bio.isNotBlank()) Text(user.bio, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

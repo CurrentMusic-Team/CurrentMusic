@@ -1,5 +1,7 @@
 package com.rcst20.currentmusic.engine
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -39,21 +41,23 @@ internal fun PlayModeButton(state: QueueState, model: EngineViewModel, label: Bo
         if (label) Text(title, style = MaterialTheme.typography.labelLarge)
     }
     if (menu) GlassSheet(onDismissRequest = { menu = false }) {
-        Text("播放顺序与心动续播", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(20.dp))
-        ListItem(headlineContent = { Text(if (state.heart) "关闭心动模式" else "开启心动模式") },
-            supportingContent = { Text("网易云需绑定本人账号；酷狗使用漫游推荐。QQ 与 B 站暂无对应续播接口。") },
-            leadingContent = { Icon(painterResource(R.drawable.ic_heart), null) },
-            modifier = Modifier.helpClickable(ApiTopic.HEART) { model.setHeart(!state.heart); menu = false })
-        PlayMode.entries.forEach { mode ->
-            ListItem(headlineContent = { Text(mode.label) }, leadingContent = { Icon(painterResource(mode.icon), null) },
-                trailingContent = { if (mode == state.mode) RadioButton(true, null) },
-                modifier = Modifier.helpClickable(ApiTopic.QUEUE) {
-                    model.setMode(mode)
-                    menu = false
-                })
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            Text("播放顺序与心动续播", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(20.dp))
+            ListItem(headlineContent = { Text(if (state.heart) "关闭心动模式" else "开启心动模式") },
+                supportingContent = { Text("网易云需绑定本人账号；酷狗使用漫游推荐。QQ 与 B 站暂无对应续播接口。") },
+                leadingContent = { Icon(painterResource(R.drawable.ic_heart), null) },
+                modifier = Modifier.helpClickable(ApiTopic.HEART) { model.setHeart(!state.heart); menu = false })
+            PlayMode.entries.forEach { mode ->
+                ListItem(headlineContent = { Text(mode.label) }, leadingContent = { Icon(painterResource(mode.icon), null) },
+                    trailingContent = { if (mode == state.mode) RadioButton(true, null) },
+                    modifier = Modifier.helpClickable(ApiTopic.QUEUE) {
+                        model.setMode(mode)
+                        menu = false
+                    })
+            }
+            ListItem(headlineContent = { Text("如何调用它？") }, leadingContent = { Icon(painterResource(R.drawable.ic_book), null) },
+                modifier = Modifier.helpClickable(ApiTopic.HEART) { menu = false; context.openApiDocs(ApiTopic.HEART) })
+            Spacer(Modifier.navigationBarsPadding().height(12.dp))
         }
-        ListItem(headlineContent = { Text("如何调用它？") }, leadingContent = { Icon(painterResource(R.drawable.ic_book), null) },
-            modifier = Modifier.helpClickable(ApiTopic.HEART) { menu = false; context.openApiDocs(ApiTopic.HEART) })
-        Spacer(Modifier.navigationBarsPadding().height(12.dp))
     }
 }

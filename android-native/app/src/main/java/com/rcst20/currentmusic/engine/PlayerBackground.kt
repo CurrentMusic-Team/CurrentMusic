@@ -132,9 +132,11 @@ internal fun BoxScope.PlayerBackground(track: Track, playing: Boolean, appearanc
         appearance.image.takeIf { it.matches(Regex("player-background-[a-f0-9-]+\\.jpg")) }?.let { File(context.filesDir, it) }
     } else track.artwork.toHttpUrlOrNull()?.takeIf { it.isHttps && it.username.isBlank() && it.password.isBlank() }?.toString()
     val amount = if (glass) appearance.blur else 0f
-    val request = remember(source, amount) {
-        ImageRequest.Builder(context).data(source).size(if (amount > 0) 192 else 1200).allowHardware(false)
-            .apply { if (Build.VERSION.SDK_INT < 31 && amount > 0) transformations(BackdropBlur((amount / 8).toInt().coerceIn(1, 12))) }.build()
+    val imageSize = if (amount > 0) 192 else 1200
+    val softwareRadius = if (Build.VERSION.SDK_INT < 31 && amount > 0) (amount / 8).toInt().coerceIn(1, 12) else 0
+    val request = remember(context, source, imageSize, softwareRadius) {
+        ImageRequest.Builder(context).data(source).size(imageSize).allowHardware(false)
+            .apply { if (softwareRadius > 0) transformations(BackdropBlur(softwareRadius)) }.build()
     }
     AsyncImage(request, null, contentScale = ContentScale.Crop,
         modifier = Modifier.matchParentSize().then(if (Build.VERSION.SDK_INT >= 31 && amount > 0) Modifier.blur((amount * 0.65f).dp) else Modifier))
