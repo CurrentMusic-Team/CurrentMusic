@@ -44,6 +44,7 @@ internal fun NowPlayingScreen(
         ArtworkMist(track.artwork)
         val wide = maxWidth >= 720.dp
         val short = !wide && (maxHeight < 740.dp || LocalDensity.current.fontScale > 1.3f)
+        val shortCoverHeight = if (maxHeight < 520.dp) 180.dp else 260.dp
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
@@ -76,7 +77,7 @@ internal fun NowPlayingScreen(
                     }
                 } else if (short) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
-                        Box(Modifier.fillMaxWidth().height(if (maxHeight < 520.dp) 180.dp else 260.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxWidth().height(shortCoverHeight), contentAlignment = Alignment.Center) {
                             if (lyrics && canShowLyrics) LyricPage(track, now.position, model)
                             else PlayerCover(track)
                         }
