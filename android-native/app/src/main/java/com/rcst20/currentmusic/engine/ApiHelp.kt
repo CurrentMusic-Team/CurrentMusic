@@ -169,9 +169,11 @@ internal fun Modifier.apiHelp(topic: ApiTopic = LocalApiTopic.current): Modifier
 
 /** Clickable rows use Compose's gesture arbitration so nested buttons keep their own help topic. */
 @Composable
-internal fun Modifier.helpClickable(topic: ApiTopic = LocalApiTopic.current, onClick: () -> Unit): Modifier {
+internal fun Modifier.helpClickable(topic: ApiTopic = LocalApiTopic.current, onClickLabel: String? = null,
+    onClick: () -> Unit): Modifier {
     val show = LocalHelpMenu.current
     return semantics {
         customActions = listOf(CustomAccessibilityAction("如何调用它？") { show(topic); true })
-    }.combinedClickable(onClick = onClick, onLongClickLabel = "如何调用它？", onLongClick = { show(topic) })
+    }.combinedClickable(onClick = onClick, onClickLabel = onClickLabel,
+        onLongClickLabel = "如何调用它？", onLongClick = { show(topic) })
 }

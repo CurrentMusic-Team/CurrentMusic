@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -15,6 +17,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -86,11 +92,15 @@ internal fun NowPlayingScreen(
                 Column(Modifier.weight(1f).then(deckHeight).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         if (!split && lyrics) {
-                            key(track.key) { LyricPage(track, position, model, lyricRequest, document) }
+                            GlassPanel(Modifier.fillMaxSize().padding(vertical = 8.dp), artwork = track.artwork) {
+                                key(track.key) { LyricPage(track, position, model, lyricRequest, document) }
+                            }
                         } else CoverPane(track, snapshot)
                     }
-                    PlayerTransport(snapshot, position, model, queue, loggedIn, qqAuthorized, login,
-                        openQueue = { sheet = PlayerSheet.QUEUE })
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        PlayerTransport(snapshot, position, model, queue, loggedIn, qqAuthorized, login,
+                            openQueue = { sheet = PlayerSheet.QUEUE }, compact = maxWidth < 420.dp)
+                    }
                 }
                 if (split) {
                     GlassPanel(Modifier.weight(1f).fillMaxHeight().padding(vertical = 8.dp)) {
@@ -108,7 +118,7 @@ internal fun NowPlayingScreen(
                 PlayerOption("收藏与歌单", R.drawable.ic_heart, ApiTopic.FAVORITES) { sheet = null; actions(track) }
                 PlayerOption("播放音质 · " + playbackQuality(snapshot, track), R.drawable.ic_quality, ApiTopic.QUALITY) { sheet = PlayerSheet.QUALITY }
                 PlayerOption("播放背景 · " + appearance.mode.label, R.drawable.ic_disc, ApiTopic.PLAYER_BACKGROUND) { sheet = PlayerSheet.BACKGROUND }
-                PlayerOption(if (queue.sleepRemainingMs > 0) "定时关闭 · ${queue.sleepLabel}" else queue.sleepLabel, R.drawable.ic_clock, ApiTopic.SLEEP) { sheet = PlayerSheet.SLEEP }
+                PlayerOption(if (queue.sleepRemainingMs > 0 || queue.sleepWaiting) "定时关闭 · ${queue.sleepLabel}" else queue.sleepLabel, R.drawable.ic_clock, ApiTopic.SLEEP) { sheet = PlayerSheet.SLEEP }
                 listOfNotNull(snapshot.notice, queue.notice, snapshot.stream?.sourceTitle).filter(String::isNotBlank).distinct().forEach {
                     Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
                 }
@@ -125,7 +135,7 @@ internal fun NowPlayingScreen(
 @Composable
 private fun PlayerOption(label: String, icon: Int, topic: ApiTopic, open: () -> Unit) {
     ListItem(headlineContent = { Text(label) }, leadingContent = { Icon(painterResource(icon), null) },
-        modifier = Modifier.fillMaxWidth().helpClickable(topic, open))
+        modifier = Modifier.fillMaxWidth().helpClickable(topic, onClick = open))
 }
 
 private fun playbackQuality(now: NowPlaying, track: Track): String {
@@ -171,26 +181,24 @@ private fun CoverPane(track: Track, now: NowPlaying) {
 @Composable
 private fun PlayerTransport(
     now: NowPlaying, position: State<Long>, model: EngineViewModel, queue: QueueState,
-    loggedIn: Boolean, qqAuthorized: Boolean, login: () -> Unit, openQueue: () -> Unit
+    loggedIn: Boolean, qqAuthorized: Boolean, login: () -> Unit, openQueue: () -> Unit, compact: Boolean
 ) {
     Column(Modifier.widthIn(max = 520.dp).fillMaxWidth()) {
-        val notice = now.notice ?: queue.notice
-        if (!notice.isNullOrBlank()) Text(notice, style = MaterialTheme.typography.bodySmall,
-            color = if (!now.loading && now.stream == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        PlaybackSeekBar(now, position, model)
+        val notice = now.notice?.takeIf(String::isNotBlank) ?: queue.notice?.takeIf(String::isNotBlank)
+        val error = if (now.notice?.isNotBlank() == true) now.noticeError else queue.noticeError
+        Box(Modifier.fillMaxWidth().heightIn(min = 18.dp), contentAlignment = Alignment.CenterStart) {
+            if (notice != null) Text(notice, style = MaterialTheme.typography.bodySmall,
+                color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        PlaybackSeekBar(now, position, model, compact = compact)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             PlayModeButton(queue, model)
-            IconButton(onClick = { model.move(-1) }, enabled = queue.canPrevious, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
-                Icon(painterResource(R.drawable.ic_previous), "上一首", Modifier.size(28.dp))
-            }
+            PreviousButton(now, queue, model, 28.dp)
             PlaybackToggle(now, model, loggedIn, qqAuthorized, login, 60.dp)
-            IconButton(onClick = { model.move(1) }, enabled = queue.canNext, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
-                Icon(painterResource(R.drawable.ic_next), "下一首", Modifier.size(28.dp))
-            }
-            IconButton(onClick = openQueue, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
-                Icon(painterResource(R.drawable.ic_library), "播放队列，共 ${queue.tracks.size} 首")
-            }
+            NextButton(now, queue, model, 28.dp)
+            QueueButton(queue, openQueue)
         }
     }
 }
@@ -199,7 +207,7 @@ private fun PlayerTransport(
 @Composable
 private fun QualitySheet(now: NowPlaying, track: Track, model: EngineViewModel, close: () -> Unit) {
     GlassSheet(onDismissRequest = close) {
-        LazyColumn(Modifier.heightIn(max = 540.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.heightIn(max = 540.dp).selectableGroup(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 Text("播放音质", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
                 Text("所选档位将保存为当前账号的默认音质。切换到不支持该档位的平台时使用自动音质。",
@@ -215,9 +223,10 @@ private fun QualitySheet(now: NowPlaying, track: Track, model: EngineViewModel, 
                     selected -> "已选择"
                     else -> ""
                 }
-                Surface(onClick = { close(); model.quality(tier) }, enabled = available,
-                    color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth().apiHelp(ApiTopic.QUALITY)) {
+                Surface(color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth().selectable(selected, enabled = available, role = Role.RadioButton) {
+                        close(); model.quality(tier)
+                    }.apiHelp(ApiTopic.QUALITY)) {
                     Row(Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         RadioButton(selected, onClick = null, enabled = available)

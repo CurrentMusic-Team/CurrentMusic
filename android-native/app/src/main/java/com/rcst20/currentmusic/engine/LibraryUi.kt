@@ -255,7 +255,7 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
 
 @Composable
 private fun PlaylistCard(playlist: CloudPlaylist, modifier: Modifier = Modifier, open: () -> Unit) {
-    BoxWithConstraints(modifier.glassCard().helpClickable(ApiTopic.PLAYLIST_DETAIL, open).padding(9.dp)) {
+    BoxWithConstraints(modifier.glassCard().helpClickable(ApiTopic.PLAYLIST_DETAIL, onClick = open).padding(9.dp)) {
         val coverSize = minOf(maxWidth, 180.dp)
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Cover(playlist.cover, coverSize, Modifier.align(Alignment.CenterHorizontally))

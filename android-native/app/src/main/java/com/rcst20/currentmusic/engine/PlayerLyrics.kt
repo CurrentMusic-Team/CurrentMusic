@@ -49,12 +49,20 @@ internal fun parseLyrics(data: JSONObject): LyricDocument {
         data.optBoolean("instrumental"), data.value("message"))
 }
 
-internal fun LyricDocument.sourceLabel(): String = when {
-    instrumental -> "纯音乐"
-    source == "ncm:yrc" && wordLevel -> "网易云官方 YRC · 逐字"
-    source.startsWith("lddc:") -> "LDDC 复核匹配 · ${if (wordLevel) "逐字" else "逐行"}"
-    lines.any { it.estimated } -> "网易云 LRC · 估算逐字"
-    lines.isEmpty() -> "暂无可用歌词"
-    wordLevel -> "平台逐字歌词"
-    else -> "逐行歌词"
+internal fun LyricDocument.sourceLabel(): String {
+    val estimated = lines.any { it.estimated }
+    return when {
+        instrumental -> "纯音乐"
+        estimated -> when {
+            source == "ncm:yrc" -> "网易云官方 YRC · 含估算逐字"
+            source.startsWith("lddc:") -> "LDDC 复核匹配 · 含估算逐字"
+            source == "ncm:lrc" -> "网易云 LRC · 估算逐字"
+            else -> "平台歌词 · 含估算逐字"
+        }
+        source == "ncm:yrc" && wordLevel -> "网易云官方 YRC · 逐字"
+        source.startsWith("lddc:") -> "LDDC 复核匹配 · ${if (wordLevel) "逐字" else "逐行"}"
+        lines.isEmpty() -> "暂无可用歌词"
+        wordLevel -> "平台逐字歌词"
+        else -> "逐行歌词"
+    }
 }

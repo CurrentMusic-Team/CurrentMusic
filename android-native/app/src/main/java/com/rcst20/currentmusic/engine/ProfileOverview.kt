@@ -97,7 +97,7 @@ private fun ProfileFact(label: String, value: String, modifier: Modifier) {
 
 @Composable
 private fun ProfileShortcut(title: String, detail: String, icon: Int, topic: ApiTopic, modifier: Modifier, click: () -> Unit) {
-    Column(modifier.glassCard().helpClickable(topic, click).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier.glassCard().helpClickable(topic, onClick = click).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.primary)
         Text(title, style = MaterialTheme.typography.titleSmall)
         Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -116,5 +116,5 @@ private fun ProfileRow(title: String, detail: String, icon: Int, topic: ApiTopic
         leadingContent = { Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.primary) },
         trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(18.dp)) },
         colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-        modifier = Modifier.helpClickable(topic, click))
+        modifier = Modifier.helpClickable(topic, onClick = click))
 }

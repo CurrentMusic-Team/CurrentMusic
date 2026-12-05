@@ -151,6 +151,7 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
     var trackMenu by remember(account.revision) { mutableStateOf<Track?>(null) }
     var favoriteSource by remember(account.revision) { mutableStateOf("auto") }
     val libraryState = rememberSaveableStateHolder()
+    val playerState = rememberSaveableStateHolder()
     var searchSeed by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf(AuthMode.PASSWORD) }
     var binding by rememberSaveable { mutableStateOf(Provider.NETEASE) }
@@ -235,7 +236,9 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
     }
     val subpage = route != null || entry != null || playlist != null
 
-    LaunchedEffect(now.track) { if (now.track == null) playerOpen = false }
+    LaunchedEffect(now.track, account.checking) {
+        if (!account.checking && now.track == null) playerOpen = false
+    }
     BackHandler(enabled = !playerOpen && subpage, onBack = back)
 
     MaterialTheme(colorScheme = if (dark) Dark else Light, shapes = EngineShapes, typography = EngineTypography) {
@@ -303,7 +306,9 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
                     PlayerHost(expanded = playerOpen && now.track != null, player = {
                         BackHandler(onBack = back)
                         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                            NowPlayingScreen(now, model, account.user != null, qq.authorized, back, login, trackActions)
+                            playerState.SaveableStateProvider("player") {
+                                NowPlayingScreen(now, model, account.user != null, qq.authorized, back, login, trackActions)
+                            }
                         }
                     }) {
                         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {

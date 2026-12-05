@@ -76,7 +76,7 @@ internal class EngineViewModel(app: Application) : AndroidViewModel(app) {
     fun playbackQueue() = runtime.playbackQueue()
     fun quality(tier: String) = runtime.quality(tier)
     fun toggle() = runtime.toggle()
-    fun move(direction: Int) = runtime.move(direction)
+    fun move(direction: Int, start: Boolean = true) = runtime.move(direction, start)
     fun seek(position: Long) = runtime.seek(position)
     fun openQq() = runtime.openQq()
     fun startQq(channel: String) = runtime.startQq(channel)

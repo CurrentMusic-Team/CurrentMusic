@@ -84,7 +84,7 @@ internal fun HomePage(provider: Provider, user: User?, model: EngineViewModel, s
 
 @Composable
 private fun HomeShortcut(title: String, subtitle: String, icon: Int, topic: ApiTopic, modifier: Modifier, click: () -> Unit) {
-    Column(modifier.glassCard().helpClickable(topic, click).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier.glassCard().helpClickable(topic, onClick = click).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.primary)
         Text(title, style = MaterialTheme.typography.titleMedium)
         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

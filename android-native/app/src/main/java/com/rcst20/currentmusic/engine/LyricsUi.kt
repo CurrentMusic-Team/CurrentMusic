@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.lerp
@@ -16,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
@@ -69,7 +71,7 @@ internal fun LyricPage(track: Track, clock: State<Long>, model: EngineViewModel,
     val offset = request.offset
     val query = request.query
     var options by remember { mutableStateOf(false) }
-    var follow by remember(track.key) { mutableStateOf(true) }
+    var follow by rememberSaveable(track.key) { mutableStateOf(true) }
     val document = result.data
     val lines = document?.lines.orEmpty()
     val current by remember(lines, clock, offset) {
@@ -85,9 +87,15 @@ internal fun LyricPage(track: Track, clock: State<Long>, model: EngineViewModel,
             Text(source ?: if (result.pending) "正在读取歌词" else "歌词",
                 style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            if (!follow && current >= 0) TextButton(onClick = { follow = true }, modifier = Modifier.apiHelp(topic)) { Text("回到当前") }
+            if (offset != 0) Text("偏移 ${if (offset > 0) "+" else ""}$offset ms",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 4.dp))
+            TextButton(onClick = { follow = !follow }, enabled = lines.isNotEmpty(), modifier = Modifier.apiHelp(topic)) {
+                Text(if (follow) "暂停跟随" else "回到当前")
+            }
             IconButton(onClick = { options = true }, modifier = Modifier.apiHelp(topic)) {
-                Icon(painterResource(R.drawable.ic_settings), "歌词偏移与匹配")
+                Icon(painterResource(R.drawable.ic_settings),
+                    if (offset != 0) "歌词偏移与匹配，当前偏移 $offset 毫秒" else "歌词偏移与匹配")
             }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -105,12 +113,13 @@ internal fun LyricPage(track: Track, clock: State<Long>, model: EngineViewModel,
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 itemsIndexed(lines, key = { index, line -> "$index:${line.start}" }) { index, line ->
                     val active = index == current
-                    Column(Modifier.fillMaxWidth().semantics { selected = active }.helpClickable(topic) {
+                    Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
+                        selected = active
+                        if (active) stateDescription = "当前歌词"
+                    }.helpClickable(topic, onClickLabel = "跳转到此句") {
                         val now = model.now.value
-                        if (now.track?.key == track.key && now.connected && now.duration > 0) {
-                            model.seek((line.start - offset).coerceAtLeast(0))
-                            follow = true
-                        }
+                        if (now.track?.key == track.key && now.connected && now.knownDuration() > 0 &&
+                            model.seek((line.start - offset).coerceAtLeast(0))) follow = true
                     }.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         LyricText(line, active, clock, offset)
                         if (line.translation.isNotBlank()) Text(line.translation, style = MaterialTheme.typography.bodyMedium,
@@ -140,9 +149,9 @@ internal fun LyricPage(track: Track, clock: State<Long>, model: EngineViewModel,
     if (options) {
         val fields = remember(query) { query.split('\n', limit = 2) }
         var title by remember(track.key, query) { mutableStateOf(fields[0].ifBlank { track.title }) }
-        var artist by remember(track.key, query) { mutableStateOf(fields.getOrElse(1) { "" }) }
+        var artist by remember(track.key, query) { mutableStateOf(fields.getOrElse(1) { "" }.ifBlank { track.artist }) }
         AlertDialog(onDismissRequest = { options = false }, title = { Text("歌词设置") }, text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).imePadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("${if (offset >= 0) "歌词提前" else "歌词延后"} ${kotlin.math.abs(offset)} ms")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { request.shift(offset - 500) },

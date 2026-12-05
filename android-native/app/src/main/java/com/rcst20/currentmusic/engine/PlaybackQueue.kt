@@ -28,17 +28,29 @@ internal data class QueueState(
     val restoreEnabled: Boolean = true, val defaultQuality: String = "auto",
     val shufflePrevious: Boolean = false, val sleepRemainingMs: Long = 0,
     val sleepFinishCurrent: Boolean = false, val sleepWaiting: Boolean = false,
-    val notice: String? = null, val heart: Boolean = false, val heartBusy: Boolean = false
+    val notice: String? = null, val heart: Boolean = false, val heartBusy: Boolean = false,
+    val noticeError: Boolean = false
 ) {
     val canPrevious get() = tracks.isNotEmpty() && if (mode == PlayMode.SHUFFLE) shufflePrevious
         else index > 0 || mode != PlayMode.ORDER
     val canNext get() = tracks.isNotEmpty() && (index < tracks.lastIndex || mode != PlayMode.ORDER)
     val sleepLabel get() = when {
         sleepWaiting -> "本曲结束后停止"
-        sleepRemainingMs > 0 -> "${(sleepRemainingMs + 999) / 1000 / 60}:${(((sleepRemainingMs + 999) / 1000) % 60).toString().padStart(2, '0')}"
+        sleepRemainingMs > 0 -> {
+            val total = (sleepRemainingMs + 999) / 1000
+            val hours = total / 3600
+            val minutes = (total % 3600) / 60
+            val seconds = total % 60
+            if (hours > 0) "$hours:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"
+            else "$minutes:${seconds.toString().padStart(2, '0')}"
+        }
         else -> "定时关闭"
     }
 }
+
+/** Prefer the player-reported duration, then the catalog duration while a stream is still resolving. */
+internal fun NowPlaying.knownDuration(): Long =
+    duration.takeIf { it > 0 } ?: track?.durationMs?.coerceAtLeast(0) ?: 0
 
 internal data class SavedPlayback(val tracks: List<Track>, val index: Int, val position: Long, val quality: String)
 

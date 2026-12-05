@@ -80,7 +80,7 @@ internal class AccountAction(private val scope: CoroutineScope) {
     ListItem(headlineContent = { Text(title) }, supportingContent = { if (detail.isNotBlank()) Text(detail) },
         leadingContent = { Icon(painterResource(icon), null) }, trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.glassCard().helpClickable(topic, onClick))
+        modifier = Modifier.glassCard().helpClickable(topic, onClick = onClick))
 }
 @Composable internal fun AccountBody(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),

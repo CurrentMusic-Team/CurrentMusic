@@ -1,5 +1,9 @@
 package com.rcst20.currentmusic.engine
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -8,24 +12,33 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 internal fun playbackTime(position: Long): String {
-    val seconds = position.coerceAtLeast(0) / 1000
-    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+    val total = position.coerceAtLeast(0) / 1000
+    val hours = total / 3600
+    val minutes = (total % 3600) / 60
+    val seconds = total % 60
+    return if (hours > 0) "$hours:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"
+    else "$minutes:${seconds.toString().padStart(2, '0')}"
 }
 
 /** Both players use the same authorization and pending-play semantics. */
@@ -34,11 +47,12 @@ internal fun PlaybackToggle(now: NowPlaying, model: EngineViewModel, loggedIn: B
     qqAuthorized: Boolean, login: () -> Unit, size: Dp = 56.dp) {
     val track = now.track ?: return
     val pending = now.loading && now.wantsPlay
+    val active = now.playing || now.wantsPlay
     val (icon, description) = when {
         !loggedIn -> R.drawable.ic_login to "登录播放"
         track.provider == Provider.QQ && !qqAuthorized -> R.drawable.ic_qr to "连接 QQ 音乐"
-        now.playing || pending -> R.drawable.ic_pause to if (pending) "正在加载，点击暂停" else "暂停"
-        now.stream == null && now.notice != null -> R.drawable.ic_play to "重试播放"
+        active -> R.drawable.ic_pause to if (pending) "正在加载，点击暂停" else "暂停"
+        now.stream == null && now.notice != null && now.noticeError -> R.drawable.ic_play to "重试播放"
         else -> R.drawable.ic_play to "播放"
     }
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
@@ -49,9 +63,14 @@ internal fun PlaybackToggle(now: NowPlaying, model: EngineViewModel, loggedIn: B
                 else -> model.toggle()
             }
         }, shape = CircleShape, modifier = Modifier.size((size - 6.dp).coerceAtLeast(48.dp)).apiHelp(ApiTopic.PLAYBACK)) {
-            Icon(painterResource(icon), description, Modifier.size(if (size >= 60.dp) 32.dp else 22.dp))
+            AnimatedContent(targetState = icon, transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "playPauseIcon") { iconResource ->
+                Icon(painterResource(iconResource), description, Modifier.size(if (size >= 60.dp) 32.dp else 22.dp))
+            }
         }
-        if (now.loading) CircularProgressIndicator(Modifier.size(size), strokeWidth = 2.dp)
+        if (now.loading && now.wantsPlay) {
+            CircularProgressIndicator(Modifier.size(size).clearAndSetSemantics {}, strokeWidth = 2.dp)
+        }
     }
 }
 
@@ -60,19 +79,24 @@ internal fun PlaybackToggle(now: NowPlaying, model: EngineViewModel, loggedIn: B
 internal fun PlaybackSeekBar(now: NowPlaying, clock: State<Long>, model: EngineViewModel, compact: Boolean = false) {
     val chorus by model.chorus.collectAsStateWithLifecycle()
     val stream = now.stream
-    val segments = remember(chorus, now.duration, stream?.source, stream?.tier) {
-        if (stream?.source == Provider.NETEASE && stream.tier != "matched" && stream.tier != "legacy")
-            chorus.within(now.duration) else emptyList()
+    val durationMs = now.knownDuration()
+    val segments = remember(chorus, durationMs, stream?.source, stream?.tier) {
+        if (durationMs > 0 && stream?.source == Provider.NETEASE && stream.tier != "matched" && stream.tier != "legacy")
+            chorus.within(durationMs) else emptyList()
     }
-    val enabled = now.duration > 0 && stream != null && now.connected
+    val enabled = durationMs > 0 && stream != null && now.connected
     val description = remember(segments) {
         if (segments.isEmpty()) "播放进度" else "播放进度，副歌 " +
             segments.joinToString("、") { "${playbackTime(it.start)}至${playbackTime(it.end)}" }
     }
-    key(now.generation, now.track?.key, enabled) {
+    key(now.generation, now.track?.key, enabled, durationMs) {
         var preview by remember { mutableStateOf<Float?>(null) }
-        val duration = now.duration.coerceAtLeast(1).toFloat()
-        val shown = (preview ?: clock.value.toFloat()).coerceIn(0f, duration)
+        val range = if (durationMs > 0) durationMs.toFloat() else 1f
+        val shown = (preview ?: clock.value.toFloat()).coerceIn(0f, range)
+        val displayPosition = if (durationMs > 0) shown.toLong() else clock.value
+        val progress = if (durationMs > 0) (shown / durationMs).coerceIn(0f, 1f) else 0f
+        val stateText = if (durationMs > 0) "已播放 ${playbackTime(displayPosition)}，共 ${playbackTime(durationMs)}"
+            else "已播放 ${playbackTime(displayPosition)}，时长未知"
         val input = remember { MutableInteractionSource() }
         LaunchedEffect(input) {
             input.interactions.collect { if (it is DragInteraction.Cancel) preview = null }
@@ -82,35 +106,41 @@ internal fun PlaybackSeekBar(now: NowPlaying, clock: State<Long>, model: EngineV
         fun seekCurrent(target: Long) {
             val current = model.now.value
             if (enabled && current.connected && current.generation == now.generation &&
-                current.track?.key == now.track?.key && current.duration > 0) model.seek(target)
+                current.track?.key == now.track?.key && current.knownDuration() > 0) model.seek(target)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(playbackTime(shown.toLong()), style = timeStyle, color = colors.onSurfaceVariant, maxLines = 1)
-            Slider(value = shown, onValueChange = { preview = it }, interactionSource = input, enabled = enabled,
+            Text(playbackTime(displayPosition), style = timeStyle, color = colors.onSurfaceVariant, maxLines = 1)
+            Slider(value = if (durationMs > 0) shown else 0f, onValueChange = { if (durationMs > 0) preview = it },
+                interactionSource = input, enabled = enabled,
                 onValueChangeFinished = { preview?.let { seekCurrent(it.toLong()) }; preview = null },
-                valueRange = 0f..duration, track = {
+                valueRange = 0f..range, track = {
                     Canvas(Modifier.fillMaxWidth().height(if (compact) 4.dp else 7.dp)) {
                         val round = CornerRadius(size.height / 2)
                         drawRoundRect(colors.surfaceContainerHighest, cornerRadius = round)
-                        val buffered = (now.buffered.toFloat() / duration).coerceIn(0f, 1f)
+                        val buffered = if (durationMs > 0) (now.buffered.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
                         drawRoundRect(colors.primary.copy(alpha = 0.22f), size = Size(size.width * buffered, size.height), cornerRadius = round)
-                        val playedWidth = size.width * (shown / duration)
+                        val playedWidth = size.width * progress
                         drawRoundRect(colors.primary, size = Size(playedWidth, size.height), cornerRadius = round)
                         for (segment in segments) {
-                            val left = size.width * segment.start / duration
-                            val right = size.width * segment.end / duration
+                            val left = size.width * segment.start.toFloat() / durationMs.toFloat()
+                            val right = size.width * segment.end.toFloat() / durationMs.toFloat()
                             drawRoundRect(Color(0xFFD7A235), Offset(left, 0f), Size(right - left, size.height), round)
                             val playedEnd = minOf(right, playedWidth)
                             if (playedEnd > left) drawRoundRect(Color(0xFFFFD879), Offset(left, 0f), Size(playedEnd - left, size.height), round)
                         }
                     }
-                }, modifier = Modifier.weight(1f).semantics { contentDescription = description }.apiHelp(ApiTopic.CHORUS))
-            Text(if (now.duration > 0) playbackTime(now.duration) else "—:—", style = timeStyle, color = colors.onSurfaceVariant, maxLines = 1)
-            if (!compact && segments.isNotEmpty()) {
-                val next = segments.firstOrNull { it.end > shown } ?: segments.first()
-                IconButton(onClick = { seekCurrent(next.start) }, enabled = enabled, modifier = Modifier.apiHelp(ApiTopic.CHORUS)) {
-                    Icon(painterResource(R.drawable.ic_chorus), "播放副歌，从 ${playbackTime(next.start)} 开始")
+                }, modifier = Modifier.weight(1f).semantics {
+                    contentDescription = description
+                    stateDescription = stateText
+                }.apiHelp(ApiTopic.CHORUS))
+            Text(if (durationMs > 0) playbackTime(durationMs) else "—:—", style = timeStyle, color = colors.onSurfaceVariant, maxLines = 1)
+            if (!compact) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                if (segments.isNotEmpty()) {
+                    val next = segments.firstOrNull { it.end > shown } ?: segments.first()
+                    IconButton(onClick = { seekCurrent(next.start) }, enabled = enabled, modifier = Modifier.apiHelp(ApiTopic.CHORUS)) {
+                        Icon(painterResource(R.drawable.ic_chorus), "播放副歌，从 ${playbackTime(next.start)} 开始")
+                    }
                 }
             }
         }
@@ -127,43 +157,31 @@ internal fun MiniPlayer(now: NowPlaying, model: EngineViewModel, open: () -> Uni
     var sleepOpen by rememberSaveable { mutableStateOf(false) }
     val dockInsets = if (withNavigation) Modifier else Modifier.navigationBarsPadding()
     GlassPanel(Modifier.then(dockInsets).widthIn(max = 840.dp).fillMaxWidth()
-        .padding(horizontal = 12.dp, vertical = 4.dp)) {
+        .padding(horizontal = 12.dp, vertical = 4.dp), artwork = track.artwork) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-            val inline = maxWidth >= 640.dp && LocalDensity.current.fontScale <= 1.35f
-            val previousOnTop = inline || maxWidth >= 360.dp
+            val wide = maxWidth >= 640.dp && LocalDensity.current.fontScale <= 1.35f
+            val narrow = maxWidth < 360.dp
             Column {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f).heightIn(min = 54.dp).helpClickable(ApiTopic.PLAYBACK, onClick = open),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Cover(track.artwork, 40.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                            val status = now.notice ?: when {
-                                now.loading -> "正在准备播放"
-                                now.ready && now.stream != null -> listOf(track.artist, qualityName(now.stream.tier, now.stream.source))
-                                    .filter(String::isNotBlank).joinToString(" · ")
-                                else -> track.artist.ifBlank { track.provider.label }
-                            }
-                            Text(status, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-                                color = if (!now.loading && now.stream == null && now.notice != null) MaterialTheme.colorScheme.error
-                                else MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                    MiniInfo(now, queue, track, Modifier.weight(1f), open)
+                    if (wide) {
+                        Box(Modifier.weight(1f)) { PlaybackSeekBar(now, clock, model, compact = true) }
+                        PreviousButton(now, queue, model)
+                        PlaybackToggle(now, model, loggedIn, qqAuthorized, login, 48.dp)
+                        NextButton(now, queue, model)
+                        QueueButton(queue) { queueOpen = true }
+                        PlayModeButton(queue, model)
+                    } else {
+                        if (!narrow) PreviousButton(now, queue, model)
+                        PlaybackToggle(now, model, loggedIn, qqAuthorized, login, 48.dp)
+                        NextButton(now, queue, model)
+                        QueueButton(queue) { queueOpen = true }
                     }
-                    if (inline) Box(Modifier.weight(1f)) { PlaybackSeekBar(now, clock, model, compact = true) }
-                    if (previousOnTop) PreviousButton(queue, model)
-                    PlaybackToggle(now, model, loggedIn, qqAuthorized, login, 48.dp)
-                    IconButton(onClick = { model.move(1) }, enabled = queue.canNext, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
-                        Icon(painterResource(R.drawable.ic_next), "下一首")
-                    }
-                    IconButton(onClick = { queueOpen = true }, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
-                        Icon(painterResource(R.drawable.ic_library), "播放队列，共 ${queue.tracks.size} 首")
-                    }
-                    if (inline) PlayModeButton(queue, model)
                 }
-                if (!inline) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (!previousOnTop) PreviousButton(queue, model)
+                if (!wide) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (narrow) PreviousButton(now, queue, model)
                     Box(Modifier.weight(1f)) { PlaybackSeekBar(now, clock, model, compact = true) }
-                    if (previousOnTop) PlayModeButton(queue, model)
+                    PlayModeButton(queue, model)
                 }
             }
         }
@@ -173,8 +191,48 @@ internal fun MiniPlayer(now: NowPlaying, model: EngineViewModel, open: () -> Uni
 }
 
 @Composable
-private fun PreviousButton(queue: QueueState, model: EngineViewModel) {
-    IconButton(onClick = { model.move(-1) }, enabled = queue.canPrevious, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
-        Icon(painterResource(R.drawable.ic_previous), "上一首")
+private fun MiniInfo(now: NowPlaying, queue: QueueState, track: Track, modifier: Modifier, open: () -> Unit) {
+    val notice = now.notice?.takeIf(String::isNotBlank) ?: queue.notice?.takeIf(String::isNotBlank)
+    val error = if (now.notice?.isNotBlank() == true) now.noticeError else queue.noticeError
+    Row(modifier.heightIn(min = 54.dp).helpClickable(ApiTopic.PLAYBACK, onClickLabel = "展开播放器", onClick = open),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Cover(track.artwork, 40.dp)
+        Column(Modifier.weight(1f)) {
+            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            val status = notice ?: when {
+                now.loading -> "正在准备播放"
+                now.ready && now.stream != null -> listOf(track.artist, qualityName(now.stream.tier, now.stream.source))
+                    .filter(String::isNotBlank).joinToString(" · ")
+                else -> track.artist.ifBlank { track.provider.label }
+            }
+            Text(status, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+                color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { if (notice != null) liveRegion = LiveRegionMode.Polite })
+        }
+        Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(18.dp).rotate(-90f))
+    }
+}
+
+@Composable
+internal fun PreviousButton(now: NowPlaying, queue: QueueState, model: EngineViewModel, iconSize: Dp = 24.dp) {
+    val enabled = queue.canPrevious || (now.track != null && now.position > 4_000)
+    IconButton(onClick = { model.move(-1, start = now.playing || now.loading) }, enabled = enabled,
+        modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
+        Icon(painterResource(R.drawable.ic_previous), "上一首", Modifier.size(iconSize))
+    }
+}
+
+@Composable
+internal fun NextButton(now: NowPlaying, queue: QueueState, model: EngineViewModel, iconSize: Dp = 24.dp) {
+    IconButton(onClick = { model.move(1, start = now.playing || now.loading) }, enabled = queue.canNext,
+        modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
+        Icon(painterResource(R.drawable.ic_next), "下一首", Modifier.size(iconSize))
+    }
+}
+
+@Composable
+internal fun QueueButton(queue: QueueState, open: () -> Unit) {
+    IconButton(onClick = open, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
+        Icon(painterResource(R.drawable.ic_queue), "播放队列，共 ${queue.tracks.size} 首")
     }
 }

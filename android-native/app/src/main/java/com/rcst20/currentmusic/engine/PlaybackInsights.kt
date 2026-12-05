@@ -27,10 +27,11 @@ internal fun rememberPlaybackPosition(now: NowPlaying): State<Long> {
         position.longValue = now.position
         if (now.playing && now.ready && !now.loading) {
             val anchor = SystemClock.elapsedRealtime()
-            while (now.duration <= 0 || position.longValue < now.duration) {
+            val duration = now.knownDuration()
+            while (duration <= 0 || position.longValue < duration) {
                 withFrameNanos {
                     val projected = now.position + SystemClock.elapsedRealtime() - anchor
-                    position.longValue = if (now.duration > 0) minOf(projected, now.duration) else projected
+                    position.longValue = if (duration > 0) minOf(projected, duration) else projected
                 }
             }
         }

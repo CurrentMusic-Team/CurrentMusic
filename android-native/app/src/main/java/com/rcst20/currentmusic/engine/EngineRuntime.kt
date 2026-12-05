@@ -47,7 +47,7 @@ internal data class NowPlaying(
     val playing: Boolean = false, val loading: Boolean = false, val ready: Boolean = false, val wantsPlay: Boolean = false,
     val connected: Boolean = false, val position: Long = 0, val duration: Long = 0,
     val notice: String? = null, val codec: String? = null, val dolby: Boolean = false,
-    val buffered: Long = 0, val generation: Long = 0
+    val buffered: Long = 0, val generation: Long = 0, val noticeError: Boolean = false
 )
 
 internal data class QqState(
@@ -74,6 +74,7 @@ internal class EngineRuntime(
     private var chorusKey = ""
     private var chorusJob: Job? = null
     private val chorusCache = linkedMapOf<String, Pair<Long, List<ChorusSegment>>>()
+    private val lyricCache = linkedMapOf<String, Pair<Long, LyricDocument>>()
     private val _qq = MutableStateFlow(QqState())
     val qq = _qq.asStateFlow()
     private val browse = BrowseApi(api)
@@ -101,6 +102,9 @@ internal class EngineRuntime(
     var requestConnection: () -> Unit = {}
     private var nextOverride: String? = null
     private var lastCheckpoint = 0L
+    private var lastNonShuffleMode = PlayMode.LIST
+    private var queueNoticeJob: Job? = null
+    private var sessionSignature: Any? = null
     private var heartJob: Job? = null
     private var heartGeneration = 0L
     private var heartMisses = 0
@@ -178,7 +182,8 @@ internal class EngineRuntime(
         serviceAttached = false
         sessionRefresh = {}
         active = null
-        _now.update { it.copy(connected = false, playing = false, loading = false, stream = null, ready = false) }
+        _now.update { it.copy(connected = false, playing = false, loading = false, stream = null, ready = false,
+            notice = "播放服务已断开，点击播放重连", noticeError = true) }
     }
 
     init {
@@ -362,7 +367,15 @@ internal class EngineRuntime(
         return result
     }
 
-    suspend fun lyrics(track: Track, title: String = "", artist: String = "") = browse.lyrics(track, title, artist)
+    suspend fun lyrics(track: Track, title: String = "", artist: String = ""): LyricDocument {
+        val key = "${track.key}|${title.take(200)}|${artist.take(100)}"
+        val clock = SystemClock.elapsedRealtime()
+        lyricCache[key]?.takeIf { clock - it.first < 600_000 }?.let { return it.second }
+        val document = browse.lyrics(track, title, artist)
+        lyricCache[key] = clock to document
+        while (lyricCache.size > 8) lyricCache.remove(lyricCache.keys.first())
+        return document
+    }
 
     suspend fun detail(entry: CatalogEntry, offset: Int) = browse.detail(entry, offset)
 
@@ -475,8 +488,8 @@ internal class EngineRuntime(
         val same = _now.value.track?.key == track.key
         val incoming = (tracks.ifEmpty { listOf(track) }).distinctBy { it.key }
         queue = incoming.take(QueueStore.MAX_TRACKS)
-        _queueState.update { it.copy(notice = if (incoming.size > QueueStore.MAX_TRACKS)
-            "已载入前 ${QueueStore.MAX_TRACKS} 首，队列达到容量上限" else null) }
+        setQueueNotice(if (incoming.size > QueueStore.MAX_TRACKS)
+            "已载入前 ${QueueStore.MAX_TRACKS} 首，队列达到容量上限" else null)
         if (queue.none { it.key == track.key }) queue = (queue.dropLast(1) + track)
         shuffleTrail = mutableListOf(track.key)
         shuffleCursor = 0
@@ -502,6 +515,7 @@ internal class EngineRuntime(
         if (tier == "vivid" || (tier != "auto" && tier !in track.provider.tiers)) return
         _queueState.update { it.copy(defaultQuality = tier) }
         checkpoint()
+        if (tier == _now.value.requested && _now.value.stream != null) return
         play(PlayRequest(track, requested = tier, position = _now.value.position), active?.autoplay ?: _now.value.playing)
     }
 
@@ -527,6 +541,7 @@ internal class EngineRuntime(
 
     fun selectQueue(index: Int, position: Long = 0, start: Boolean = true) {
         heartAdvance = null
+        nextOverride = null
         val track = queue.getOrNull(index) ?: return
         if (_queueState.value.mode == PlayMode.SHUFFLE && track.key != _now.value.track?.key) {
             shuffleTrail = shuffleTrail.take(shuffleCursor + 1).toMutableList().apply { add(track.key) }
@@ -535,9 +550,17 @@ internal class EngineRuntime(
         play(PlayRequest(track, requested = qualityFor(track), position = position.coerceAtLeast(0)), start)
     }
 
-    fun move(direction: Int): Boolean {
+    fun move(direction: Int, start: Boolean = true): Boolean {
         heartAdvance = null
         if (queue.isEmpty()) return false
+        val current = _now.value
+        val currentTrack = current.track
+        if (direction < 0 && currentTrack != null && current.position > 4_000) {
+            if (seek(0)) {
+                if (start && !current.playing) setPlaying(true)
+            } else play(PlayRequest(currentTrack, requested = current.requested, position = 0), start)
+            return true
+        }
         val state = _queueState.value
         val index = queue.indexOfFirst { it.key == _now.value.track?.key }
         val forced = nextOverride?.takeIf { key -> direction > 0 && queue.any { it.key == key } }
@@ -548,7 +571,7 @@ internal class EngineRuntime(
                 shuffleCursor = shuffleTrail.lastIndex
             }
             val track = queue.first { it.key == forced }
-            play(PlayRequest(track, requested = qualityFor(track)))
+            play(PlayRequest(track, requested = qualityFor(track)), start)
             return true
         }
         val target = if (state.mode == PlayMode.SHUFFLE) {
@@ -573,17 +596,23 @@ internal class EngineRuntime(
             (candidate % queue.size + queue.size) % queue.size
         }
         val track = queue.getOrNull(target) ?: return false
-        play(PlayRequest(track, requested = qualityFor(track)))
+        play(PlayRequest(track, requested = qualityFor(track)), start)
         return true
     }
 
-    fun seek(position: Long) {
+    fun seek(position: Long): Boolean {
         heartAdvance = null
-        if (_now.value.duration > 0) {
-            player?.seekTo(position.coerceIn(0, _now.value.duration))
-            _now.update { it.copy(position = position.coerceIn(0, it.duration)) }
-            checkpoint()
-        }
+        val current = _now.value
+        val media = player ?: return false
+        val request = active ?: return false
+        if (!current.connected || current.stream == null || media.currentMediaItem?.mediaId != request.mediaId) return false
+        val duration = current.knownDuration()
+        if (duration <= 0) return false
+        val target = position.coerceIn(0, duration)
+        media.seekTo(target)
+        _now.update { it.copy(position = target) }
+        checkpoint()
+        return true
     }
 
     private fun notifySession() { sessionRefresh() }
@@ -601,16 +630,20 @@ internal class EngineRuntime(
         if (ownerId == user.id && ownerId > 0) return
         ownerId = user.id
         _queueState.value = queueStore.preferences(ownerId).let {
-            if (ownerId > 0) it else it.copy(restoreEnabled = false, notice = "账号未返回稳定 ID，队列恢复暂不可用")
+            if (ownerId > 0) it else it.copy(restoreEnabled = false,
+                notice = "账号未返回稳定 ID，队列恢复暂不可用", noticeError = true)
         }
         val saved = queueStore.read(ownerId)
         if (saved != null) {
-            _queueState.update { it.copy(tracks = saved.tracks, index = saved.index) }
+            _queueState.update { it.copy(tracks = saved.tracks, index = saved.index, notice = null, noticeError = false) }
             val track = saved.tracks[saved.index]
+            val duration = track.durationMs.coerceAtLeast(0)
             shuffleTrail = mutableListOf(track.key)
             shuffleCursor = 0
-            _now.update { it.copy(track = track, requested = saved.quality, position = saved.position,
-                notice = "已恢复队列，点击播放继续", playing = false, loading = false) }
+            _now.update { it.copy(track = track, requested = saved.quality,
+                position = if (duration > 0) saved.position.coerceAtMost(duration) else saved.position,
+                duration = duration, notice = "已恢复队列，点击播放继续", noticeError = false,
+                playing = false, loading = false) }
         }
         notifySession()
     }
@@ -620,6 +653,17 @@ internal class EngineRuntime(
         queueStore.write(ownerId, _queueState.value, _now.value)
     }
 
+    private fun setQueueNotice(text: String?, error: Boolean = false, transient: Boolean = true) {
+        queueNoticeJob?.cancel()
+        _queueState.update { it.copy(notice = text, noticeError = error) }
+        if (text != null && transient && !error) {
+            queueNoticeJob = scope.launch {
+                delay(6_000)
+                _queueState.update { if (it.notice == text) it.copy(notice = null, noticeError = false) else it }
+            }
+        }
+    }
+
     fun setRestoreEnabled(enabled: Boolean) {
         if (ownerId <= 0) return
         _queueState.update { it.copy(restoreEnabled = enabled) }
@@ -627,6 +671,8 @@ internal class EngineRuntime(
     }
 
     fun setMode(mode: PlayMode) {
+        if (_queueState.value.mode == mode) return
+        if (mode != PlayMode.SHUFFLE) lastNonShuffleMode = mode
         _queueState.update { it.copy(mode = mode) }
         shuffleTrail = mutableListOf<String>().apply { _now.value.track?.let { add(it.key) } }
         shuffleCursor = shuffleTrail.lastIndex
@@ -636,15 +682,18 @@ internal class EngineRuntime(
         checkpoint()
     }
 
+    fun disableShuffle() = setMode(lastNonShuffleMode)
+
     fun cycleMode() = setMode(PlayMode.entries[(_queueState.value.mode.ordinal + 1) % PlayMode.entries.size])
 
     fun setHeart(enabled: Boolean) {
         val track = _now.value.track
         if (token == null || (enabled && track?.provider !in listOf(Provider.NETEASE, Provider.KUGOU))) {
-            _queueState.update { it.copy(notice = "心动模式需要登录，且当前歌曲来自网易云或酷狗") }; return
+            setQueueNotice("心动模式需要登录，且当前歌曲来自网易云或酷狗", error = true, transient = false); return
         }
         heartGeneration++; heartJob?.cancel(); heartMisses = 0; heartLastAttempt = 0; heartAdvance = null
-        _queueState.update { it.copy(heart = enabled, heartBusy = false, notice = if (enabled) "心动模式已开启" else "心动模式已关闭") }
+        _queueState.update { it.copy(heart = enabled, heartBusy = false) }
+        setQueueNotice(if (enabled) "心动模式已开启" else "心动模式已关闭")
         if (enabled) { setMode(PlayMode.ORDER); extendHeart(force = true) }
         checkpoint()
     }
@@ -671,17 +720,19 @@ internal class EngineRuntime(
                 val fresh = found.filter { it.key !in existing }.distinctBy { it.key }.take(QueueStore.MAX_TRACKS - queue.size)
                 if (fresh.isEmpty()) {
                     heartMisses++
-                    _queueState.update { it.copy(notice = "心动推荐暂未返回新歌曲${if (heartMisses >= 3) "，请长按顺序按钮重新开启" else ""}") }
+                    setQueueNotice("心动推荐暂未返回新歌曲${if (heartMisses >= 3) "，请长按顺序按钮重新开启" else ""}",
+                        error = true, transient = false)
                 } else {
                     heartMisses = 0; queue = queue + fresh
-                    _queueState.update { it.copy(notice = "心动模式已续上 ${fresh.size} 首") }
+                    setQueueNotice("心动模式已续上 ${fresh.size} 首")
                     notifySession(); checkpoint()
                     if (heartAdvance == _now.value.track?.key && active?.autoplay == true) { heartAdvance = null; move(1) }
                 }
             } catch (error: kotlinx.coroutines.CancellationException) { throw error }
             catch (error: ApiError) {
                 heartMisses++
-                if (revision == _account.value.revision && generation == heartGeneration) _queueState.update { it.copy(notice = error.message ?: "心动续播失败，请检查绑定") }
+                if (revision == _account.value.revision && generation == heartGeneration)
+                    setQueueNotice(error.message ?: "心动续播失败，请检查绑定", error = true, transient = false)
             } finally {
                 if (revision == _account.value.revision && generation == heartGeneration) _queueState.update { it.copy(heartBusy = false) }
             }
@@ -694,15 +745,15 @@ internal class EngineRuntime(
         val current = _now.value.track
         if (current?.key == track.key) return
         if (old < 0 && queue.size >= QueueStore.MAX_TRACKS) {
-            _queueState.update { it.copy(notice = "队列最多保存 ${QueueStore.MAX_TRACKS} 首，请先移除一些曲目") }; return
+            setQueueNotice("队列最多保存 ${QueueStore.MAX_TRACKS} 首，请先移除一些曲目", error = true, transient = false); return
         }
         val list = queue.toMutableList().apply { if (old >= 0) removeAt(old) }
         val currentIndex = list.indexOfFirst { it.key == current?.key }
         if (next && currentIndex >= 0) { list.add(currentIndex + 1, track); nextOverride = track.key } else list.add(track)
         queue = list
-        if (current == null) _now.update { it.copy(track = track, requested = qualityFor(track), notice = "已加入队列，点击播放") }
+        if (current == null) _now.update { it.copy(track = track, requested = qualityFor(track), notice = "已加入队列，点击播放", noticeError = false) }
         updateQueueIndex(_now.value.track)
-        _queueState.update { it.copy(notice = if (next) "已设为下一首播放" else "已加入播放队列") }
+        setQueueNotice(if (next) "已设为下一首播放" else "已加入播放队列")
         notifySession()
         checkpoint()
     }
@@ -713,6 +764,7 @@ internal class EngineRuntime(
         list.add(to, list.removeAt(from))
         queue = list
         updateQueueIndex(_now.value.track)
+        setQueueNotice("已调整队列顺序")
         notifySession()
         checkpoint()
     }
@@ -722,13 +774,28 @@ internal class EngineRuntime(
         if (nextOverride == removed.key) nextOverride = null
         val current = _now.value.track
         val start = active?.autoplay ?: _now.value.playing
+        val removingCurrent = current?.key == removed.key
         queue = queue.toMutableList().apply { removeAt(index) }
-        shuffleTrail = mutableListOf<String>().apply { current?.takeIf { t -> queue.any { it.key == t.key } }?.let { add(it.key) } }
-        shuffleCursor = shuffleTrail.lastIndex
-        shuffleBag.clear()
+        val trailIndex = shuffleTrail.indexOf(removed.key)
+        if (trailIndex >= 0) {
+            shuffleTrail.removeAt(trailIndex)
+            if (trailIndex < shuffleCursor) shuffleCursor--
+        }
+        shuffleBag.removeAll { it == removed.key }
         if (queue.isEmpty()) { clearQueue(); return }
-        if (current?.key == removed.key) selectQueue(index.coerceAtMost(queue.lastIndex), start = start)
-        else { updateQueueIndex(current); notifySession(); checkpoint() }
+        if (removingCurrent) {
+            val nextIndex = index.coerceAtMost(queue.lastIndex)
+            shuffleTrail.clear()
+            shuffleCursor = -1
+            setQueueNotice("已移出队列")
+            selectQueue(nextIndex, start = start)
+        } else {
+            if (shuffleTrail.isEmpty()) current?.let { shuffleTrail.add(it.key) }
+            val cursor = shuffleTrail.indexOfFirst { it == current?.key }
+            shuffleCursor = if (cursor >= 0) cursor else shuffleTrail.lastIndex.coerceAtLeast(0)
+            setQueueNotice("已移出队列")
+            updateQueueIndex(current); notifySession(); checkpoint()
+        }
     }
 
     fun clearQueue() {
@@ -739,6 +806,7 @@ internal class EngineRuntime(
     private fun resetPlayback(clearSaved: Boolean) {
         heartGeneration++; heartJob?.cancel(); heartAdvance = null; heartMisses = 0; heartLastAttempt = 0; heartSeed = ""
         chorusJob?.cancel(); chorusKey = ""; _chorus.value = emptyList()
+        queueNoticeJob?.cancel(); queueNoticeJob = null
         if (clearSaved) queueStore.clear(ownerId) else checkpoint()
         playJob?.cancel()
         startupWatch?.cancel()
@@ -747,7 +815,7 @@ internal class EngineRuntime(
         cancelSleep()
         queue = emptyList()
         shuffleTrail.clear(); shuffleCursor = -1; shuffleBag.clear(); nextOverride = null
-        _queueState.update { it.copy(index = -1, shufflePrevious = false, notice = null, heartBusy = false) }
+        _queueState.update { it.copy(index = -1, shufflePrevious = false, notice = null, noticeError = false, heartBusy = false) }
         player?.stop()
         player?.clearMediaItems()
         _now.update { NowPlaying(connected = it.connected, dolby = it.dolby) }
@@ -779,10 +847,13 @@ internal class EngineRuntime(
     private fun tickSleep() {
         if (sleepEnd == 0L) return
         val left = (sleepEnd - SystemClock.elapsedRealtime()).coerceAtLeast(0)
-        if (left > 0) _queueState.update { it.copy(sleepRemainingMs = left) }
-        else {
+        if (left > 0) {
+            val rounded = ((left + 999) / 1000) * 1000
+            if (rounded != _queueState.value.sleepRemainingMs) _queueState.update { it.copy(sleepRemainingMs = rounded) }
+        } else {
             sleepEnd = 0L
-            if (_queueState.value.sleepFinishCurrent && _now.value.playing) {
+            val current = _now.value
+            if (_queueState.value.sleepFinishCurrent && current.track != null && (current.playing || current.loading)) {
                 _queueState.update { it.copy(sleepRemainingMs = 0, sleepWaiting = true) }
             } else { setPlaying(false); cancelSleep() }
         }
@@ -829,8 +900,8 @@ internal class EngineRuntime(
         player?.clearMediaItems()
         _now.update {
             NowPlaying(track = request.track, requested = request.requested, position = request.position,
-                connected = it.connected, loading = true, wantsPlay = requestedStart, notice = request.fallback, dolby = it.dolby,
-                generation = sequence)
+                duration = request.track.durationMs, connected = it.connected, loading = true, wantsPlay = requestedStart,
+                notice = request.fallback, noticeError = false, dolby = it.dolby, generation = sequence)
         }
         notifySession()
         checkpoint()
@@ -842,15 +913,17 @@ internal class EngineRuntime(
             return
         }
         pendingPlayback = null
-        if (session == null || (request.track.provider == Provider.QQ && qqToken == null) || player == null ||
-            (request.requested == "dolby" && !_now.value.dolby)) {
+        if (session == null || (request.track.provider == Provider.QQ && qqToken == null) || player == null) {
             val text = when {
                 session == null -> "登录流声账号后可以播放"
                 request.track.provider == Provider.QQ && qqToken == null -> "请先扫码登录 QQ 音乐"
-                player == null -> "播放器正在连接，请稍后重试"
-                else -> "当前音频设备无法播放杜比全景声，可选择自动或其他音质"
+                else -> "播放器正在连接，请稍后重试"
             }
             failPlayback(text)
+            return
+        }
+        if (request.requested == "dolby" && !_now.value.dolby) {
+            play(request.copy(requested = "auto", fallback = "当前音频设备不支持杜比全景声，已切换自动音质"), start)
             return
         }
         val supportsDolby = _now.value.dolby && !request.skipDolby
@@ -881,7 +954,7 @@ internal class EngineRuntime(
                 val media = MediaItem.Builder().setMediaId(current.mediaId).setUri(stream.url.toString())
                     .setMediaMetadata(current.track.metadata())
                     .apply { if (stream.dash) setMimeType(MimeTypes.APPLICATION_MPD) }.build()
-                _now.update { it.copy(stream = stream) }
+                _now.update { it.copy(stream = stream, notice = it.notice.takeIf { _ -> it.noticeError }) }
                 val shouldPlay = active?.autoplay == true
                 player?.apply {
                     setMediaItem(media, current.position)
@@ -971,7 +1044,16 @@ internal class EngineRuntime(
                 duration = media.duration.takeUnless { value -> value == C.TIME_UNSET }?.coerceAtLeast(0) ?: 0)
         }
         if (media.isPlaying) extendHeart()
-        notifySession()
+        val current = _now.value
+        if (current.ready && current.stream != null && current.notice != null && !current.noticeError) {
+            _now.update { it.copy(notice = null) }
+        }
+        val signature = listOf(
+            _now.value.track?.key, _now.value.stream != null, _now.value.loading, _now.value.playing,
+            _now.value.ready, _now.value.duration,
+            _queueState.value.tracks.size, _queueState.value.index, _queueState.value.mode, _queueState.value.heart
+        )
+        if (signature != sessionSignature) { sessionSignature = signature; notifySession() }
     }
 
     private fun handlePlaybackError(current: PlayRequest, error: PlaybackException) {
@@ -1039,7 +1121,8 @@ internal class EngineRuntime(
         startupWatch?.cancel()
         player?.stop()
         player?.clearMediaItems()
-        _now.update { it.copy(stream = null, playing = false, wantsPlay = false, loading = false, ready = false, notice = message, codec = null) }
+        _now.update { it.copy(stream = null, playing = false, wantsPlay = false, loading = false, ready = false,
+            notice = message, noticeError = true, codec = null) }
         notifySession()
         checkpoint()
     }

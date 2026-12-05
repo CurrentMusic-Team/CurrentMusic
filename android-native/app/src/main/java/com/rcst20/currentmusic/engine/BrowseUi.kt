@@ -198,7 +198,7 @@ internal fun CoverHeader(
     topic: ApiTopic = LocalApiTopic.current, open: (() -> Unit)? = null
 ) {
     GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), artwork = url) {
-        val action = if (open != null) Modifier.helpClickable(topic, open) else Modifier
+        val action = if (open != null) Modifier.helpClickable(topic, onClick = open) else Modifier
         Row(Modifier.fillMaxWidth().then(action).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Cover(url, 88.dp)
