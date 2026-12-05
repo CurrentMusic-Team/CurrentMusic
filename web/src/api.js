@@ -584,7 +584,8 @@ export const api = {
   countries: () => api.ncm('/countries/code/list'),
 
   avatarUrl: (fname) => fname ? `${settings.base}/avatar/${fname}` : '',
-  decorUrl: (id) => id ? `${settings.base}/decor/${encodeURIComponent(id)}.gif` : '',
+  // 修复 GIF 透明色后绕过浏览器、CDN 和 nginx 中的旧黑底挂件缓存。
+  decorUrl: (id) => id ? `${settings.base}/decor/${encodeURIComponent(id)}.gif?v=3` : '',
   // 挂件放大比例表（id → 比例）：广场/主页等只拿到挂件 id，需靠它换算渲染尺寸
   decorScales: () => call('GET', '/decorations/scales'),
 };
