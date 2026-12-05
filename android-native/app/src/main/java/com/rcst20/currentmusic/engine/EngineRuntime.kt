@@ -357,20 +357,31 @@ internal class EngineRuntime(
         authorized { browse.favorites(platform, source, offset, it) }
 
     suspend fun createPlaylist(platform: Provider, source: String, name: String) =
-        authorized { browse.createPlaylist(platform, source, name, it) }
+        authorized { browse.createPlaylist(platform, source, name, it) }.also { libraryChanged() }
 
     private val _favoriteRevision = MutableStateFlow(0)
     val favoriteRevision = _favoriteRevision.asStateFlow()
+    private val _libraryRevision = MutableStateFlow(0)
+    val libraryRevision = _libraryRevision.asStateFlow()
+    internal fun libraryChanged() {
+        _libraryRevision.update { it + 1 }
+        _favoriteRevision.update { it + 1 }
+    }
+    fun libraryClient() = LibraryClient(this, _account.value.revision)
+    suspend fun sharedPlaylistDetail(id: String, offset: Int): CloudPlaylistDetail {
+        require(Regex("[1-9][0-9]{0,18}").matches(id))
+        return parseLibraryDetail(api.request("/library/v2/shared/$id", libraryPage(offset)), shared = true, offset = offset)
+    }
     suspend fun libraryPreference(platform: Provider) = authorized { browse.libraryPreference(platform, it) }
     suspend fun setFavorite(track: Track, selected: Boolean, source: String) {
         authorized { browse.setFavorite(track, selected, source, it) }
-        _favoriteRevision.update { it + 1 }
+        libraryChanged()
     }
 
-    suspend fun addTrack(track: Track, playlist: CloudPlaylist) = authorized { browse.addTrack(track, playlist, it) }
+    suspend fun addTrack(track: Track, playlist: CloudPlaylist) = authorized { browse.addTrack(track, playlist, it) }.also { libraryChanged() }
 
     suspend fun importPlaylist(url: String, requestId: String) =
-        authorized { browse.importPlaylist(url, requestId, it, qqToken) }
+        authorized { browse.importPlaylist(url, requestId, it, qqToken) }.also { libraryChanged() }
 
     suspend fun devices() = authorized { browse.devices(it) }
     suspend fun revokeDevice(id: String) = authorized { browse.revokeDevice(id, it) }

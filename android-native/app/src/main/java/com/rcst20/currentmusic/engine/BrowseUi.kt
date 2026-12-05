@@ -183,61 +183,6 @@ internal fun DevicesPage(user: User?, model: EngineViewModel) {
 }
 
 @Composable
-internal fun TrackActions(track: Track, model: EngineViewModel, favoriteSource: String, dismiss: () -> Unit) {
-    val docsContext = androidx.compose.ui.platform.LocalContext.current
-    val scope = rememberCoroutineScope()
-    var choosing by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var playlistPage by remember { mutableIntStateOf(1) }
-    val source = if (track.provider == Provider.KUGOU) Provider.KUGOU else Provider.NETEASE
-    val result = Load(if (choosing) playlistPage else 0, 0) {
-        if (choosing) loadPages(playlistPage) { model.playlists(source, "aggregate", it) }
-        else Page(emptyList(), null)
-    }
-    val submit: (suspend () -> Unit) -> Unit = { operation ->
-        busy = true
-        error = null
-        scope.launch {
-            try { operation(); dismiss() }
-            catch (e: ApiError) {
-                error = if (e.code == "revision_conflict") "歌单已更新，请重新打开后再试" else e.message
-            } finally { busy = false }
-        }
-    }
-
-    AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(track.title, maxLines = 2) }, text = {
-        Column {
-            TextButton(onClick = { model.enqueueTrack(track, next = true); dismiss() }, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
-                ActionLabel(R.drawable.ic_next, "下一首播放")
-            }
-            TextButton(onClick = { model.enqueueTrack(track); dismiss() }, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
-                ActionLabel(R.drawable.ic_add, "加入播放队列")
-            }
-            TextButton(onClick = { docsContext.openApiDocs(ApiTopic.PLAYBACK) },
-                modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) { ActionLabel(R.drawable.ic_book, "如何调用它？") }
-            if (!choosing && track.provider in listOf(Provider.NETEASE, Provider.KUGOU)) {
-                TextButton(enabled = !busy, onClick = { submit { model.setFavorite(track, true, favoriteSource) } }, modifier = Modifier.apiHelp(ApiTopic.FAVORITES)) { ActionLabel(R.drawable.ic_heart, "加入我喜欢") }
-                TextButton(enabled = !busy, onClick = { submit { model.setFavorite(track, false, favoriteSource) } }, modifier = Modifier.apiHelp(ApiTopic.FAVORITES)) { Text("移出我喜欢") }
-            }
-            if (!choosing) {
-                if (track.provider != Provider.BILIBILI) TextButton(onClick = { choosing = true }, enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.ADD_TRACK)) { ActionLabel(R.drawable.ic_add, "添加到流声聚合歌单") }
-            } else {
-                LazyColumn(Modifier.height(220.dp)) {
-                    if (result.pending || result.error != null) item { LoadNotice(result.pending, result.error) }
-                    items(result.data?.items.orEmpty()) { playlist ->
-                        TextButton(enabled = !busy, onClick = { submit { model.addTrack(track, playlist) } }, modifier = Modifier.apiHelp(ApiTopic.ADD_TRACK)) { Text(playlist.name) }
-                    }
-                    if (result.data?.items?.isEmpty() == true) item { LoadNotice(false, "请先在歌单页新建聚合歌单") }
-                    if (result.data?.next != null) item { MoreButton { playlistPage++ } }
-                }
-            }
-            error?.let { Status(it, true) }
-        }
-    }, confirmButton = { TextButton(onClick = dismiss, enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.ADD_TRACK)) { Text("关闭") } })
-}
-
-@Composable
 internal fun CoverHeader(
     title: String, description: String, url: String,
     topic: ApiTopic = LocalApiTopic.current, open: (() -> Unit)? = null

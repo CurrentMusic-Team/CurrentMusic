@@ -28,17 +28,20 @@ internal data class HomeContent(
 internal data class DiscoverContent(val keywords: List<String>, val charts: List<CatalogEntry>)
 internal data class CloudPlaylist(
     val id: String, val name: String, val cover: String, val version: Int?, val description: String,
-    val trackCount: Int? = null
+    val trackCount: Int? = null, val editable: Boolean = false, val shared: Boolean = false,
+    val liked: Boolean = false, val sharedView: Boolean = false
 ) {
+    val aggregate: Boolean get() = id.startsWith("aggregate:")
+    val canEdit: Boolean get() = editable && !sharedView && !liked && (!aggregate || (version ?: 0) > 0)
     val sourceLabel: String get() = when (id.substringBefore(':')) {
         "netease" -> Provider.NETEASE.label
         "kugou" -> Provider.KUGOU.label
         else -> "流声聚合"
     }
 }
-internal data class LibraryPreference(val source: String, val binding: String, val writable: Boolean)
+internal data class LibraryPreference(val source: String, val binding: String, val writable: Boolean, val mode: String = "auto")
 internal data class ImportedPlaylist(val playlist: CloudPlaylist, val skippedCount: Int)
-internal data class CloudPlaylistDetail(val playlist: CloudPlaylist, val tracks: Page<Track>)
+internal data class CloudPlaylistDetail(val playlist: CloudPlaylist, val tracks: Page<Track>, val unrecognizedTracks: Boolean = false)
 internal data class CommunityPost(
     val id: Long, val title: String, val body: String, val author: String, val likes: Int, val comments: Int
 )
@@ -168,7 +171,7 @@ internal class BrowseApi(private val api: EngineApi) {
 
     suspend fun libraryPreference(platform: Provider, token: String): LibraryPreference? =
         api.request("/library/v2/preferences", token = token).optJSONObject("providers")?.optJSONObject(platform.wire)?.let {
-            LibraryPreference(it.value("source"), it.value("binding"), it.optBoolean("writable"))
+            LibraryPreference(it.value("source"), it.value("binding"), it.optBoolean("writable"), it.value("mode"))
         }
 
     suspend fun createPlaylist(platform: Provider, source: String, name: String, token: String): CloudPlaylist {
@@ -255,7 +258,7 @@ internal class BrowseApi(private val api: EngineApi) {
         if (!id.matches(Regex("(aggregate|netease|kugou):[1-9][0-9]*"))) return null
         return CloudPlaylist(id, row.value("name").ifBlank { "未命名歌单" }, artwork(row),
             row.optInt("version", -1).takeIf { it >= 0 }, row.value("description"),
-            row.optInt("trackCount", -1).takeIf { it >= 0 })
+            row.optInt("trackCount", -1).takeIf { it >= 0 }, row.optBoolean("editable"), row.optBoolean("shared"), row.optBoolean("liked"))
     }
 
     private fun entries(provider: Provider, kind: Category, rows: List<JSONObject>?): List<CatalogEntry> =

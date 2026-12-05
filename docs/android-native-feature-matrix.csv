@@ -42,17 +42,17 @@ ACCOUNT-10,2,Web 功能对齐,P1,用户,站内,#/settings,通行证身份和开�
 BIND-01,2,Web 功能对齐,P1,用户,网易云,#/account;#/user,短信验证码绑定、状态读取与解绑,代码已接入,pages/account.js,Browse.kt:connection/sendBindingCode/bindPhone/unbind,保留现有基本绑定；补状态失效后的统一刷新,B1,待实际使用证据
 BIND-02,2,Web 功能对齐,P1,用户,网易云,#/account,二维码绑定、登录态刷新、同步和完整上游资料,未接入,pages/account.js,Browse.kt:connection（仅基本状态）,补 QR 等待与取消、刷新、同步报告；不导出上游 cookie,B1,待实际使用证据
 BIND-03,2,Web 功能对齐,P1,用户,酷狗,#/user,验证码绑定、状态读取和解绑,代码已接入,kugou-account.js,Browse.kt:connection/bindPhone/unbind,核对启用状态和上游账号切换后的曲库刷新,B1,待实际使用证据
-LIB-01,2,Web 功能对齐,P0,用户,网易云、酷狗,#/library,来源切换、歌单列表和分页,代码已接入,pages/library.js;library-v2.js,Browse.kt:playlists;BrowseUi.kt:CloudPage,0.2.10 修正账号默认来源请求，增量分页及筛选保留；跨端写入偏好另见 LIB-02,A3,待实际使用证据
-LIB-02,2,Web 功能对齐,P0,用户,网易云、酷狗,#/settings;#/library,歌单及收藏来源偏好的跨端保存,未接入,library-v2.js;pages/settings.js,BrowseUi.kt:CloudPage（remember 来源）,读取和保存服务端偏好；当前页内选择不等于跨端设置,A3,待实际使用证据
-LIB-03,2,Web 功能对齐,P0,用户,全平台,#/library/playlist/:id,歌单详情和分页点播,代码已接入,pages/library-playlist.js,Browse.kt:playlistDetail;BrowseUi.kt:CloudDetailPage,补 editable/shared/owner 等元数据，跨页数据须使用一致版本,A3,待实际使用证据
-LIB-04,2,Web 功能对齐,P0,用户,网易云、酷狗,#/library,新建歌单,代码已接入,pages/library.js,Browse.kt:createPlaylist,保留并按来源及权限提供正确入口,A3,待实际使用证据
-LIB-05,2,Web 功能对齐,P0,用户,全平台,#/library/playlist/:id,歌单资料编辑、删除和可编辑权限,未接入,pages/library-playlist.js;pages/library.js,Browse.kt:CloudPlaylist（缺完整权限字段）,补 Web 已有编辑字段与删除；遵循 editable、服务端版本和权限,A3,待实际使用证据
-LIB-06,2,Web 功能对齐,P0,用户,全平台,曲目操作,歌曲加入歌单,代码已接入,player-ui.js:addToPlaylist,Browse.kt:addTrack;BrowseUi.kt:TrackActions,保留并补重复、来源限制和冲突后的重新读取,A3,待实际使用证据
-LIB-07,2,Web 功能对齐,P0,用户,全平台,#/library/playlist/:id,移除曲目、批量操作及顺序保存,未接入,pages/library-playlist.js;library-order.js,Browse.kt:addTrack（无移除与排序）,补移除、排序和服务端 version 冲突处理；不能覆盖他人修改,A3,待实际使用证据
-LIB-08,2,Web 功能对齐,P0,用户,网易云、酷狗,#/library/favorites,收藏列表、加入与移出我喜欢,代码已接入,pages/library-playlist.js;library-v2.js,Browse.kt:favorites/setFavorite,0.2.10 收藏写入沿用当前来源，操作后重新读取；当前红心状态仍待补齐,A3,待实际使用证据
-LIB-09,2,Web 功能对齐,P0,用户,全平台,#/library/import,链接导入与导入结果,代码已接入,pages/library-import.js,Browse.kt:importPlaylist;LibraryUi.kt:PlaylistForm,链接导入返回目标歌单、跳过数量；同一对话框内同一输入重试复用 UUID，运行待验收,A3,待实际使用证据
+LIB-01,2,Web 功能对齐,P0,用户,网易云、酷狗,#/library,来源切换、歌单列表和分页,代码已接入,pages/library.js;library-v2.js,LibraryUi.kt:CloudPage;LibraryClient.kt:playlists,按账号默认解析具体来源后分页读取；临时筛选保留，列表写入后刷新,A3,未运行测试；待实际使用反馈
+LIB-02,2,Web 功能对齐,P0,用户,网易云、酷狗,#/settings;#/library,歌单及收藏来源偏好的跨端保存,代码已接入,library-v2.js;pages/settings.js,LibraryClient.kt:preferences/savePreferences;LibraryDialogs.kt:LibraryPreferencesDialog,设置页和曲库页读取及保存服务端 auto/native/aggregate；只提交改变的平台，保留其他平台偏好,A3,未运行测试；待实际使用反馈
+LIB-03,2,Web 功能对齐,P0,用户,全平台,#/library/playlist/:id,歌单详情和分页点播,代码已接入,pages/library-playlist.js,LibraryClient.kt:detail/allTracks;LibraryDetailUi.kt:CloudDetailPage,解析 editable/shared/liked；聚合跨页版本一致，完整播放先加载全部曲目；队列容量仍为 500 首,A3,未运行测试；待实际使用反馈
+LIB-04,2,Web 功能对齐,P0,用户,网易云、酷狗,#/library,新建歌单,代码已接入,pages/library.js,LibraryClient.kt:create;LibraryUi.kt:PlaylistForm,按明确来源创建，遵循默认来源 writable 和平台绑定；导入仍落到聚合曲库,A3,未运行测试；待实际使用反馈
+LIB-05,2,Web 功能对齐,P0,用户,全平台,#/library/playlist/:id,歌单资料编辑、删除和可编辑权限,代码已接入,pages/library-playlist.js;pages/library.js,LibraryClient.kt:edit/delete;LibraryDialogs.kt:EditPlaylistDialog,原生编辑名称/简介与确认删除；只读与内置红心歌单不提供写入口，聚合写入带 version,A3,未运行测试；待实际使用反馈
+LIB-06,2,Web 功能对齐,P0,用户,全平台,曲目操作,歌曲加入歌单,代码已接入,player-ui.js:addToPlaylist,LibraryClient.kt:add;LibraryTrackActions.kt:TrackActions,聚合/平台目标选择，过滤只读歌单；提交前重读权限与版本，聚合重复曲目不改原位置，冲突须显式刷新,A3,未运行测试；待实际使用反馈
+LIB-07,2,Web 功能对齐,P0,用户,全平台,#/library/playlist/:id,移除曲目、批量操作及顺序保存,代码已接入,pages/library-playlist.js;library-order.js,LibraryClient.kt:remove/order/allTracks;LibraryDetailUi.kt;LibraryDialogs.kt:PlaylistOrderSheet,每批最多 50 首移除；全量加载后调整并保存曲序，阻止不完整/重复/版本冲突的排序；不自动覆盖并发修改,A3,未运行测试；待实际使用反馈
+LIB-08,2,Web 功能对齐,P0,用户,网易云、酷狗,#/library/favorites,收藏列表、加入与移出我喜欢,代码已接入,pages/library-playlist.js;library-v2.js,LibraryClient.kt:favorite/setFavorite;LibraryTrackActions.kt,先确认实际来源与红心状态再写入；当前操作冻结具体来源，只读来源禁止写入，成功后刷新列表,A3,未运行测试；待实际使用反馈
+LIB-09,2,Web 功能对齐,P0,用户,全平台,#/library/import,链接导入与导入结果,代码已接入,pages/library-import.js,LibraryClient.kt:importPlaylist;LibraryUi.kt:PlaylistForm,链接导入返回目标歌单、跳过数量；同一对话框内同一输入重试复用 UUID；账号源歌单选择留 B1,A3,未运行测试；待实际使用反馈
 LIB-10,2,Web 功能对齐,P1,用户,全平台,#/library/import,选择账号内源歌单导入,未接入,pages/library-import.js,Browse.kt:importPlaylist（仅 URL）,接 sourceId 列表、分页、QQ 授权和重复提交语义,B1,待实际使用证据
-LIB-11,2,Web 功能对齐,P0,用户,站内,#/library/shared/:id,分享开关、分享链接与他人只读访问,未接入,pages/library-playlist.js,Browse.kt:playlistDetail（无 shared 读取）,补分享管理和不具写权限的共享访问；与普通歌单路由区分,A3,待实际使用证据
+LIB-11,2,Web 功能对齐,P0,用户,站内,#/library/shared/:id,分享开关、分享链接与他人只读访问,代码已接入,pages/library-playlist.js,LibraryClient.kt:sharedPlaylistId;EngineRuntime.kt:sharedPlaylistDetail;LibraryDialogs.kt:PlaylistShareDialog,聚合分享开关确认、复制与系统分享；登录前后均可粘贴官方分享链接/编号，只读分页不发送 Bearer；自动深链留 E2,A3,未运行测试；待实际使用反馈
 DISC-01,2,Web 功能对齐,P1,用户,网易云、酷狗,#/home;#/daily,每日推荐、新歌、猜你喜欢和推荐歌单,部分接入,pages/home.js;pages/home-sections.js;pages/home-cmx.js,Browse.kt:home;BrowseUi.kt:HomePage,现有若干推荐区块；对齐 Web 的区块内容和入口，不按卡片数认定完整,B1,待实际使用证据
 DISC-02,2,Web 功能对齐,P1,用户,网易云、酷狗,#/search,热搜、搜索联想、分类搜索和分页,代码已接入,pages/search.js;kugou.js,Browse.kt:discover/suggestions/search,当前 NCM/酷狗热搜与联想已有；其他平台按 Web 支持项单列，不强行承诺同等能力,B1,待实际使用证据
 DISC-03,2,Web 功能对齐,P1,用户,网易云、酷狗、QQ,#/artist/:id;#/album/:id;#/pl/:id;#/qqmusic,歌手、专辑和歌单完整详情,部分接入,pages/artist.js;pages/album.js;pages/playlist.js;pages/qqmusic.js,Browse.kt:detail;BrowseUi.kt:CatalogDetailPage,当前统一封面与歌曲列表；补介绍、热门、专辑、关注、评论等各实体子流程,B1,待实际使用证据

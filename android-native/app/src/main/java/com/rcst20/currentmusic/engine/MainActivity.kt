@@ -241,7 +241,7 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
             route == Subpage.DEVICES -> ApiTopic.DEVICES
             route == Subpage.PLATFORM -> if (binding == Provider.KUGOU) ApiTopic.KUGOU_BIND else ApiTopic.NCM_BIND
             route == Subpage.SETTINGS -> ApiTopic.OVERVIEW
-            playlist != null -> ApiTopic.PLAYLIST_DETAIL
+            playlist != null -> if (playlist?.sharedView == true) ApiTopic.SHARE_PLAYLIST else ApiTopic.PLAYLIST_DETAIL
             entry != null -> ApiTopic.platform(requireNotNull(entry).provider)
             tab == MainTab.HOME -> ApiTopic.platform(catalog.provider)
             tab == MainTab.DISCOVER -> if (showCommunity) ApiTopic.COMMUNITY else ApiTopic.platform(catalog.provider)
@@ -301,7 +301,7 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
                         Column(Modifier.widthIn(max = 900.dp).fillMaxSize()) {
                             val title = when {
                                 entry != null -> entry?.category?.label.orEmpty()
-                                playlist != null -> "歌单"
+                                playlist != null -> if (playlist?.sharedView == true) "分享歌单" else "歌单"
                                 route == Subpage.SEARCH -> "搜索"
                                 route == Subpage.ACCOUNT -> "账号与安全"
                                 route == Subpage.WELCOME -> "欢迎使用"
@@ -327,7 +327,12 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
                             val cloudPlaylist = playlist
                             when {
                                 catalogEntry != null -> CatalogDetailPage(catalogEntry, model, trackActions)
-                                cloudPlaylist != null -> CloudDetailPage(cloudPlaylist, model, trackActions)
+                                cloudPlaylist != null -> CloudDetailPage(cloudPlaylist, model, actions = { track ->
+                                    if (account.user == null) login() else {
+                                        favoriteSource = if (cloudPlaylist.aggregate) "aggregate" else "native"
+                                        trackMenu = track
+                                    }
+                                }, deleted = { playlist = null }, login = login)
                                 route == Subpage.SEARCH -> SearchPanel(catalog, searchSeed, model, { entry = it }, trackActions)
                                 route == Subpage.ACCOUNT -> account.user?.let { user ->
                                     AccountCenter(user, account.revision, model, accountInitial, authorization,
@@ -351,7 +356,7 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
                                 }, signedIn = account.user != null, openAccount = openAccount, openDevices = {
                                     devicesFromSettings = true
                                     route = Subpage.DEVICES
-                                })
+                                }, openPlatform = { binding = it; route = Subpage.PLATFORM })
                                 tab == MainTab.HOME -> HomePage(catalog.provider, account.user, model, { openSearch("") }, { entry = it },
                                     library = { tab = MainTab.LIBRARY }, discover = { showCommunity = false; tab = MainTab.DISCOVER },
                                     actions = trackActions)
@@ -396,9 +401,14 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (ThemeChoice) -> Unit,
-    glass: Boolean, changeGlass: (Boolean) -> Unit, signedIn: Boolean, openDevices: () -> Unit, openAccount: () -> Unit) {
+    glass: Boolean, changeGlass: (Boolean) -> Unit, signedIn: Boolean, openDevices: () -> Unit, openAccount: () -> Unit,
+    openPlatform: (Provider) -> Unit) {
     val context = LocalContext.current
     val playback by model.queueState.collectAsStateWithLifecycle()
+    val account by model.account.collectAsStateWithLifecycle()
+    var libraryPreferences by remember(account.revision) { mutableStateOf(false) }
+    val libraryClient = remember(account.revision) { model.libraryClient() }
+    if (libraryPreferences && signedIn) LibraryPreferencesDialog(libraryClient, { libraryPreferences = false }, openPlatform)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         SectionTitle("外观")
         GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -424,6 +434,11 @@ private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (Th
             trailingContent = { androidx.compose.material3.Switch(playback.restoreEnabled, model::setRestoreEnabled,
                 enabled = signedIn, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) },
             modifier = Modifier.helpClickable(ApiTopic.QUEUE) { if (signedIn) model.setRestoreEnabled(!playback.restoreEnabled) })
+        if (signedIn) {
+            SectionTitle("曲库")
+            AccountEntry("歌单与收藏来源", "自动、平台歌单或流声聚合，跨端保存", R.drawable.ic_library,
+                ApiTopic.LIBRARY_PREFERENCES) { libraryPreferences = true }
+        }
         SectionTitle("应用")
         UpdateEntry()
         SectionTitle("开发者")
