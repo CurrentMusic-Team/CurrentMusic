@@ -24,7 +24,7 @@
 5. **通知与歌词**
    - `NowPlaying`/`QueueState` 增加 `noticeError`；恢复队列、加入队列、模式切换和心动成功按信息态显示，错误才使用错误色。
    - 信息态队列通知约 6 秒后清除；流应用成功后清除上一轮 fallback 提示。
-   - 歌词文档加入有界 LRU 缓存（8 条、10 分钟）；播放器分支使用 `SaveableStateProvider` 保留歌词页签、设置面板和跟随状态。
+   - 歌词文档加入有界缓存（8 条、10 分钟）；播放器分支使用 `SaveableStateProvider` 保留歌词页签、设置面板和跟随状态。
    - 歌词跟随提供显式“暂停跟随/回到当前”；偏移非 0 时头部显示徽标；歌词行最小 48dp 并提供“跳转到此句”语义。
    - B 站歌词匹配默认填入当前曲目歌名/歌手并处理输入法遮挡；手机歌词页使用玻璃阅读面板。
 6. **播放页与无障碍**
@@ -48,7 +48,11 @@
 
 ## 构建与产物记录
 
-- 代码提交：待 CI 完成后补充。
-- 工作流/run：待 CI 完成后补充。
-- APK artifact、大小与 SHA-256：待 CI 完成后补充。
-- 生产签名核对：待 CI 完成后补充。
+- 代码提交：`7f9d331`（`f179ea8` 为主体，`7f9d331` 修复 `QueueUi` 缺失的语义导入）；分支 `codex/engine-pocket-production`。
+- 工作流：`OpenCM · 生产构建` run `47526725828`，两个 job 均成功：签名生产 APK `145694800421`，API 文档生产构建 `145694800648`。
+- APK artifact `15935805892`，artifact zip SHA-256 `8680b4afb6f4132472997e90e16ba4d2ced3329fbd36d70b53f99d11ce10a0dc`，完整下载 13,384,970 字节。
+- APK：`currentmusic-engine-pocket.apk`，14,371,173 字节，SHA-256 `a543a411e38a88ee85c9c86ffad5832d28922f066023a210b46fb21a602cd149`；`engine-android.json` 与 `SHA256SUMS.txt` 的版本、大小和哈希一致。
+- 标识核对：包名 `com.rcst20.currentmusic.engine`，版本 `0.2.15` / `17`；`aapt` 读取的 `minSdk 26`、`targetSdk 36` 与构建配置一致。
+- 生产签名：`apksigner` 证书 SHA-256 摘要 `32426970565331ee1d2a10eba11cf38d225f19ce5f6a7e6f1159fdea1eb1aeb5`，与 `deploy/assetlinks.engine-pocket.json` 的公开指纹一致。
+- 文档 artifact `15936080095`，2,460,725 字节，zip SHA-256 `e2b5506306598dac5bc96bc2769a4ddf4d6256aaf527e974720223adfdbf79cf`；本批未发布在线文档、更新源、标签或 Release。
+- 真机、模拟器、手势、动画、大字体、横竖屏与 TalkBack 仍未运行验收；以上仅为 CI 构建、产物和静态元数据核对。
