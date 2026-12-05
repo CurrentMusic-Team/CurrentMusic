@@ -315,7 +315,7 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
                                 Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 3.dp, bottom = 3.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     if (subpage) FilledTonalIconButton(onClick = back, modifier = Modifier.apiHelp()) { Icon(painterResource(R.drawable.ic_back), "返回") }
-                                    Text(title, style = if (subpage) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                                    Text(title, style = MaterialTheme.typography.titleLarge,
                                         modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     if (!subpage) {
                                         FilledTonalIconButton(onClick = { openSearch("") }, modifier = Modifier.apiHelp(ApiTopic.platform(catalog.provider))) { Icon(painterResource(R.drawable.ic_search), "搜索") }
@@ -352,7 +352,9 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
                                     devicesFromSettings = true
                                     route = Subpage.DEVICES
                                 })
-                                tab == MainTab.HOME -> HomePage(catalog.provider, account.user, model, { openSearch("") }, { entry = it })
+                                tab == MainTab.HOME -> HomePage(catalog.provider, account.user, model, { openSearch("") }, { entry = it },
+                                    library = { tab = MainTab.LIBRARY }, discover = { showCommunity = false; tab = MainTab.DISCOVER },
+                                    actions = trackActions)
                                 tab == MainTab.DISCOVER -> Column(Modifier.fillMaxSize()) {
                                     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         FilterChip(!showCommunity, { showCommunity = false },
@@ -375,7 +377,9 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
                                 tab == MainTab.PROFILE -> Box(Modifier.padding(horizontal = 16.dp)) {
                                     AccountPanel(account, qq, mode, { model.clearChallenge(); mode = it }, model,
                                         accountCenter = openAccount,
-                                    devices = { devicesFromSettings = false; route = Subpage.DEVICES },
+                                        editProfile = { accountInitial = AccountSection.PROFILE; route = Subpage.ACCOUNT },
+                                        library = { tab = MainTab.LIBRARY },
+                                        devices = { devicesFromSettings = false; route = Subpage.DEVICES },
                                         platform = { binding = it; route = Subpage.PLATFORM })
                                 }
                             }
@@ -525,43 +529,6 @@ private fun SearchPanel(
     }
 }
 
-@Composable
-private fun MiniPlayer(now: NowPlaying, model: EngineViewModel, open: () -> Unit, login: () -> Unit,
-    qqAuthorized: Boolean, loggedIn: Boolean, withNavigation: Boolean) {
-    val track = now.track ?: return
-    val dockInsets = if (withNavigation) Modifier else Modifier.navigationBarsPadding()
-    GlassPanel(Modifier.then(dockInsets).widthIn(max = 640.dp).fillMaxWidth()
-        .padding(horizontal = 12.dp, vertical = 5.dp), artwork = track.artwork) {
-        Column {
-            if (now.duration > 0) {
-                LinearProgressIndicator(progress = { (now.position.toFloat() / now.duration).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(2.dp))
-            }
-            Row(Modifier.fillMaxWidth().helpClickable(ApiTopic.PLAYBACK, onClick = open).padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Cover(track.artwork, 42.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                    val subtitle = now.notice ?: track.artist
-                    if (subtitle.isNotBlank()) Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall)
-                }
-                IconButton(onClick = {
-                    when {
-                        !loggedIn -> login()
-                        track.provider == Provider.QQ && !qqAuthorized -> model.openQq()
-                        else -> model.toggle()
-                    }
-                }, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) {
-                    Icon(painterResource(if (now.playing || (now.loading && now.wantsPlay)) R.drawable.ic_pause else R.drawable.ic_play),
-                        if (now.playing || (now.loading && now.wantsPlay)) "暂停" else "播放")
-                }
-            }
-        }
-    }
-}
-
 internal enum class AuthMode(val label: String) {
     PASSWORD("密码登录"), EMAIL("邮箱验证码登录"), REGISTER("注册"), RESET("找回密码")
 }
@@ -570,7 +537,7 @@ internal enum class AuthMode(val label: String) {
 @Composable
 private fun AccountPanel(
     state: AccountState, qq: QqState, mode: AuthMode, changeMode: (AuthMode) -> Unit,
-    model: EngineViewModel, devices: () -> Unit, platform: (Provider) -> Unit, accountCenter: () -> Unit
+    model: EngineViewModel, devices: () -> Unit, platform: (Provider) -> Unit, accountCenter: () -> Unit, editProfile: () -> Unit, library: () -> Unit
 ) {
     val activityContext = LocalContext.current
     val authScope = rememberCoroutineScope()
@@ -580,38 +547,16 @@ private fun AccountPanel(
             return@Column
         }
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        state.user?.let {
-            GlassPanel(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)) {
-                        Icon(painterResource(R.drawable.ic_user), null, modifier = Modifier.padding(14.dp).size(32.dp),
-                            tint = MaterialTheme.colorScheme.primary)
-                    }
-                    Text(it.name, style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-                }
-            }
-            AccountEntry("账号与安全", "资料、密码、登录保护与应用授权", R.drawable.ic_shield, ApiTopic.ACCOUNT, accountCenter)
-            ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                headlineContent = { Text("设备管理") },
-                leadingContent = { Icon(painterResource(R.drawable.ic_devices), null) },
-                trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) }, modifier = Modifier.clip(MaterialTheme.shapes.medium).helpClickable(ApiTopic.DEVICES, onClick = devices))
-            ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                headlineContent = { Text("网易云账号") },
-                leadingContent = { Icon(painterResource(R.drawable.ic_music), null) },
-                trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) }, modifier = Modifier.clip(MaterialTheme.shapes.medium).helpClickable(ApiTopic.NCM_BIND) { platform(Provider.NETEASE) })
-            ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                headlineContent = { Text("酷狗概念版账号") },
-                leadingContent = { Icon(painterResource(R.drawable.ic_music), null) },
-                trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) }, modifier = Modifier.clip(MaterialTheme.shapes.medium).helpClickable(ApiTopic.KUGOU_BIND) { platform(Provider.KUGOU) })
-            TextButton(onClick = model::logout, enabled = !state.busy, modifier = Modifier.apiHelp(ApiTopic.LOGOUT)) { ActionLabel(R.drawable.ic_logout, "退出流声账号") }
-            if (qq.authorized) {
-                Status("QQ 音乐已连接")
-                TextButton(onClick = model::disconnectQq, modifier = Modifier.apiHelp(ApiTopic.QQ_LOGIN)) { Text("断开 QQ 音乐") }
-            } else Button(onClick = model::openQq, modifier = Modifier.apiHelp(ApiTopic.QQ_LOGIN)) { ActionLabel(R.drawable.ic_qr, "扫码连接 QQ 音乐") }
-            state.message?.let { text -> Status(text) }
+        state.user?.let { user ->
+            ProfileOverview(user, state, qq, model, editProfile, library, accountCenter, devices, platform)
             return@Column
+        }
+        GlassPanel(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(painterResource(R.drawable.ic_user), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+                Text("欢迎来到 OpenCM", style = MaterialTheme.typography.headlineSmall)
+                Text("登录流声账号，连接你的音乐与歌单。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         val challenge = state.challenge
         if (challenge != null) {

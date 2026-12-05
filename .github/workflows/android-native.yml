@@ -1,4 +1,4 @@
-name: 流声引擎掌上客户端 · 生产构建
+name: OpenCM · 生产构建
 
 on:
   push:

@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun QueueSheet(state: QueueState, model: EngineViewModel, close: () -> Unit) {
+internal fun QueueSheet(state: QueueState, model: EngineViewModel, sleep: (() -> Unit)? = null, close: () -> Unit) {
     var clear by remember { mutableStateOf(false) }
     GlassSheet(onDismissRequest = close) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -29,6 +29,10 @@ internal fun QueueSheet(state: QueueState, model: EngineViewModel, close: () -> 
             TextButton(onClick = { clear = true }, enabled = state.tracks.isNotEmpty(), modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
                 ActionLabel(R.drawable.ic_clear, "清空")
             }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = model::cycleMode, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) { ActionLabel(state.mode.icon, state.mode.label) }
+            if (sleep != null) TextButton(onClick = sleep, modifier = Modifier.apiHelp(ApiTopic.SLEEP)) { ActionLabel(R.drawable.ic_clock, state.sleepLabel) }
         }
         state.notice?.let { Text(it, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }

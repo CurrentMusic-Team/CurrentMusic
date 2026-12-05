@@ -70,10 +70,10 @@ internal fun Cover(url: String, size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
-private data class Loaded<T>(val data: T? = null, val pending: Boolean = true, val error: String? = null)
+internal data class Loaded<T>(val data: T? = null, val pending: Boolean = true, val error: String? = null)
 
 @Composable
-private fun <T> Load(key: Any?, retry: Int, fetch: suspend () -> T): Loaded<T> =
+internal fun <T> Load(key: Any?, retry: Int, fetch: suspend () -> T): Loaded<T> =
     produceState(Loaded<T>(), key, retry) {
         value = Loaded()
         value = try { Loaded(fetch(), pending = false) }
@@ -88,40 +88,6 @@ internal fun PlatformTabs(provider: Provider, change: (Provider) -> Unit, option
         items(options) { item ->
             FilterChip(selected = item == provider, onClick = { change(item) },
                 shape = RoundedCornerShape(18.dp), label = { Text(item.label) }, modifier = Modifier.apiHelp(ApiTopic.platform(item)))
-        }
-    }
-}
-
-@Composable
-internal fun HomePage(provider: Provider, user: User?, model: EngineViewModel, search: () -> Unit,
-    open: (CatalogEntry) -> Unit) {
-    var retry by remember(provider) { mutableIntStateOf(0) }
-    val feed = Load(provider to user, retry) { model.home(provider) }
-    Column(Modifier.fillMaxSize()) {
-        PlatformTabs(provider, model::provider)
-        if (provider == Provider.QQ || provider == Provider.BILIBILI) {
-            TextButton(onClick = search, modifier = Modifier.padding(horizontal = 16.dp).apiHelp(ApiTopic.platform(provider))) { Text("搜索${provider.label}") }
-            return@Column
-        }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-            if (feed.pending || feed.error != null) item { LoadNotice(feed.pending, feed.error) { retry++ } }
-            feed.data?.let { data ->
-                val featured = data.playlists.firstOrNull()
-                if (featured != null) item {
-                    CoverHeader(featured.name, "推荐歌单", featured.artwork,
-                        topic = ApiTopic.platform(featured.provider), open = { open(featured) })
-                }
-                section("每日推荐", data.daily, model)
-                section(if (provider == Provider.KUGOU) "新歌推荐" else "猜你喜欢", data.forYou, model)
-                section("最近播放", data.recent, model)
-                if (data.playlists.size > 1) {
-                    item { SectionTitle("更多推荐歌单") }
-                    item { CatalogShelf(data.playlists.drop(1), open) }
-                }
-                if (data.daily.isEmpty() && data.forYou.isEmpty() && data.recent.isEmpty() && data.playlists.isEmpty()) {
-                    item { LoadNotice(false, "暂时没有推荐内容") { retry++ } }
-                }
-            }
         }
     }
 }
@@ -295,26 +261,6 @@ internal fun CoverHeader(
     }
 }
 
-private fun LazyListScope.section(title: String, tracks: List<Track>, model: EngineViewModel) {
-    if (tracks.isEmpty()) return
-    item { SectionTitle(title) }
-    item {
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(tracks.take(16)) { track ->
-                Surface(onClick = { model.chooseFrom(track, tracks) }, shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(156.dp).apiHelp(ApiTopic.PLAYBACK)) {
-                    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Cover(track.artwork, 140.dp)
-                        Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 5.dp))
-                        if (track.artist.isNotBlank()) Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 5.dp))
-                    }
-                }
-            }
-        }
-    }
-}
-
 @Composable
 internal fun SectionTitle(title: String) {
     val icon = when (title) {
@@ -338,7 +284,7 @@ internal fun SectionTitle(title: String) {
 }
 
 @Composable
-private fun CatalogShelf(rows: List<CatalogEntry>, open: (CatalogEntry) -> Unit) {
+internal fun CatalogShelf(rows: List<CatalogEntry>, open: (CatalogEntry) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(rows.take(18)) { entry ->
             Surface(onClick = { open(entry) }, shape = MaterialTheme.shapes.large,

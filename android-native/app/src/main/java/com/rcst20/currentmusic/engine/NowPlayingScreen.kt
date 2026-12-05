@@ -42,16 +42,16 @@ internal fun NowPlayingScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         ArtworkMist(track.artwork)
-        val wide = maxWidth >= 640.dp
-        val short = !wide && (maxHeight < 660.dp || LocalDensity.current.fontScale > 1.3f)
+        val wide = maxWidth >= 720.dp
+        val short = !wide && (maxHeight < 740.dp || LocalDensity.current.fontScale > 1.3f)
         Column(Modifier.fillMaxSize()) {
-            GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = close, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) { Icon(painterResource(R.drawable.ic_back), "返回") }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("正在播放", style = MaterialTheme.typography.labelLarge)
-                        Text(track.provider.label, style = MaterialTheme.typography.bodySmall,
+                        Text("OpenCM · 正在播放", style = MaterialTheme.typography.labelLarge)
+                        Text("${track.provider.label} · ${if (queueState.index >= 0) queueState.index + 1 else 0} / ${queueState.tracks.size}", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(onClick = { actions(track) }, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) {
@@ -69,21 +69,21 @@ internal fun NowPlayingScreen(
                         }
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                             PlaybackDetails(now, model, queueState.canPrevious, queueState.canNext,
-                                loggedIn, qqAuthorized, login)
+                                loggedIn, qqAuthorized, login, queueState, { actions(track) }, { qualityOpen = true })
                             PlayerTools(lyrics && canShowLyrics, canShowLyrics, { lyrics = !lyrics },
-                                { qualityOpen = true }, { queueOpen = true }, queueState, model::cycleMode, { sleepOpen = true })
+                                { qualityOpen = true }, { queueOpen = true }, queueState, { sleepOpen = true })
                         }
                     }
                 } else if (short) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
-                        Box(Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxWidth().height(if (maxHeight < 520.dp) 180.dp else 260.dp), contentAlignment = Alignment.Center) {
                             if (lyrics && canShowLyrics) LyricPage(track, now.position, model)
                             else PlayerCover(track)
                         }
                         PlaybackDetails(now, model, queueState.canPrevious, queueState.canNext,
-                            loggedIn, qqAuthorized, login)
+                            loggedIn, qqAuthorized, login, queueState, { actions(track) }, { qualityOpen = true })
                         PlayerTools(lyrics && canShowLyrics, canShowLyrics, { lyrics = !lyrics },
-                            { qualityOpen = true }, { queueOpen = true }, queueState, model::cycleMode, { sleepOpen = true })
+                            { qualityOpen = true }, { queueOpen = true }, queueState, { sleepOpen = true })
                     }
                 } else {
                     Column(Modifier.widthIn(max = 540.dp).fillMaxSize().padding(horizontal = 24.dp)) {
@@ -93,9 +93,9 @@ internal fun NowPlayingScreen(
                             else PlayerCover(track)
                         }
                         PlaybackDetails(now, model, queueState.canPrevious, queueState.canNext,
-                            loggedIn, qqAuthorized, login)
+                            loggedIn, qqAuthorized, login, queueState, { actions(track) }, { qualityOpen = true })
                         PlayerTools(lyrics && canShowLyrics, canShowLyrics, { lyrics = !lyrics },
-                            { qualityOpen = true }, { queueOpen = true }, queueState, model::cycleMode, { sleepOpen = true })
+                            { qualityOpen = true }, { queueOpen = true }, queueState, { sleepOpen = true })
                     }
                 }
             }
@@ -134,7 +134,7 @@ internal fun NowPlayingScreen(
             }
         }
     }
-    if (queueOpen) QueueSheet(queueState, model) { queueOpen = false }
+    if (queueOpen) QueueSheet(queueState, model, sleep = { queueOpen = false; sleepOpen = true }) { queueOpen = false }
     if (sleepOpen) SleepSheet(queueState, model) { sleepOpen = false }
 
 }
@@ -152,76 +152,64 @@ private fun PlayerCover(track: Track) {
 @Composable
 private fun PlaybackDetails(
     now: NowPlaying, model: EngineViewModel, previous: Boolean, next: Boolean,
-    loggedIn: Boolean, qqAuthorized: Boolean, login: () -> Unit
+    loggedIn: Boolean, qqAuthorized: Boolean, login: () -> Unit,
+    queue: QueueState, actions: () -> Unit, quality: () -> Unit
 ) {
     val track = now.track ?: return
-    var seeking by remember(track.provider, track.id) { mutableStateOf(false) }
-    var position by remember(track.provider, track.id) { mutableFloatStateOf(0f) }
-    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-        Text(track.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (track.artist.isNotBlank()) Text(track.artist, style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val stream = now.stream
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            when {
-                now.loading -> {
-                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp)
-                    Status(now.notice ?: "正在加载音源")
-                }
-                stream != null && now.ready -> {
-                    Surface(shape = RoundedCornerShape(6.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        color = MaterialTheme.colorScheme.surface) {
-                        Text(if (stream.tier == "dolby") "杜比全景声源" else qualityName(stream.tier, stream.source),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            style = MaterialTheme.typography.labelSmall)
-                    }
-                    Text(stream.source.label, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                now.notice != null -> Status(now.notice, error = stream == null)
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(track.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(track.artist.ifBlank { track.provider.label }, style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            FilledTonalIconButton(onClick = actions, modifier = Modifier.apiHelp(ApiTopic.FAVORITES)) {
+                Icon(painterResource(R.drawable.ic_heart), "收藏与歌单")
             }
         }
-        if (stream != null && now.ready && stream.sourceTitle.isNotBlank()) {
-            Text(stream.sourceTitle, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val stream = now.stream
+            Surface(onClick = quality, shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f),
+                modifier = Modifier.apiHelp(ApiTopic.QUALITY)) {
+                Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(painterResource(R.drawable.ic_quality), null, Modifier.size(14.dp))
+                    Text(if (stream != null && now.ready) {
+                        if (stream.tier == "dolby") "杜比全景声源" else qualityName(stream.tier, stream.source)
+                    } else qualityName(now.requested, track.provider), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            Text(if (stream != null && now.ready) stream.source.label else track.provider.label,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        val duration = now.duration.coerceAtLeast(1).toFloat()
-        Slider(value = if (seeking) position.coerceIn(0f, duration) else now.position.toFloat().coerceIn(0f, duration),
-            onValueChange = { seeking = true; position = it },
-            onValueChangeFinished = { model.seek(position.toLong()); seeking = false },
-            enabled = now.duration > 0 && stream != null, valueRange = 0f..duration,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).apiHelp(ApiTopic.QUEUE))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(playbackTime(if (seeking) position.toLong() else now.position),
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(if (now.duration > 0) playbackTime(now.duration) else "—:—",
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        now.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall,
+            color = if (!now.loading && now.stream == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 4.dp)) }
+        if (now.loading && now.notice == null) Text("正在准备播放…", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        now.stream?.takeIf { now.ready && it.sourceTitle.isNotBlank() }?.let {
+            Text(it.sourceTitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.SpaceEvenly,
+        PlaybackSeekBar(now, model)
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp), horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalIconButton(onClick = { model.move(-1) }, enabled = previous, modifier = Modifier.size(52.dp).apiHelp(ApiTopic.QUEUE)) {
+            IconButton(onClick = model::cycleMode, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
+                Icon(painterResource(queue.mode.icon), queue.mode.label, tint = MaterialTheme.colorScheme.primary)
+            }
+            IconButton(onClick = { model.move(-1) }, enabled = previous, modifier = Modifier.size(48.dp).apiHelp(ApiTopic.QUEUE)) {
                 Icon(painterResource(R.drawable.ic_previous), "上一首", Modifier.size(30.dp))
             }
-            FilledIconButton(onClick = {
-                when {
-                    !loggedIn -> login()
-                    track.provider == Provider.QQ && !qqAuthorized -> model.openQq()
-                    else -> model.toggle()
-                }
-            }, shape = CircleShape, modifier = Modifier.size(72.dp).apiHelp(ApiTopic.PLAYBACK)) {
-                val (icon, label) = when {
-                    !loggedIn -> R.drawable.ic_login to "登录播放"
-                    track.provider == Provider.QQ && !qqAuthorized -> R.drawable.ic_qr to "连接 QQ"
-                    (now.playing || (now.loading && now.wantsPlay)) -> R.drawable.ic_pause to "暂停"
-                    else -> R.drawable.ic_play to "播放"
-                }
-                Icon(painterResource(icon), label, Modifier.size(30.dp))
-            }
-            FilledTonalIconButton(onClick = { model.move(1) }, enabled = next, modifier = Modifier.size(52.dp).apiHelp(ApiTopic.QUEUE)) {
+            PlaybackToggle(now, model, loggedIn, qqAuthorized, login, 76.dp)
+            IconButton(onClick = { model.move(1) }, enabled = next, modifier = Modifier.size(48.dp).apiHelp(ApiTopic.QUEUE)) {
                 Icon(painterResource(R.drawable.ic_next), "下一首", Modifier.size(30.dp))
+            }
+            IconButton(onClick = actions, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) {
+                Icon(painterResource(R.drawable.ic_more), "曲目操作")
             }
         }
     }
@@ -229,27 +217,27 @@ private fun PlaybackDetails(
 
 @Composable
 private fun PlayerTools(lyrics: Boolean, lyricsAvailable: Boolean, toggleLyrics: () -> Unit,
-    quality: () -> Unit, queue: () -> Unit, state: QueueState, mode: () -> Unit, sleep: () -> Unit) {
-    GlassPanel(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-        Column {
-            Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                TextButton(onClick = toggleLyrics, enabled = lyricsAvailable,
-                    colors = ButtonDefaults.textButtonColors(contentColor = if (lyrics) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant), modifier = Modifier.apiHelp(ApiTopic.LYRICS)) {
-                    ActionLabel(if (lyrics) R.drawable.ic_disc else R.drawable.ic_lyrics, if (lyrics) "封面" else "歌词")
-                }
-                TextButton(onClick = quality, modifier = Modifier.apiHelp(ApiTopic.QUALITY)) { ActionLabel(R.drawable.ic_quality, "音质") }
-                TextButton(onClick = queue, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) { ActionLabel(R.drawable.ic_library, "队列") }
-            }
-            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                TextButton(onClick = mode, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) { ActionLabel(state.mode.icon, state.mode.label) }
-                TextButton(onClick = sleep, modifier = Modifier.apiHelp(ApiTopic.SLEEP)) { ActionLabel(R.drawable.ic_clock, state.sleepLabel) }
-            }
+    quality: () -> Unit, queue: () -> Unit, state: QueueState, sleep: () -> Unit) {
+    GlassPanel(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            PlayerTool(if (lyrics) R.drawable.ic_disc else R.drawable.ic_lyrics, if (lyrics) "封面" else "歌词",
+                ApiTopic.LYRICS, toggleLyrics, lyricsAvailable)
+            PlayerTool(R.drawable.ic_quality, "音质", ApiTopic.QUALITY, quality)
+            PlayerTool(R.drawable.ic_library, "队列 ${state.tracks.size}", ApiTopic.QUEUE, queue)
+            PlayerTool(R.drawable.ic_clock, if (state.sleepRemainingMs > 0 || state.sleepWaiting) state.sleepLabel else "定时",
+                ApiTopic.SLEEP, sleep)
         }
     }
 }
 
-private fun playbackTime(position: Long): String {
-    val seconds = position.coerceAtLeast(0) / 1000
-    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+@Composable
+private fun RowScope.PlayerTool(icon: Int, label: String, topic: ApiTopic, click: () -> Unit, enabled: Boolean = true) {
+    Column(Modifier.weight(1f).padding(horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        IconButton(onClick = click, enabled = enabled, modifier = Modifier.apiHelp(topic)) {
+            Icon(painterResource(icon), label, tint = if (enabled) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+        }
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
 }

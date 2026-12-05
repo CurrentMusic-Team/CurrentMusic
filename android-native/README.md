@@ -1,10 +1,10 @@
-# 流声引擎掌上客户端
+# OpenCM
 
 Kotlin、Jetpack Compose 和 Media3 原生客户端。使用流声账号和现有服务 API。
 生产应用 ID 为 `com.rcst20.currentmusic.engine`，CI 预览包为
 `com.rcst20.currentmusic.engine.debug`。支持 Android 8.0 及以上。
 
-生产 APK 位于仓库 Actions 的「流声引擎掌上客户端 · 生产构建」工作流产物
+生产 APK 位于仓库 Actions 的「OpenCM · 生产构建」工作流产物
 `currentmusic-engine-pocket-production`。正式包从 `0.2.0` 开始使用独立签名，
 可以与旧调试预览并装。生产工作流只执行签名构建，并附 SHA-256 校验文件。
 
@@ -77,3 +77,19 @@ v0.2.6 开始，「设置 → 开发者 → 流声引擎完整 API 文档」在�
 歌单页按服务端账号默认来源加载，分页保留已有条目，收藏操作与当前来源一致。
 歌单卡片展示封面、来源和曲目数，筛选状态在返回列表时保留。新建后打开歌单详情，
 导入后可查看歌单及跳过的曲目数量。歌单详情分页发现聚合歌单版本变化时提示刷新。
+
+## OpenCM 界面改版（0.2.11）
+
+应用名称改为 **OpenCM**，包名、生产签名与更新通道延续旧版，可覆盖安装。
+主页提供日期、搜索、曲库/发现快捷入口、精选歌单、每日推荐与最近播放；推荐分区可播放全部，
+曲目保留收藏和加入歌单操作。播放页强调封面、歌词、曲目信息与主控，支持窄屏滚动、宽屏双栏。
+用户页展示真实头像、昵称、简介与本机队列信息，按音乐账号、资料、安全及设备分组。
+迷你播放器补上上一首/下一首、队列、拖动进度与时间；加载、重试和 QQ 登录提示与完整播放器共用逻辑。
+队列内可切换模式或打开定时关闭。全部新增操作保留长按 API 帮助与无障碍描述。
+
+参考 Web 的 `pages/home-sections.js`、`profile-card.js` 与 `player-ui.js`，以及
+[OuterTune](https://github.com/OuterTune/OuterTune) 和
+[Retro Music Player](https://github.com/RetroMusicPlayer/RetroMusicPlayer) 的公开页面与截图；
+本次 Compose 代码独立实现，不引入其源码、图片、图标或新依赖。
+详见 [设计与交付边界](../docs/android-native-opencm-design.md)。
+生产构建仅使用 GitHub Actions；本批不运行测试，真实设备交互仍待使用反馈。
