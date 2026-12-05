@@ -37,22 +37,16 @@ internal fun NowPlayingScreen(
     val appearance = remember(context) { PlayerAppearance(context) }
     val position = rememberPlaybackPosition(snapshot)
     val queue by model.queueState.collectAsStateWithLifecycle()
-    var lyrics by rememberSaveable { mutableStateOf(false) }
     var sheet by rememberSaveable { mutableStateOf<PlayerSheet?>(null) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         PlayerBackground(track, snapshot.playing, appearance)
         val split = maxWidth >= 600.dp
         val lyricRequest = remember(track.key) { PlayerLyricRequest(context, track) }
-        var lyricsOpened by remember(track.key) { mutableStateOf(false) }
-        val showLyrics = split || lyrics
-        if (showLyrics && !lyricsOpened) SideEffect { lyricsOpened = true }
-        val document = if (showLyrics || lyricsOpened) {
-            Load(lyricRequest to lyricRequest.query, lyricRequest.revision) {
-                val parts = lyricRequest.query.split('\n', limit = 2)
-                model.lyrics(track, parts.first(), parts.getOrElse(1) { "" })
-            }
-        } else Loaded<LyricDocument>()
+        val document = Load(lyricRequest to lyricRequest.query, lyricRequest.revision) {
+            val parts = lyricRequest.query.split('\n', limit = 2)
+            model.lyrics(track, parts.first(), parts.getOrElse(1) { "" })
+        }
         val margin = when {
             maxWidth >= 900.dp -> 32.dp
             maxWidth >= 680.dp -> 24.dp
@@ -60,7 +54,7 @@ internal fun NowPlayingScreen(
             else -> 8.dp
         }
         // Give split-screen and accessibility magnification a scrollable, bounded viewport.
-        val minimumHeight = 220.dp + 96.dp * LocalDensity.current.fontScale
+        val minimumHeight = (if (split) 220.dp else 360.dp) + 96.dp * LocalDensity.current.fontScale
         val viewport = if (maxHeight < minimumHeight) Modifier.verticalScroll(rememberScrollState()).height(minimumHeight)
             else Modifier.fillMaxHeight()
         Column(Modifier.align(Alignment.TopCenter).widthIn(max = 1240.dp).fillMaxWidth().then(viewport)
@@ -69,41 +63,45 @@ internal fun NowPlayingScreen(
                 IconButton(onClick = close, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) {
                     Icon(painterResource(R.drawable.ic_back), "收起播放器")
                 }
-                val lyricHeader = !split && lyrics
                 Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                    Text(if (lyricHeader) track.title else "正在播放", style = MaterialTheme.typography.titleSmall,
+                    Text("正在播放", style = MaterialTheme.typography.titleSmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val subtitle = if (lyricHeader) track.artist.ifBlank { track.provider.label }
-                        else listOfNotNull(track.provider.label, queue.index.takeIf { it in queue.tracks.indices }
-                            ?.let { "${it + 1} / ${queue.tracks.size}" }).joinToString(" · ")
+                    val subtitle = listOfNotNull(track.provider.label, queue.index.takeIf { it in queue.tracks.indices }
+                        ?.let { "${it + 1} / ${queue.tracks.size}" }).joinToString(" · ")
                     Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (!split) TextButton(onClick = { lyrics = !lyrics }, modifier = Modifier.apiHelp(ApiTopic.LYRICS)) {
-                    ActionLabel(if (lyrics) R.drawable.ic_disc else R.drawable.ic_lyrics, if (lyrics) "封面" else "歌词")
                 }
                 IconButton(onClick = { sheet = PlayerSheet.OPTIONS }, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) {
                     Icon(painterResource(R.drawable.ic_more), "更多播放选项")
                 }
             }
-            Row(Modifier.fillMaxWidth().weight(1f).padding(bottom = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(margin), verticalAlignment = Alignment.CenterVertically) {
-                val deckHeight = if (split) Modifier.heightIn(max = 760.dp) else Modifier
-                Column(Modifier.weight(1f).then(deckHeight).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        if (!split && lyrics) {
-                            GlassPanel(Modifier.fillMaxSize().padding(vertical = 8.dp), artwork = track.artwork) {
-                                key(track.key) { LyricPage(track, position, model, lyricRequest, document) }
-                            }
-                        } else CoverPane(track, snapshot)
+            val transport: @Composable () -> Unit = {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    PlayerTransport(snapshot, position, model, queue, loggedIn, qqAuthorized, login,
+                        openQueue = { sheet = PlayerSheet.QUEUE }, compact = maxWidth < 420.dp)
+                }
+            }
+            if (split) {
+                Row(Modifier.fillMaxWidth().weight(1f).padding(bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(margin), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).heightIn(max = 760.dp).fillMaxHeight(),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            CoverPane(track, snapshot)
+                        }
+                        transport()
                     }
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        PlayerTransport(snapshot, position, model, queue, loggedIn, qqAuthorized, login,
-                            openQueue = { sheet = PlayerSheet.QUEUE }, compact = maxWidth < 420.dp)
+                    GlassPanel(Modifier.weight(1f).fillMaxHeight().padding(vertical = 8.dp), artwork = track.artwork) {
+                        key(track.key) { LyricPage(track, position, model, lyricRequest, document) }
                     }
                 }
-                if (split) {
-                    GlassPanel(Modifier.weight(1f).fillMaxHeight().padding(vertical = 8.dp)) {
+            } else {
+                Column(Modifier.fillMaxWidth().weight(1f)) {
+                    Box(Modifier.weight(0.9f).fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                        CoverPane(track, snapshot)
+                    }
+                    transport()
+                    GlassPanel(Modifier.weight(1.1f).fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), artwork = track.artwork) {
                         key(track.key) { LyricPage(track, position, model, lyricRequest, document) }
                     }
                 }
