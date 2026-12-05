@@ -149,3 +149,12 @@ be imported without installing the Qt GUI stack.
 - [AndroidX Media3 1.11.1](https://github.com/androidx/media/tree/1.11.1) 以 Apache License 2.0 发布。Android APK 使用 Media3 解析 JOC 音轨并调用 Android 媒体系统。
 - [Gradle Wrapper 8.14.6](https://github.com/gradle/gradle/tree/v8.14.6) 以 Apache License 2.0 发布。构建工具中的 Wrapper 启动脚本和 JAR 来自官方发行版。
 - [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
+
+## LibreTV-Next (optional, separate installation)
+
+- bestZwei/LibreTV-Next, AGPL-3.0-or-later, https://github.com/bestZwei/LibreTV-Next.
+  The CurrentTV provider calls the separately deployed LibreTV JSON and media APIs
+  over loopback HTTP. The verified local instance reports version 2.16.10.
+  LibreTV source and dependencies are not copied or linked into this MIT repository.
+  Its own license and corresponding-source obligations remain applicable to LibreTV.
+  Third-party catalogue data, artwork and media are not covered by CurrentMusic's MIT license.

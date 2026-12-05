@@ -30,12 +30,13 @@ GROUPS = {
     'roaming': '私人漫游', 'share': '分享', 'plays': '播放历史', 'decorations': '头像挂件',
     'download': '客户端与资源', 'x': '客户端与资源', 'cast': '客户端与资源', 'badges': '客户端与资源',
     'lx': '客户端与资源', 'audio-sources': '客户端与资源', 'music-service': '外接音乐服务',
-    'kugou': '酷狗概念版', 'bilibili': '哔哩哔哩', 'library': '曲库与聚合歌单',
+    'kugou': '酷狗概念版', 'bilibili': '哔哩哔哩', 'currenttv': 'CurrentTV 影视', 'library': '曲库与聚合歌单',
 }
 MUSIC_PLATFORM_GUIDES = {
     'netease': ('netease-music-api', '网易云音乐 API'),
     'kugou': ('kugou-concept-api', '酷狗概念版 API'),
     'bilibili': ('bilibili-api', '哔哩哔哩 API'),
+    'currenttv': ('currenttv-api', 'CurrentTV 影视 API'),
 }
 GUIDES = {
     'community-api': '个人主页、横幅与帖子',
@@ -116,7 +117,8 @@ def path_templates(pattern):
             name = 'filename' if pattern.startswith(('/avatar/','/chat/image/','/download/','/x/download/')) else 'id' if ident==1 else 'id'+str(ident)
             if pattern.startswith('/passport/apps/'): name='client_id'
             if pattern.startswith('/passport/grants/'): name='grant_id'
-            if pattern.startswith('/music-service/v1/'): name='operation'
+            if pattern.startswith(('/music-service/v1/', '/currenttv/v1/')): name='operation'
+            if pattern.startswith('/currenttv/media/'): name='ticket' if ident==1 else 'index'
             if pattern.startswith('/donation/qr/'): name='recipientId' if ident==1 else 'paymentMethod'
             if pattern.startswith('/feedback/') and '/media/' in pattern: name='requestId' if ident==1 else 'slot'
             choices = ['{' + name + '}']
@@ -321,7 +323,8 @@ def write_music_service_specs(output):
               "write": op.write, "media": op.media or None,
               **({"kugouSearchKinds": list(cm_music_service.cm_kugou_catalog.SEARCH_TYPES)}
                  if key == "catalog.search" else {}),
-              **({"bilibiliSearchKinds": ["song", "mv"]} if key == "catalog.search" else {})}
+              **({"bilibiliSearchKinds": ["song", "mv"]} if key == "catalog.search" else {}),
+              **({"currenttvSearchKinds": ["video"]} if key == "catalog.search" else {})}
         for key, op in cm_music_service.OPERATIONS.items()
     }
     (output/'music-service-capabilities.json').write_text(
@@ -352,6 +355,32 @@ def write_music_service_specs(output):
             }},
         },
         "components": {"securitySchemes": {"passport": {"type": "http", "scheme": "bearer"}}},
+    }
+    spec['paths']['/cm/currenttv/capabilities'] = {'get': {
+        'summary': 'CurrentTV video platform capabilities', 'responses': {'200': json_response},
+    }}
+    spec['paths']['/cm/currenttv/v1/{operation}'] = {'post': {
+        'summary': 'Execute a CurrentTV catalogue or playback operation',
+        'description': 'Catalogue calls are public. Playback requires a CurrentMusic session Bearer.',
+        'parameters': [{'name': 'operation', 'in': 'path', 'required': True,
+                        'schema': {'type': 'string', 'enum': list(cm_music_service.cm_currenttv.OPERATIONS)}}],
+        'security': [{}, {'passport': []}],
+        'requestBody': {'required': True, 'content': {'application/json': {'schema': object_type}}},
+        'responses': {'200': json_response, 'default': {'description': 'Unavailable or rejected operation',
+                     'content': {'application/json': {'schema': error_type}}}},
+    }}
+    media_parameters = [
+        {'name': 'ticket', 'in': 'path', 'required': True, 'schema': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{32}$'}},
+        {'name': 'index', 'in': 'path', 'required': True, 'schema': {'type': 'integer', 'minimum': 0, 'maximum': 4095}},
+        {'name': 'Range', 'in': 'header', 'schema': {'type': 'string'}, 'description': 'Single byte range only'},
+    ]
+    spec['paths']['/cm/currenttv/media/{ticket}/{index}'] = {
+        method: {'summary': 'Read CurrentTV HLS media with an expiring resource ticket',
+                 'parameters': media_parameters,
+                 'responses': {'200': {'description': 'HLS manifest or media'},
+                               '206': {'description': 'Partial media content'},
+                               '410': {'description': 'Expired ticket'}, '416': {'description': 'Invalid range'}}}
+        for method in ('get', 'head')
     }
     (output/'music-service.openapi.json').write_text(json.dumps(spec, ensure_ascii=False, indent=2))
 
@@ -447,7 +476,7 @@ def build(output, upstream):
         'qqMusicOperations': len(cm_qq_registry.ROUTES),
         'qqMusicApiVersion': cm_qq_registry.UPSTREAM_VERSION,
         'sourceHashes': {name: hashlib.sha256((ROOT/name).read_bytes()).hexdigest()
-                         for name in ['backend/cm_server.py','backend/cm_ncm_registry.py','backend/cm_qq_registry.py','docs/api-endpoint-phase-map.csv']},
+                         for name in ['backend/cm_server.py','backend/cm_currenttv.py','backend/cm_ncm_registry.py','backend/cm_qq_registry.py','docs/api-endpoint-phase-map.csv']},
         'upstreamDocsSha256': hashlib.sha256((upstream/'public/docs/home.md').read_bytes()).hexdigest()
                               if (upstream/'public/docs/home.md').is_file() else None,
         'upstreamDocumentationIncluded': (upstream/'public/docs/home.md').is_file(),

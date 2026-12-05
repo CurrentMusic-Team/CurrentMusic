@@ -185,3 +185,5 @@ python3 tools/check-open-source.py
 ## 开源与致谢
 
 项目自有代码采用 MIT。上游文档、依赖、字体和独立服务保留各自许可。LDDC 作为独立服务接入，音乐、封面、用户头像等内容遵循各自授权。 [MIT 许可](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)
+
+[CurrentTV 影视 API](docs/currenttv-api.md)：通过本机 LibreTV 提供片源、搜索、详情、分集与 HLS 播放。

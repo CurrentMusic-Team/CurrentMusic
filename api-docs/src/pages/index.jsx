@@ -22,7 +22,7 @@ export default function Home(){
   </section>
   <section className="portalStats"><div><strong>{metadata.backendOperations}</strong><span>自有路由 / 方法组合</span></div><div><strong>{metadata.upstreamPaths}</strong><span>网易云代理登记路径</span></div><div><strong>4</strong><span>主站与镜像入口</span></div><p>从实际路由生成，<br/>让文档跟随实现更新。</p></section>
   <section className="portalSection" aria-labelledby="music-platforms">
-   <div className="sectionTitle"><h2 id="music-platforms">音乐平台 API</h2></div>
+   <div className="sectionTitle"><h2 id="music-platforms">媒体平台 API</h2></div>
    <div className="entryGrid providerGrid">
     <Link className="entryCard" to="/reference/guide-netease-music-api">
      <h3>网易云音乐 API<span aria-hidden="true">↗</span></h3>
@@ -31,6 +31,10 @@ export default function Home(){
     <Link className="entryCard" to="/reference/guide-kugou-concept-api">
      <h3>酷狗概念版 API<span aria-hidden="true">↗</span></h3>
      <p>曲库、播放音质、逐字歌词和个人账号绑定。</p>
+    </Link>
+    <Link className="entryCard" to="/reference/guide-currenttv-api">
+     <h3>CurrentTV 影视 API<span aria-hidden="true">↗</span></h3>
+     <p>片源目录、影视搜索、分集详情与 HLS 播放。</p>
     </Link>
    </div>
   </section>

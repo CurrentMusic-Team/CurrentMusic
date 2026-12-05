@@ -22,10 +22,11 @@ module.exports = {
     navbar: {title: 'CurrentMusic', logo: {alt:'CurrentMusic',src:'img/logo.svg?v=sage1'}, items: [
       {to:'/reference/overview',label:'文档',position:'left'},
       {to:'/reference/endpoints',label:'API 参考',position:'left'},
-      {type:'dropdown',label:'音乐平台',position:'left',items:[
+      {type:'dropdown',label:'媒体平台',position:'left',items:[
         {to:'/reference/guide-netease-music-api',label:'网易云音乐 API'},
         {to:'/reference/guide-kugou-concept-api',label:'酷狗概念版 API'},
         {to:'/reference/guide-bilibili-api',label:'哔哩哔哩 API'},
+        {to:'/reference/guide-currenttv-api',label:'CurrentTV 影视 API'},
       ]},
       {to:'/usage',label:'服务用量',position:'left'},
       {href:'https://music.20110208.xyz/app/auto',label:'线路测速',position:'left'},
