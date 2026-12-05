@@ -31,5 +31,6 @@
 - 标识核对：包名 `com.rcst20.currentmusic.engine`，版本 `0.2.16` / `18`；`aapt` 读取的 `minSdk 26`、`targetSdk 36` 与构建配置一致。
 - 生产签名：`apksigner` 证书 SHA-256 摘要 `32426970565331ee1d2a10eba11cf38d225f19ce5f6a7e6f1159fdea1eb1aeb5`，与公开 assetlinks 指纹一致。
 - 文档 artifact `15936574704`，2,460,725 字节，zip SHA-256 `c50e8ec98f784d91eebea9c3fc99a751f9c2058b47891e139575e78aee6957dd`。
-- 在线更新源与 Release：本批未发布，在线更新源仍为 0.2.15 / code 17；如需要另行明确“发版”。
-- 手机竖屏、短屏、大字体、横屏、平板分栏和 TalkBack 仍未运行验收；以上仅为 CI 构建、产物与静态元数据核对。
+- 在线更新源：`/app/engine-android.json` 已返回 `18` / `0.2.16`；`/app/engine-download/currentmusic-engine-pocket-18-0.2.16.apk` 与 `/cm/download/currentmusic-engine-pocket-18-0.2.16.apk` 均完整下载 HTTP 200，14,371,173 字节，SHA-256 一致。
+- GitHub Release `470398751`，标签 `opencm-v0.2.16`，目标提交 `7120a2f`；附件 `currentmusic-engine-pocket-18-0.2.16.apk`（asset `837040345`）上传状态 `uploaded`，摘要与 APK 哈希一致；未标记为仓库 latest（latest 仍为 CurrentMusic v1.28.87）。
+- 手机竖屏、短屏、大字体、横屏、平板分栏和 TalkBack 仍未运行验收；以上仅为 CI 构建、产物、在线更新源、Release 与静态元数据核对。
