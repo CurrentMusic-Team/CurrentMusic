@@ -38,7 +38,7 @@
 - 不做播放器展开/收起的共享元素或滑动转场；不做边到边系统栏背景重绘。
 - 不做队列拖拽排序（长按已用于“如何调用它？”帮助，需独立拖拽手柄）。
 - 不做歌词本/搜索/编辑/悬浮歌词、下载/离线、音效/EQ、AV3A/Atmos 或新业务阶段。
-- 不新增依赖，不复制第三方素材，不发布 APK、更新源、标签或 Release。
+- 不新增依赖，不复制第三方素材；APK 只作为 Release 附件和更新源发布，不作为源码提交。
 
 ## 验证边界
 
@@ -54,5 +54,7 @@
 - APK：`currentmusic-engine-pocket.apk`，14,371,173 字节，SHA-256 `a543a411e38a88ee85c9c86ffad5832d28922f066023a210b46fb21a602cd149`；`engine-android.json` 与 `SHA256SUMS.txt` 的版本、大小和哈希一致。
 - 标识核对：包名 `com.rcst20.currentmusic.engine`，版本 `0.2.15` / `17`；`aapt` 读取的 `minSdk 26`、`targetSdk 36` 与构建配置一致。
 - 生产签名：`apksigner` 证书 SHA-256 摘要 `32426970565331ee1d2a10eba11cf38d225f19ce5f6a7e6f1159fdea1eb1aeb5`，与 `deploy/assetlinks.engine-pocket.json` 的公开指纹一致。
-- 文档 artifact `15936080095`，2,460,725 字节，zip SHA-256 `e2b5506306598dac5bc96bc2769a4ddf4d6256aaf527e974720223adfdbf79cf`；本批未发布在线文档、更新源、标签或 Release。
-- 真机、模拟器、手势、动画、大字体、横竖屏与 TalkBack 仍未运行验收；以上仅为 CI 构建、产物和静态元数据核对。
+- 文档 artifact `15936080095`，2,460,725 字节，zip SHA-256 `e2b5506306598dac5bc96bc2769a4ddf4d6256aaf527e974720223adfdbf79cf`；本批未重新发布在线文档（未改 API 文档正文）。
+- 在线更新源：`/app/engine-android.json` 已返回 `17` / `0.2.15`；`/app/engine-download/currentmusic-engine-pocket-17-0.2.15.apk` 与 `/cm/download/currentmusic-engine-pocket-17-0.2.15.apk` 均完整下载 HTTP 200，14,371,173 字节，SHA-256 一致。
+- GitHub Release `470381741`，标签 `opencm-v0.2.15`，目标提交 `7f9d331`；附件 `currentmusic-engine-pocket-17-0.2.15.apk`（asset `836960184`）上传状态 `uploaded`，摘要与 APK 哈希一致；未标记为仓库 latest（latest 仍为 CurrentMusic v1.28.87）。
+- 真机、模拟器、手势、动画、大字体、横竖屏与 TalkBack 仍未运行验收；以上仅为 CI 构建、产物、在线更新源、Release 与静态元数据核对。
