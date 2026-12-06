@@ -30,3 +30,16 @@
 版本 `0.3.3` / versionCode `22`。按本机用户约定，不运行测试，不启动模拟器，
 直接进行 GitHub Actions 签名生产构建。发布核对 CI 提交、包名、版本、签名、大小和 SHA-256。
 控件实际触摸体验、无障碍、横竖屏及画中画效果尚待设备反馈，不以构建通过替代运行验收。
+
+## 构建与产物记录
+
+- 代码提交：`9118029` 主体（统一 Compose 视频控制栏），`01e5b37` 修复嵌套作用域编译错误与 Android 8/9 API 29 兼容；分支 `codex/engine-pocket-production`。
+- 首轮构建 `47624973787` 失败：插件解析瞬时失败后重跑，暴露 Kotlin 嵌套作用域与 Android 8/9 兼容问题；修复后 run `47625903414` 两个 job 均成功：签名生产 APK `146007164703`，API 文档生产构建 `146007164915`。
+- APK artifact `15978096026`，artifact zip SHA-256 `a23bc1ac838433f51a24c8dee84964b7b12db8f3cdff54f4c6b996c69a8b0117`，完整下载 14,085,920 字节。
+- APK：`currentmusic-engine-pocket.apk`，15,266,042 字节，SHA-256 `30fec5811c612c82d61a0700eabc402835024ea3d277c84e0e7d172d8a678f8a`；`engine-android.json` 与 `SHA256SUMS.txt` 的版本、大小和哈希一致。
+- 标识核对：包名 `com.rcst20.currentmusic.engine`，版本 `0.3.3` / `22`；`aapt` 读取的 `minSdk 26`、`targetSdk 36` 与构建配置一致。
+- 生产签名：`apksigner` 证书 SHA-256 摘要 `32426970565331ee1d2a10eba11cf38d225f19ce5f6a7e6f1159fdea1eb1aeb5`，与公开 assetlinks 指纹一致。
+- 文档 artifact `15977253915`，2,460,725 字节，zip SHA-256 `62580ce3eaf6d420ef8bb5368ca994c3123cdd0a73d1fd44bda20d5f4fa9a61e`。
+- 在线更新源：`/app/engine-android.json` 已返回 `22` / `0.3.3`；`/app/engine-download/currentmusic-engine-pocket-22-0.3.3.apk` 与 `/cm/download/currentmusic-engine-pocket-22-0.3.3.apk` 均完整下载 HTTP 200，15,266,042 字节，SHA-256 一致。
+- GitHub Release `471007983`，标签 `opencm-v0.3.3`，目标提交 `01e5b37`；附件 `OpenCM-v0.3.3.apk`（asset `840057647`）上传状态 `uploaded`，摘要与 APK 哈希一致；未标记为仓库 latest（latest 仍为 CurrentMusic v1.28.87）。
+- 控件触摸、无障碍、横竖屏与画中画仍未运行验收；以上仅为 CI 构建、产物、在线更新源、Release 与静态元数据核对。
