@@ -6,7 +6,7 @@ Kotlin、Jetpack Compose 和 Media3 原生客户端。使用流声账号和现�
 
 生产 APK 位于仓库 Actions 的「OpenCM · 生产构建」工作流产物
 `currentmusic-engine-pocket-production`。正式包从 `0.2.0` 开始使用独立签名，
-可以与旧调试预览并装。生产工作流先验证 OpenCT 接口与同步契约，再执行签名构建，并附 SHA-256 校验文件。
+可以与旧调试预览并装。生产工作流直接执行签名生产构建，并附 SHA-256 校验文件；按用户要求不运行测试。
 
 [五阶段计划](../docs/android-native-five-phase-plan.md) ·
 [Web 对齐验收矩阵](../docs/android-native-feature-matrix.csv)
@@ -151,4 +151,4 @@ Pad/宽屏（640dp 起）左侧为封面和播放控制，右侧常驻歌词；�
 
 透明页面显式提供主题前景色，修复深色模式下标题与正文继承黑色的问题。
 播放器以 Surface 提供正文颜色，全屏与黑底视频提示使用深色控件配色，系统栏图标同步外观。
-CI 新增浅色 / 深色玻璃页、全屏往返和浅色模式视频提示的模拟器文字渲染回归。
+按用户要求直接进行 GitHub Actions 签名生产构建，不运行测试或启动模拟器。
