@@ -71,6 +71,45 @@ jobs:
           if-no-files-found: error
           path: android-native/build/production/
 
+  openct-colors:
+    name: OpenCT 深浅色渲染回归
+    if: github.ref == 'refs/heads/codex/engine-pocket-production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: 安装编译 SDK 与启用 KVM
+        run: |
+          sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: cd android-native && ./gradlew --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.rcst20.currentmusic.engine.OpenCtColorsTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: openct-color-regression
+          if-no-files-found: ignore
+          path: |
+            android-native/app/build/reports/androidTests/
+            android-native/app/build/outputs/androidTest-results/
+
   api-docs:
     name: API 文档生产构建
     if: github.ref == 'refs/heads/codex/engine-pocket-production'

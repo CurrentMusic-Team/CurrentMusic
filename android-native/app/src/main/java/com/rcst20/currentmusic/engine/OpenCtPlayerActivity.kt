@@ -27,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -185,8 +186,11 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
         onDispose { p?.removeListener(listener); p?.release() }
     }
     LaunchedEffect(player) { while (true) { player?.let { position = it.currentPosition.coerceAtLeast(0); duration = it.duration.coerceAtLeast(0) }; delay(500) } }
+    val lightSystemBars = !fullscreen && !pip && MaterialTheme.colorScheme.background.luminance() > .5f
     SideEffect {
         val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        bars.isAppearanceLightStatusBars = lightSystemBars
+        bars.isAppearanceLightNavigationBars = lightSystemBars
         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (fullscreen || pip) bars.hide(WindowInsetsCompat.Type.systemBars()) else bars.show(WindowInsetsCompat.Type.systemBars())
         if (playing) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -196,69 +200,71 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
         activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.getInsetsController(activity.window, activity.window.decorView).show(WindowInsetsCompat.Type.systemBars())
     } }
-    Column(Modifier.fillMaxSize().background(if (fullscreen || pip) Color.Black else MaterialTheme.colorScheme.background)
-        .then(if (pip) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing))) {
-        if (!pip) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = close) { Icon(painterResource(R.drawable.ic_back), "返回", tint = if (fullscreen) Color.White else MaterialTheme.colorScheme.onSurface) }
-            Text(current?.title ?: "OpenCT 播放", modifier = Modifier.weight(1f), maxLines = 1, color = if (fullscreen) Color.White else MaterialTheme.colorScheme.onSurface)
-            TextButton(onClick = { fullscreen = !fullscreen }) { Text(if (fullscreen) "退出全屏" else "全屏") }
-            TextButton(onClick = pictureInPicture, enabled = player != null) { Text("小窗") }
-        }
-        Box(Modifier.fillMaxWidth().then(if (fullscreen || pip) Modifier.weight(1f) else Modifier.aspectRatio(16f / 9)).background(Color.Black), contentAlignment = Alignment.Center) {
-            AndroidView(factory = { ctx -> PlayerView(ctx).apply {
-                this.player = player; keepScreenOn = true; controllerAutoShow = true
-                setShowNextButton(true); setShowPreviousButton(true); setShowFastForwardButton(true); setShowRewindButton(true)
-                view = this
-            } }, update = { it.player = player; it.useController = !pip }, modifier = Modifier.fillMaxSize())
-            if (!pip) Box(Modifier.fillMaxWidth().fillMaxHeight(.62f).align(Alignment.TopCenter).pointerInput(player) {
-                coroutineScope {
-                    detectTapGestures(onTap = { view?.showController() }, onDoubleTap = { point ->
-                        player?.let { p -> p.seekTo((p.currentPosition + if (point.x < size.width / 2) -10_000 else 10_000).coerceAtLeast(0)) }
-                    }, onPress = {
-                        val p = player; val previous = p?.playbackParameters?.speed ?: 1f
-                        val hold = launch { delay(viewConfiguration.longPressTimeoutMillis); p?.setPlaybackSpeed(3f) }
-                        try { tryAwaitRelease() } finally { hold.cancel(); if (p?.isConnected == true) p.setPlaybackSpeed(previous) }
-                    })
-                }
-            })
-            if (loading) CircularProgressIndicator(color = Color.White)
-            if (error != null) Surface(color = Color.Black.copy(alpha = .8f), modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)) {
-                Column(Modifier.padding(8.dp)) {
-                    Text(error!!, color = Color.White)
-                    Row { TextButton(onClick = { player?.prepare(); player?.play(); if (player == null) retry++ }) { Text("重试") }
-                        if (!isLive) TextButton(onClick = { tv.switchIndex = index; tv.switchQuery = current?.title.orEmpty(); finish() }) { Text("换源") } }
-                }
+    OpenCtPlayerSurface(immersive = fullscreen || pip) {
+        Column(Modifier.fillMaxSize()
+            .then(if (pip) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing))) {
+            if (!pip) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = close) { Icon(painterResource(R.drawable.ic_back), "返回", tint = if (fullscreen) Color.White else MaterialTheme.colorScheme.onSurface) }
+                Text(current?.title ?: "OpenCT 播放", modifier = Modifier.weight(1f), maxLines = 1, color = if (fullscreen) Color.White else MaterialTheme.colorScheme.onSurface)
+                TextButton(onClick = { fullscreen = !fullscreen }) { Text(if (fullscreen) "退出全屏" else "全屏") }
+                TextButton(onClick = pictureInPicture, enabled = player != null) { Text("小窗") }
             }
-        }
-        if (!pip && !fullscreen) Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(info, style = MaterialTheme.typography.bodySmall)
-            Text("${ctTime(position / 1000)} / ${ctTime(duration / 1000)}", style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { player?.seekToPreviousMediaItem() }, enabled = index > 0) { Text("上一集") }
-                Button(onClick = { if (playing) player?.pause() else player?.play() }, enabled = player != null) { Text(if (playing) "暂停" else "播放") }
-                OutlinedButton(onClick = { player?.seekToNextMediaItem() }, enabled = player?.hasNextMediaItem() == true) { Text("下一集") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { val rates = listOf(.75f, 1f, 1.25f, 1.5f, 2f); speed = rates[(rates.indexOf(speed) + 1) % rates.size]; player?.setPlaybackSpeed(speed) }) { Text("${speed}× 倍速") }
-                TextButton(onClick = { episodes = true }, enabled = !isLive && detail != null) { Text("选集") }
-                current?.takeIf { !isLive }?.let { video ->
-                    TextButton(onClick = { tv.toggleFavorite(video) }) { Text(if (tv.store?.entry("favorites", video.key) != null) "已收藏" else "收藏") }
-                    TextButton(onClick = { tv.switchIndex = index; tv.switchQuery = video.title; finish() }) { Text("换源") }
+            Box(Modifier.fillMaxWidth().then(if (fullscreen || pip) Modifier.weight(1f) else Modifier.aspectRatio(16f / 9)).background(Color.Black), contentAlignment = Alignment.Center) {
+                AndroidView(factory = { ctx -> PlayerView(ctx).apply {
+                    this.player = player; keepScreenOn = true; controllerAutoShow = true
+                    setShowNextButton(true); setShowPreviousButton(true); setShowFastForwardButton(true); setShowRewindButton(true)
+                    view = this
+                } }, update = { it.player = player; it.useController = !pip }, modifier = Modifier.fillMaxSize())
+                if (!pip) Box(Modifier.fillMaxWidth().fillMaxHeight(.62f).align(Alignment.TopCenter).pointerInput(player) {
+                    coroutineScope {
+                        detectTapGestures(onTap = { view?.showController() }, onDoubleTap = { point ->
+                            player?.let { p -> p.seekTo((p.currentPosition + if (point.x < size.width / 2) -10_000 else 10_000).coerceAtLeast(0)) }
+                        }, onPress = {
+                            val p = player; val previous = p?.playbackParameters?.speed ?: 1f
+                            val hold = launch { delay(viewConfiguration.longPressTimeoutMillis); p?.setPlaybackSpeed(3f) }
+                            try { tryAwaitRelease() } finally { hold.cancel(); if (p?.isConnected == true) p.setPlaybackSpeed(previous) }
+                        })
+                    }
+                })
+                if (loading) CircularProgressIndicator(color = Color.White)
+                if (error != null) OpenCtVideoOverlay(modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)) {
+                    Column(Modifier.padding(8.dp)) {
+                        Text(error!!, color = Color.White)
+                        Row { TextButton(onClick = { player?.prepare(); player?.play(); if (player == null) retry++ }) { Text("重试") }
+                            if (!isLive) TextButton(onClick = { tv.switchIndex = index; tv.switchQuery = current?.title.orEmpty(); finish() }) { Text("换源") } }
+                    }
                 }
             }
-            if (!isLive) Text("第 ${index + 1} / ${detail?.episodes?.size ?: player?.mediaItemCount ?: 0} 集 · ${current?.sourceName.orEmpty()}")
-            Text("双击视频左右快退 / 快进 10 秒，长按 3 倍速。", style = MaterialTheme.typography.bodySmall)
-            detail?.description?.takeIf(String::isNotBlank)?.let { Text(it) }
+            if (!pip && !fullscreen) Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(info, style = MaterialTheme.typography.bodySmall)
+                Text("${ctTime(position / 1000)} / ${ctTime(duration / 1000)}", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { player?.seekToPreviousMediaItem() }, enabled = index > 0) { Text("上一集") }
+                    Button(onClick = { if (playing) player?.pause() else player?.play() }, enabled = player != null) { Text(if (playing) "暂停" else "播放") }
+                    OutlinedButton(onClick = { player?.seekToNextMediaItem() }, enabled = player?.hasNextMediaItem() == true) { Text("下一集") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { val rates = listOf(.75f, 1f, 1.25f, 1.5f, 2f); speed = rates[(rates.indexOf(speed) + 1) % rates.size]; player?.setPlaybackSpeed(speed) }) { Text("${speed}× 倍速") }
+                    TextButton(onClick = { episodes = true }, enabled = !isLive && detail != null) { Text("选集") }
+                    current?.takeIf { !isLive }?.let { video ->
+                        TextButton(onClick = { tv.toggleFavorite(video) }) { Text(if (tv.store?.entry("favorites", video.key) != null) "已收藏" else "收藏") }
+                        TextButton(onClick = { tv.switchIndex = index; tv.switchQuery = video.title; finish() }) { Text("换源") }
+                    }
+                }
+                if (!isLive) Text("第 ${index + 1} / ${detail?.episodes?.size ?: player?.mediaItemCount ?: 0} 集 · ${current?.sourceName.orEmpty()}")
+                Text("双击视频左右快退 / 快进 10 秒，长按 3 倍速。", style = MaterialTheme.typography.bodySmall)
+                detail?.description?.takeIf(String::isNotBlank)?.let { Text(it) }
+            }
+            if (!pip && fullscreen) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                TextButton(onClick = { episodes = true }, enabled = !isLive) { Text("选集") }
+                TextButton(onClick = { speed = if (speed >= 2f) .75f else speed + .25f; player?.setPlaybackSpeed(speed) }) { Text("${speed}×") }
+            }
         }
-        if (!pip && fullscreen) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            TextButton(onClick = { episodes = true }, enabled = !isLive) { Text("选集") }
-            TextButton(onClick = { speed = if (speed >= 2f) .75f else speed + .25f; player?.setPlaybackSpeed(speed) }) { Text("${speed}×") }
-        }
+        if (episodes && detail != null) AlertDialog(onDismissRequest = { episodes = false }, title = { Text("选择集数") },
+            text = { LazyVerticalGrid(GridCells.Adaptive(80.dp), modifier = Modifier.heightIn(max = 420.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(detail!!.episodes.size) { i -> FilterChip(i == index, { player?.seekTo(i, 0); player?.play(); episodes = false }, { Text("第 ${i + 1} 集") }) }
+            } }, confirmButton = { TextButton(onClick = { episodes = false }) { Text("关闭") } })
     }
-    if (episodes && detail != null) AlertDialog(onDismissRequest = { episodes = false }, title = { Text("选择集数") },
-        text = { LazyVerticalGrid(GridCells.Adaptive(80.dp), modifier = Modifier.heightIn(max = 420.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(detail!!.episodes.size) { i -> FilterChip(i == index, { player?.seekTo(i, 0); player?.play(); episodes = false }, { Text("第 ${i + 1} 集") }) }
-        } }, confirmButton = { TextButton(onClick = { episodes = false }) { Text("关闭") } })
 }
 
 private fun ctMediaItem(video: CtVideo, url: String, index: Int, owner: Long): MediaItem {

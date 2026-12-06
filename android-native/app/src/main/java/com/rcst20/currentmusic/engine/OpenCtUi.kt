@@ -43,6 +43,13 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
     val prefs = remember { context.getSharedPreferences("engine_style", Context.MODE_PRIVATE) }
     val theme = prefs.getString("theme", "SYSTEM")
     val dark = theme == "DARK" || (theme != "LIGHT" && isSystemInDarkTheme())
+    val window = (context as? androidx.activity.ComponentActivity)?.window
+    SideEffect {
+        window?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        } }
+    }
     var tab by rememberSaveable { mutableStateOf(CtTab.HOME) }
     var route by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
@@ -68,7 +75,7 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
         CompositionLocalProvider(LocalGlassEnabled provides prefs.getBoolean("glass_effects", true)) {
             ApiHelpHost(ApiTopic.OVERVIEW) {
                 val subpage = route.isNotBlank() || selected != null || profile.isNotBlank()
-                Scaffold(modifier = Modifier.engineBackdrop().imePadding(), containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                OpenCtScaffold(modifier = Modifier.engineBackdrop().imePadding(),
                     bottomBar = {
                         if (!subpage && account.user != null && WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
                             GlassPanel(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
