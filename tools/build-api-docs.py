@@ -539,10 +539,13 @@ def build_upstream(output, upstream, sidebar, index, manifest):
         if path.startswith('/song/url') or path in ('/lyric','/song/detail','/playlist'):
             text += ['> 注意：该族包含项目专用封装，先查“音乐与媒体”中的同名接口。`/cm/ncm/song/url` 必须登录；`/cm/ncm/lyric` 返回归一化歌词。', '']
         raw = upstream_docs.get(path)
+        if path == '/summary/annual':
+            text += ['> 上游年度总结接口曾返回 404，登记不代表上游仍提供该能力。年度听歌数据请使用 `/cm/ncm/listen/data/year/report`。', '']
         if raw:
             raw = re.sub(r'^### .*\n', '', raw, count=1)
             raw = re.sub(r'(?m)^#{1,5} ', lambda m:'#'*(min(len(m[0].strip())+2,6))+' ', raw)
             raw = re.sub(r'!\[[^\]]*\]\([^)]*\)', '', raw)
+            raw = upstream_example_links(raw)
             text += ['### 上游参数与业务说明', '', '> 下述来自已部署上游版本。原始路径与 Cookie 登录说明属于上游；本站统一加 `/cm/ncm` 前缀，禁止传 Cookie、token、realIP、randomCNIP 等保留参数。', '', raw]
         else:
             module = upstream/'module'/(path.strip('/').replace('/','_')+'.js')
@@ -559,13 +562,35 @@ def build_upstream(output, upstream, sidebar, index, manifest):
                     text += ['']
             else:
                 text += ['该路径没有对应的上游说明段或同名模块；保留登记信息，实际可用性以接口响应为准。', '']
-        text += ['### 调用模板', '', '```bash', f"curl 'https://music.20110208.xyz/cm/ncm{path}'" if tier==0 else f"curl --request POST 'https://music.20110208.xyz/cm/ncm{path}' \\\n  --header 'Authorization: Bearer YOUR_CURRENTMUSIC_TOKEN' \\\n  --header 'Content-Type: application/json' \\\n  --data '{{\"confirm\":true}}'" if tier==2 else f"curl 'https://music.20110208.xyz/cm/ncm{path}' \\\n  --header 'Authorization: Bearer YOUR_CURRENTMUSIC_TOKEN'", '```', '', '模板须补齐该接口的业务参数；T3 模板不表示可经泛化网关调用。响应结构由上游接口决定，项目专用封装见自有路由。', '']
+        if tier == 3:
+            text += ['### 使用入口', '', '此登记项禁止泛化调用，不提供可执行的代理模板。请使用[网易云绑定与同步](guide-third-party-ncm-sync.md)中的专用入口。', '']
+        else:
+            verb = ' --request POST' if tier == 2 else ''
+            parts = [f"curl{verb} 'https://music.20110208.xyz/cm/ncm{path}'"]
+            if tier != 0 or cm_ncm_gateway.is_media_url_path(path):
+                parts.append("--header 'Authorization: Bearer YOUR_CURRENTMUSIC_TOKEN'")
+            if tier == 2:
+                parts += ["--header 'Content-Type: application/json'", "--data '{\"confirm\":true}'"]
+            command = ' \\\n  '.join(parts)
+            text += ['### 调用模板', '', '```bash', command, '```', '', '模板须补齐该接口的业务参数。响应结构由上游接口决定，项目专用封装见自有路由。', '']
         groups[tier].append('\n'.join(text))
         manifest.append(dict(method='POST' if tier==2 else 'BLOCKED' if tier==3 else 'GET/POST',path='/cm/ncm'+path,tier=tier,group='netease'))
         index.append(f'| {"POST" if tier==2 else "禁用泛化" if tier==3 else "GET/POST"} | [`/cm/ncm{path}`](netease-t{tier}.md) | T{tier} · {title} |')
     for tier,texts in sorted(groups.items()):
         (output/f'netease-t{tier}.md').write_text(f'# 网易云代理 T{tier}\n\n详见[统一请求约定](conventions.md)，上游说明不能覆盖本站权限边界。\n\n'+'\n'.join(texts))
         sidebar.append(f'  - [T{tier} · {len(texts)} 条登记](netease-t{tier}.md)')
+
+
+def upstream_example_links(text):
+    """Upstream demo pages are source references, not routes on our docs site."""
+    source = 'https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced/blob/main/public/'
+    text = re.sub(r'''(href=["'])(/([A-Za-z0-9_/-]+\.html))(["'])''',
+                  lambda m: m[1] + source + m[3] + m[4], text)
+    # Bare localhost URLs are autolinked by Markdown. Keep upstream-only local
+    # examples as code so readers cannot accidentally navigate their own device.
+    text = re.sub(r'(?<![`\w])(https?://localhost:\d+/[^\s)`<>]+)',
+                  lambda m: '`' + m[1] + '`', text)
+    return text
 
 
 if __name__=='__main__':

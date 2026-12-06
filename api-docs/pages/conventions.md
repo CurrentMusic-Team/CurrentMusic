@@ -44,7 +44,7 @@
 
 `cookie`、`token`、`realIP`、`randomCNIP`、`confirm`、`file` 是网关保留字段，不会作为普通业务参数原样转发。confirm 用于本站二次确认，file 用于专用上传；真实 IP 由可信反向代理处理，不接受客户端伪造。
 
-上传使用 JSON base64 通道，仅白名单路径支持。字段 `file`、`filename`、`contentType`，解码后最多 3 MiB；不要把二进制或 base64 塞到 URL 查询串。聊天图片与头像等专用接口有各自更严格的限制。
+上传使用 JSON base64 通道，仅白名单路径支持，字段为 `file`、`filename`、`contentType`。HTTP JSON 请求体上限为 **2 MiB**，包含 base64 和其余字段，因此文件实际须小于约 **1.5 MiB**；解码器的 3 MiB 上限不能绕过请求体限制。不要把二进制或 base64 塞到 URL 查询串。聊天图片与头像等专用接口有各自的限制。
 
 ## 错误与限流
 

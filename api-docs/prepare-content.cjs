@@ -4,6 +4,9 @@ const cp = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const raw = path.join(__dirname, '.generated/raw');
 const content = path.join(__dirname, '.generated/content');
+// Both directories contain generated files only. Removed guides must not survive
+// a later build as obsolete pages or search results.
+for (const directory of [raw, content]) fs.rmSync(directory, {recursive:true, force:true});
 fs.mkdirSync(content,{recursive:true});
 cp.execFileSync('python3',[path.join(root,'tools/build-api-docs.py'),'--output',raw],{stdio:'inherit'});
 const sidebar = fs.readFileSync(path.join(raw,'_sidebar.md'),'utf8');
