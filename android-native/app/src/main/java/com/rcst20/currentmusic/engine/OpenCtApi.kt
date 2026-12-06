@@ -53,7 +53,7 @@ internal class OpenCtApi(private val root: HttpUrl = ROOT, transport: OkHttpClie
 
     private fun request(path: String, query: Map<String, String>, body: JSONObject?, token: String?): Request {
         require(path.startsWith('/') && !path.startsWith("//") && !path.contains(".."))
-        require(token == null || path == "/sync" || path.startsWith("/users/me") || path == "/passport/logout")
+        require(token == null || path in setOf("/sync", "/users/me", "/users/me/privacy", "/passport/logout"))
         val url = root.newBuilder().encodedPath("/ct$path").apply {
             query.forEach { (k, v) -> addQueryParameter(k, v) }
         }.build()

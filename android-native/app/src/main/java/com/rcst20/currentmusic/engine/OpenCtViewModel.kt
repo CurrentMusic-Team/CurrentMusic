@@ -1,6 +1,8 @@
 package com.rcst20.currentmusic.engine
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.util.Base64
 import androidx.compose.runtime.getValue
@@ -53,6 +55,7 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
     private val quarantine = mutableMapOf<String, Long>()
     var videoPause: (() -> Unit)? = null
     var videoStop: (() -> Unit)? = null
+    var videoAutoplay: ((Boolean) -> Unit)? = null
     var switchQuery by androidx.compose.runtime.mutableStateOf("")
     var switchIndex = -1
     fun pauseVideo() { videoPause?.invoke() }
@@ -75,7 +78,7 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
     fun syncToken(): String = session ?: throw IOException("请先连接 CurrentTV 云同步")
     fun message(value: String?) { _state.update { it.copy(message = value) } }
     fun setting(name: String, default: Boolean) = store?.setting(name, default) ?: default
-    fun setSetting(name: String, value: Boolean) { store?.setSetting(name, value); changed() }
+    fun setSetting(name: String, value: Boolean) { store?.setSetting(name, value); if (name == "autoplayNext") videoAutoplay?.invoke(value); changed() }
     fun toggleFavorite(video: CtVideo) {
         val s = store ?: return
         s.put("favorites", video.key, if (s.entry("favorites", video.key) == null) video.toJson() else null)
@@ -257,6 +260,12 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
         if (token != null) viewModelScope.launch { runCatching { api.call("/passport/logout", body = json(), token = token) } }
     }
     private fun ensureCurrent(gen: Long) { if (gen != generation) throw CancellationException() }
+    private val networks = app.getSystemService(ConnectivityManager::class.java)
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) { viewModelScope.launch { delay(2000); if (session != null) syncNow() } }
+    }
+    init { networks.registerDefaultNetworkCallback(networkCallback) }
+    override fun onCleared() { networks.unregisterNetworkCallback(networkCallback); super.onCleared() }
     companion object {
         const val CLIENT = "cs_app_d63d0a32fd5d"
         const val REDIRECT = "https://tv.20110208.xyz/app/auth/callback"

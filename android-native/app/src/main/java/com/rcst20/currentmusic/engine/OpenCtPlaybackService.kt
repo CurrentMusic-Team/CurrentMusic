@@ -32,6 +32,7 @@ class OpenCtPlaybackService : MediaSessionService() {
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL).build()
         player.setPauseAtEndOfMediaItems(!tv.setting("autoplayNext", true))
+        tv.videoAutoplay = { enabled -> player.setPauseAtEndOfMediaItems(!enabled) }
         tv.videoPause = { checkpoint(); player.pause() }
         tv.videoStop = { checkpoint(); player.stop(); player.clearMediaItems() }
         val launch = PendingIntent.getActivity(this, 31, Intent(this, OpenCtPlayerActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -40,6 +41,14 @@ class OpenCtPlaybackService : MediaSessionService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 saveLast()
                 lastItem = mediaItem; lastPosition = player.currentPosition; lastDuration = player.duration
+            }
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                if (oldPosition.mediaItem?.mediaId != newPosition.mediaItem?.mediaId) {
+                    lastItem = oldPosition.mediaItem; lastPosition = oldPosition.contentPositionMs
+                    if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) lastDuration = lastPosition
+                    saveLast()
+                    lastItem = newPosition.mediaItem; lastPosition = newPosition.contentPositionMs; lastDuration = player.duration
+                }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { if (!isPlaying) checkpoint() }
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -68,7 +77,7 @@ class OpenCtPlaybackService : MediaSessionService() {
         if (session?.player?.playWhenReady != true) stopSelf()
     }
     override fun onDestroy() {
-        checkpoint(); scope.cancel(); tv.videoPause = null; tv.videoStop = null
+        checkpoint(); scope.cancel(); tv.videoPause = null; tv.videoStop = null; tv.videoAutoplay = null
         session?.let { it.player.release(); it.release() }; session = null
         super.onDestroy()
     }
