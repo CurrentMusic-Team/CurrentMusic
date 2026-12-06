@@ -6,7 +6,7 @@ Kotlin、Jetpack Compose 和 Media3 原生客户端。使用流声账号和现�
 
 生产 APK 位于仓库 Actions 的「OpenCM · 生产构建」工作流产物
 `currentmusic-engine-pocket-production`。正式包从 `0.2.0` 开始使用独立签名，
-可以与旧调试预览并装。生产工作流只执行签名构建，并附 SHA-256 校验文件。
+可以与旧调试预览并装。生产工作流先验证 OpenCT 接口与同步契约，再执行签名构建，并附 SHA-256 校验文件。
 
 [五阶段计划](../docs/android-native-five-phase-plan.md) ·
 [Web 对齐验收矩阵](../docs/android-native-feature-matrix.csv)

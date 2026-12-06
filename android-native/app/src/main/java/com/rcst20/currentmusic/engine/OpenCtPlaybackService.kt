@@ -21,6 +21,7 @@ class OpenCtPlaybackService : MediaSessionService() {
     private var lastItem: MediaItem? = null
     private var lastPosition = 0L
     private var lastDuration = 0L
+    private var savedCheckpoint: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -55,7 +56,7 @@ class OpenCtPlaybackService : MediaSessionService() {
                 if (playbackState == Player.STATE_ENDED) checkpoint()
             }
         })
-        scope.launch { while (isActive) { delay(5000); checkpoint() } }
+        scope.launch { while (isActive) { delay(5000); if (session?.player?.isPlaying == true) checkpoint() } }
     }
     private fun checkpoint() {
         val player = session?.player ?: return
@@ -68,7 +69,12 @@ class OpenCtPlaybackService : MediaSessionService() {
         val extras = lastItem?.mediaMetadata?.extras ?: return
         if (extras.getLong("owner") != tv.state.value.owner) return
         val video = runCatching { CtVideo.parse(JSONObject(extras.getString("video").orEmpty())) }.getOrNull() ?: return
-        if (lastPosition > 0) tv.record(video, extras.getInt("index"), lastPosition, lastDuration)
+        val checkpoint = "${lastItem?.mediaId}|${extras.getLong("owner")}|${lastPosition / 1000}|${lastDuration.coerceAtLeast(0) / 1000}"
+        // A paused player must not recreate a history item the user has just deleted.
+        if (lastPosition > 0 && checkpoint != savedCheckpoint) {
+            tv.record(video, extras.getInt("index"), lastPosition, lastDuration)
+            savedCheckpoint = checkpoint
+        }
     }
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
         session.takeIf { controllerInfo.uid == android.os.Process.myUid() || controllerInfo.isTrusted }
