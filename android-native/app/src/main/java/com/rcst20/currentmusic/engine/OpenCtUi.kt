@@ -113,7 +113,7 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
                         if (account.checking || (account.user != null && (state.owner != account.user.id || screenOwner != state.owner))) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                         } else if (account.user == null) {
-                            Box(Modifier.padding(horizontal = 16.dp)) {
+                            Box(Modifier.fillMaxSize()) {
                                 AccountPanel(account, qq, authMode, { music.clearChallenge(); authMode = it }, music,
                                     devices = {}, platform = {}, accountCenter = {}, editProfile = {}, library = {}, brand = "OpenCT")
                             }
