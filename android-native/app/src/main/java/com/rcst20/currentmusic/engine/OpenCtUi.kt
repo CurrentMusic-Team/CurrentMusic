@@ -18,8 +18,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -69,15 +67,6 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
         else { selected = video.toJson().toString(); profile = "" }
     }
     val back: () -> Unit = { when { selected != null -> selected = null; profile.isNotBlank() -> profile = ""; else -> route = "" } }
-    val pageTitle = when {
-        profile.isNotBlank() -> "用户"
-        route == "search" -> "搜索"
-        route == "sources" -> "点播源"
-        route == "live" -> "电视直播"
-        route == "history" -> "观看历史"
-        route == "settings" -> "设置"
-        else -> "OpenCT"
-    }
     LaunchedEffect(state.owner) {
         selected = null; profile = ""; route = ""
         if (state.owner > 0) { runCatching { tv.sources() }.onFailure { tv.message(it.message) }; tv.syncNow() }
@@ -93,74 +82,48 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
                 OpenCtScaffold(modifier = Modifier.engineBackdrop().imePadding(),
                     bottomBar = {
                         if (!subpage && account.user != null && WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
-                            Box(Modifier.fillMaxWidth().navigationBarsPadding(), contentAlignment = Alignment.Center) {
-                                GlassPanel(Modifier.widthIn(max = 640.dp).fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                    NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp,
-                                        windowInsets = WindowInsets(0, 0, 0, 0), modifier = Modifier.heightIn(min = 64.dp)) {
-                                        CtTab.entries.forEach { item -> NavigationBarItem(selected = tab == item,
-                                            onClick = { tab = item }, icon = { Icon(painterResource(item.icon), null) },
-                                            label = { Text(item.label) },
-                                            colors = NavigationBarItemDefaults.colors(
-                                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant)) }
-                                    }
+                            GlassPanel(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                NavigationBar(containerColor = androidx.compose.ui.graphics.Color.Transparent, windowInsets = WindowInsets(0, 0, 0, 0)) {
+                                    CtTab.entries.forEach { item -> NavigationBarItem(selected = tab == item,
+                                        onClick = { tab = item }, icon = { Icon(painterResource(item.icon), null) }, label = { Text(item.label) }) }
                                 }
                             }
                         }
                     }) { padding ->
-                    Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-                        Column(Modifier.widthIn(max = 1100.dp).fillMaxWidth().fillMaxHeight()) {
-                            if (selected == null) {
-                                CtTopBar(
-                                    modifier = Modifier.background(Brush.verticalGradient(listOf(
-                                        MaterialTheme.colorScheme.surface.copy(alpha = .55f), Color.Transparent))),
-                                    onBack = if (subpage) back else null,
-                                    leading = {
-                                        if (subpage) Text(pageTitle, style = MaterialTheme.typography.titleLarge,
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(horizontal = 8.dp))
-                                        else ModePicker(AppMode.OpenCT, changeMode)
-                                    },
-                                    actions = {
-                                        if (account.user != null) {
-                                            IconButton(onClick = { search("") }) {
-                                                Icon(painterResource(R.drawable.ic_search), "搜索影视")
-                                            }
-                                            IconButton(onClick = { route = "settings"; selected = null; profile = "" }) {
-                                                Icon(painterResource(R.drawable.ic_settings), "OpenCT 设置")
-                                            }
-                                        }
-                                    })
-                            }
-                            Box(Modifier.fillMaxSize()) {
-                                if (account.checking || (account.user != null && state.owner != account.user.id)) {
-                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                                } else if (account.user == null) {
-                                    Box(Modifier.padding(horizontal = 16.dp)) {
-                                        AccountPanel(account, qq, authMode, { music.clearChallenge(); authMode = it }, music,
-                                            devices = {}, platform = {}, accountCenter = {}, editProfile = {}, library = {}, brand = "OpenCT")
-                                    }
-                                } else key(state.owner) {
-                                    when {
-                                        selected != null -> CtDetailPage(CtVideo.parse(JSONObject(selected!!)), tv, search, back)
-                                        profile.isNotBlank() -> CtUserPage(profile, tv, open)
-                                        route == "search" -> CtSearchPage(tv, open, sources = { route = "sources" })
-                                        route == "sources" -> CtSourcesPage(tv)
-                                        route == "live" -> CtLivePage(tv)
-                                        route == "history" -> CtHistoryPage(tv, open)
-                                        route == "settings" -> CtSettingsPage(tv, music, account.user, sources = { route = "sources" }, history = { route = "history" })
-                                        tab == CtTab.HOME -> saved.SaveableStateProvider("home-${state.owner}") {
-                                            CtHomePage(tv, account.user, search, open, live = { route = "live" }, sources = { route = "sources" }, history = { route = "history" }, discover = { tab = CtTab.DISCOVER })
-                                        }
-                                        tab == CtTab.DISCOVER -> saved.SaveableStateProvider("discover-${state.owner}") { CtDiscoverPage(tv, search) { profile = it } }
-                                        tab == CtTab.FAVORITES -> CtFavoritesPage(tv, open)
-                                        else -> CtMinePage(tv, account.user, history = { route = "history" }, live = { route = "live" }, settings = { route = "settings" }, profile = { profile = it })
-                                    }
+                    Column(Modifier.fillMaxSize().padding(padding)) {
+                        GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (subpage) IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_back), "返回") }
+                                ModePicker(AppMode.OpenCT, changeMode)
+                                Spacer(Modifier.weight(1f))
+                                if (account.user != null) {
+                                    IconButton(onClick = { search("") }) { Icon(painterResource(R.drawable.ic_search), "搜索影视") }
+                                    IconButton(onClick = { route = "settings"; selected = null; profile = "" }) { Icon(painterResource(R.drawable.ic_settings), "OpenCT 设置") }
                                 }
+                            }
+                        }
+                        if (account.checking || (account.user != null && state.owner != account.user.id)) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                        } else if (account.user == null) {
+                            Box(Modifier.padding(horizontal = 16.dp)) {
+                                AccountPanel(account, qq, authMode, { music.clearChallenge(); authMode = it }, music,
+                                    devices = {}, platform = {}, accountCenter = {}, editProfile = {}, library = {}, brand = "OpenCT")
+                            }
+                        } else key(state.owner) {
+                            when {
+                                selected != null -> CtDetailPage(CtVideo.parse(JSONObject(selected!!)), tv, search)
+                                profile.isNotBlank() -> CtUserPage(profile, tv, open)
+                                route == "search" -> CtSearchPage(tv, open, sources = { route = "sources" })
+                                route == "sources" -> CtSourcesPage(tv)
+                                route == "live" -> CtLivePage(tv)
+                                route == "history" -> CtHistoryPage(tv, open)
+                                route == "settings" -> CtSettingsPage(tv, music, account.user, sources = { route = "sources" }, history = { route = "history" })
+                                tab == CtTab.HOME -> saved.SaveableStateProvider("home-${state.owner}") {
+                                    CtHomePage(tv, account.user, search, open, live = { route = "live" }, sources = { route = "sources" }, history = { route = "history" }, discover = { tab = CtTab.DISCOVER })
+                                }
+                                tab == CtTab.DISCOVER -> saved.SaveableStateProvider("discover-${state.owner}") { CtDiscoverPage(tv, search) { profile = it } }
+                                tab == CtTab.FAVORITES -> CtFavoritesPage(tv, open)
+                                else -> CtMinePage(tv, account.user, history = { route = "history" }, live = { route = "live" }, settings = { route = "settings" }, profile = { profile = it })
                             }
                         }
                     }
@@ -311,12 +274,11 @@ private fun CtSearchPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit, sources: 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel, search: (String) -> Unit, back: () -> Unit) {
+private fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel, search: (String) -> Unit) {
     val state by tv.state.collectAsStateWithLifecycle()
     var detail by remember(video.key) { mutableStateOf<CtDetail?>(null) }
     var error by remember(video.key) { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
-    var allEpisodes by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val wantedEpisode = remember(video.key) { tv.switchIndex.also { tv.switchIndex = -1 } }
     LaunchedEffect(video.key, retry) {
@@ -324,123 +286,39 @@ private fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel, search: (String) -
         try { detail = tv.detail(video) }
         catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "加载失败" }
     }
-    val data = detail
-    val display = data?.video ?: video
-    val episodes = data?.episodes.orEmpty()
-    val record = tv.store?.entry("watch", video.key)
-    val resume = if (data != null && episodes.isNotEmpty()) {
-        if (wantedEpisode >= 0) wantedEpisode.coerceIn(0, episodes.lastIndex) to 0L else ctResume(record, episodes.size)
-    } else 0 to 0L
-    val favorite = remember(video.key) { mutableStateOf(tv.store?.entry("favorites", video.key) != null) }
-    val isFavorite = favorite.value
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
-            item(key = "hero") {
-                Box(Modifier.fillMaxWidth().height(300.dp)) {
-                    AsyncImage(OpenCtApi.image(display.cover), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .28f)))
-                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
-                        Color.Black.copy(alpha = .62f), Color.Transparent, MaterialTheme.colorScheme.background))))
-                    Row(Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Box(Modifier.width(112.dp).height(168.dp).clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
-                            Icon(painterResource(R.drawable.ic_tv), null, Modifier.size(32.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f))
-                            AsyncImage(OpenCtApi.image(display.cover), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(display.title, style = MaterialTheme.typography.headlineSmall,
-                                maxLines = 3, overflow = TextOverflow.Ellipsis)
-                            if (display.meta.isNotBlank()) Text(display.meta, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(listOfNotNull(
-                                display.sourceName.takeIf(String::isNotBlank),
-                                episodes.size.takeIf { it > 0 }?.let { "$it 集" }
-                            ).joinToString(" · "), style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
+    CtBody {
+        if (error != null) { CtMessage(error!!) { retry++ }; OutlinedButton(onClick = { search(video.title) }) { Text("搜索其它来源") } }
+        val data = detail
+        if (data == null && error == null) CircularProgressIndicator()
+        if (data != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                AsyncImage(OpenCtApi.image(data.video.cover), data.video.title, Modifier.width(110.dp).height(165.dp).clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(data.video.title, style = MaterialTheme.typography.headlineSmall)
+                    Text(data.video.meta)
+                    Text("${data.video.sourceName} · ${data.episodes.size} 集", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            item(key = "actions") {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = {
-                        OpenCtPlayerActivity.open(context, display, resume.first, resume.second, state.owner)
-                    }, enabled = episodes.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                        Icon(painterResource(R.drawable.ic_play), null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (record != null) "继续播放 · 第 ${resume.first + 1} 集" else "播放")
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(onClick = { favorite.value = !favorite.value; tv.toggleFavorite(display) },
-                            modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
-                            Icon(painterResource(R.drawable.ic_heart), null)
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (isFavorite) "已收藏" else "收藏追剧")
-                        }
-                        OutlinedButton(onClick = {
-                            tv.switchIndex = resume.first
-                            search(display.title)
-                        }, modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
-                            Icon(painterResource(R.drawable.ic_refresh), null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("换源")
-                        }
-                    }
+            val record = tv.store?.entry("watch", video.key)
+            val resume = if (wantedEpisode >= 0 && data.episodes.isNotEmpty()) wantedEpisode.coerceIn(0, data.episodes.lastIndex) to 0L else ctResume(record, data.episodes.size)
+            Button(onClick = { OpenCtPlayerActivity.open(context, data.video, resume.first, resume.second, state.owner) }, enabled = data.episodes.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                ActionLabel(R.drawable.ic_play, if (record != null) "继续播放 · 第 ${resume.first + 1} 集" else "播放")
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val favorite = tv.store?.entry("favorites", video.key) != null
+                FilterChip(favorite, { tv.toggleFavorite(data.video) }, { Text(if (favorite) "已收藏" else "收藏追剧") })
+                AssistChip(onClick = { tv.switchIndex = resume.first; search(data.video.title) }, label = { Text("换源") })
+            }
+            if (data.episodes.isEmpty()) CtMessage("这个来源没有提供播放地址，可尝试换源。")
+            Text("选集", style = MaterialTheme.typography.titleLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                data.episodes.indices.forEach { index ->
+                    FilterChip(index == resume.first, { OpenCtPlayerActivity.open(context, data.video, index, 0, state.owner) },
+                        label = { Text(if (data.episodes.size == 1) "正片" else "第 ${index + 1} 集") })
                 }
             }
-            if (error != null) item(key = "error") {
-                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CtMessage(error!!, error = true) { retry++ }
-                    OutlinedButton(onClick = { search(display.title) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("搜索其它来源")
-                    }
-                }
-            }
-            if (data == null && error == null) item(key = "loading") {
-                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            }
-            if (data != null) {
-                if (episodes.isNotEmpty()) item(key = "episodes") {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        CtSectionHeader("选集 · ${episodes.size}") {
-                            if (episodes.size > 24) TextButton(onClick = { allEpisodes = true }) { Text("全部") }
-                        }
-                        BoxWithConstraints(Modifier.fillMaxWidth()) {
-                            val columns = if (maxWidth >= 600.dp) 6 else 4
-                            CtEpisodeGrid(minOf(episodes.size, 24), resume.first.coerceIn(0, episodes.lastIndex), columns) { index ->
-                                OpenCtPlayerActivity.open(context, data.video, index, 0, state.owner)
-                            }
-                        }
-                    }
-                } else item(key = "no-episodes") {
-                    Box(Modifier.padding(horizontal = 16.dp)) { CtMessage("这个来源没有提供播放地址，可尝试换源。", error = true) }
-                }
-                if (data.description.isNotBlank()) item(key = "synopsis") {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        CtSectionHeader("简介")
-                        CtExpandableText(data.description)
-                    }
-                }
-            }
+            if (data.description.isNotBlank()) { Text("简介", style = MaterialTheme.typography.titleLarge); Text(data.description) }
         }
-        CompositionLocalProvider(LocalContentColor provides Color.White) {
-            CtTopBar(Modifier.align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(
-                Color.Black.copy(alpha = .7f), Color.Transparent))),
-                onBack = back,
-                leading = {
-                    Text(display.title, style = MaterialTheme.typography.titleLarge, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 8.dp))
-                })
-        }
-    }
-    if (allEpisodes && data != null) {
-        CtEpisodeSheet(title = "${display.title} · 选集", count = episodes.size, selected = resume.first,
-            onSelect = { index -> allEpisodes = false; OpenCtPlayerActivity.open(context, data.video, index, 0, state.owner) },
-            onDismiss = { allEpisodes = false })
     }
 }
 
