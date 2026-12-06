@@ -38,3 +38,15 @@
 版本 `0.3.7` / versionCode `26`，延续包名、生产签名和更新源。
 按本机 AGENTS.md 用户要求不运行测试、不启动模拟器、不在本机构建 APK；直接由 GitHub Actions 签名生产构建。
 发布仍核对 CI 提交、包名、版本、签名、大小、SHA-256 和下载文件一致性；实际视觉、交互及大字体效果待设备反馈。
+
+## 生产交付记录（2026-12-06）
+
+- [GitHub Actions 签名生产构建](https://github.com/CurrentMusic-Team/CurrentMusic/actions/runs/47665761904) 与文档生产构建均成功，
+  对应源码提交 `1c18f18196fb4a2ac0c5d251c964ac32cfb05f6f`。未运行测试或模拟器。
+- 包名 `com.rcst20.currentmusic.engine`，版本 `0.3.7` / `26`，
+  文件大小 `15,871,086` 字节；签名与上一生产版本及域名关联证书一致。
+- APK SHA-256：`a68e1f0020053ace61fa694ea11a3903e7409346973a0f6c6a23a290e962d1ad`。
+- 在线更新元数据已切换至 0.3.7；公开 `/app/engine-download/`、`/cm/download/` 的 APK 均返回 200，
+  文件大小和 SHA-256 与 CI 产物一致。此核对仅验证发布文件一致性，不代表真机视觉或播放验证。
+- 标签 `opencm-v0.3.7` 指向上述构建提交；[GitHub Release](https://github.com/CurrentMusic-Team/CurrentMusic/releases/tag/opencm-v0.3.7) 已上传签名 APK。
+  未设为仓库 latest，CurrentMusic 主应用 latest 仍为 `v1.28.87`。
