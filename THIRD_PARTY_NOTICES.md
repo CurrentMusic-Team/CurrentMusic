@@ -181,3 +181,4 @@ be imported without installing the Qt GUI stack.
   The native player uses these modules in addition to the existing Media3 session and ExoPlayer components.
 - OpenCT independently implements a Compose client for the CurrentTV HTTPS API. It does not bundle
   CurrentTV web code, ArtPlayer, hls.js or third-party video content. Content rights remain with their owners.
+- Coil GIF 2.7.0 (Apache-2.0), https://github.com/coil-kt/coil. Used for Current account avatar decorations.

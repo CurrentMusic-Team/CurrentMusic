@@ -85,11 +85,11 @@ class OpenCtPlayerActivity : ComponentActivity() {
     }
     override fun onDestroy() { if (isFinishing) tv.pauseVideo(); controller = null; super.onDestroy() }
     companion object {
-        fun open(context: Context, video: CtVideo, index: Int, position: Long, owner: Long) {
+        internal fun open(context: Context, video: CtVideo, index: Int, position: Long, owner: Long) {
             context.startActivity(Intent(context, OpenCtPlayerActivity::class.java).putExtra("video", video.toJson().toString())
                 .putExtra("index", index).putExtra("position", position).putExtra("owner", owner))
         }
-        fun openLive(context: Context, channel: CtChannel, owner: Long) {
+        internal fun openLive(context: Context, channel: CtChannel, owner: Long) {
             context.startActivity(Intent(context, OpenCtPlayerActivity::class.java)
                 .putExtra("video", CtVideo("__live__", channel.url, channel.name, channel.logo, channel.group).toJson().toString())
                 .putExtra("live", channel.url).putExtra("owner", owner))

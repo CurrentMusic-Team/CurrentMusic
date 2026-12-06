@@ -169,15 +169,6 @@ internal fun CtUserPage(sub: String, tv: OpenCtViewModel, open: (CtVideo) -> Uni
     }
 }
 
-@Composable
-private fun CtAvatar(user: JSONObject, size: Int) {
-    val avatar = user.value("avatar").let { if (it.matches(Regex("[0-9]+(?:-[0-9a-f]+)?\\.(jpg|png|webp)"))) EngineApi.ROOT.toString() + "/avatar/" + it else it }
-    Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
-            AsyncImage(OpenCtApi.image(avatar), user.value("nickname"), Modifier.size(size.dp).clip(CircleShape), contentScale = ContentScale.Crop)
-        }
-    }
-}
 private fun ctChart(o: JSONObject) = CtVideo("", o.value("id"), o.value("title"), o.value("cover"),
     meta = listOf(o.value("rating").takeIf { it.isNotBlank() }?.let { "评分 $it" }.orEmpty(), if (o.optBoolean("isTv")) "剧集" else "").filter(String::isNotBlank).joinToString(" · "))
 private fun UriSegment(sub: String): String { require(sub.matches(Regex("[A-Za-z0-9_-]{1,128}"))); return sub }

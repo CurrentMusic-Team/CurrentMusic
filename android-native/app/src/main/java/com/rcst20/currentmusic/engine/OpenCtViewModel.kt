@@ -35,6 +35,7 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
     val state = _state.asStateFlow()
     var store: OpenCtStore? = null; private set
     private var client: AccountClient? = null
+    private var activeUser: User? = null
     private var owner = 0L
     private var accountRevision = -1L
     private var generation = 0L
@@ -61,7 +62,7 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
         if (owner == (user?.id ?: 0) && accountRevision == revision) return
         videoStop?.invoke()
         searchJob?.cancel(); syncJob?.cancel(); connectionJob?.cancel(); healthJob?.cancel()
-        generation++; owner = user?.id ?: 0; accountRevision = revision; this.client = client
+        generation++; owner = user?.id ?: 0; accountRevision = revision; this.client = client; activeUser = user
         store = if (owner > 0) OpenCtStore(getApplication(), owner) else null
         vault = if (owner > 0) SessionVault(getApplication(), "openct_session_$owner") else null
         session = vault?.read()
@@ -207,7 +208,11 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
                     "redirect_uri" to REDIRECT, "code" to code, "code_verifier" to verifier))
                 ensureCurrent(gen)
                 val access = result.value("access_token").ifBlank { throw IOException("通行证没有返回有效授权") }
-                val data = api.call("/passport/login", body = json("access_token" to access))
+                val user = activeUser ?: throw CancellationException()
+                val data = api.call("/passport/login", body = json("access_token" to access,
+                    "nickname" to user.name, "avatar" to user.avatar, "cm_uid" to user.id,
+                    "username" to user.username, "bio" to user.bio, "avatar_decoration" to user.avatarDecoration,
+                    "title" to user.title, "ip_region" to user.ipRegion))
                 ensureCurrent(gen)
                 val token = data.value("token").ifBlank { throw IOException("云同步服务没有返回有效会话") }
                 if (vault?.save(token) != true) throw IOException("无法安全保存影视登录，请重试")

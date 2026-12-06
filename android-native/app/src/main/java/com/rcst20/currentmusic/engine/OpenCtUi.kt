@@ -349,6 +349,7 @@ private fun CtMinePage(tv: OpenCtViewModel, user: User, history: () -> Unit, liv
     val state by tv.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     CtBody {
+        CtAvatar(json("nickname" to user.name, "avatar" to user.avatar, "avatarDecoration" to user.avatarDecoration), 72)
         Text(user.name, style = MaterialTheme.typography.headlineMedium)
         if (user.bio.isNotBlank()) Text(user.bio)
         Text("${tv.store?.map("favorites")?.size ?: 0} 部收藏 · ${tv.store?.map("watch")?.size ?: 0} 部看过", style = MaterialTheme.typography.titleMedium)
