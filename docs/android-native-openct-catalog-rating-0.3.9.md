@@ -50,3 +50,15 @@
 版本 `0.3.9` / versionCode `28`。按本机 AGENTS.md，不运行测试、模拟器或本机 APK 构建；直接使用 GitHub Actions 签名生产构建。
 读取公开元数据字段属于实现调研，不代表应用功能测试。交付仍核对 CI 提交、版本、包名、签名、大小、SHA-256 与下载文件一致性。
 实际真机交互、评分可用性、搜索与视觉效果未通过测试验证；豆瓣公开资料在不同网络下仍可能限流或不可用，届时保留已知评分并显示可重试状态。
+
+## 生产交付记录（2026-12-07）
+
+- [GitHub Actions 签名生产构建](https://github.com/CurrentMusic-Team/CurrentMusic/actions/runs/47670985510) 和文档生产构建均成功，
+  对应源码提交 `82d09e79687df35802771d3f4a7b74fa1c8aedba`；未运行测试或模拟器。
+- 包名 `com.rcst20.currentmusic.engine`，版本 `0.3.9` / `28`，
+  大小 `15,920,242` 字节；签名与上一生产版本、域名关联证书一致。
+- APK SHA-256：`2f8a9d0085656520c8a33c4c0215045702fb30c0e433ee807744caf81b6ada57`。
+- 在线更新元数据已切换至 0.3.9；公开 `/app/engine-download/` 和 `/cm/download/` 的 APK 均返回 200，
+  大小和 SHA-256 与 CI 产物一致。此为发布文件一致性核对，不代表真机评分、搜索、播放与视觉测试。
+- 标签 `opencm-v0.3.9` 指向上述构建提交；[GitHub Release](https://github.com/CurrentMusic-Team/CurrentMusic/releases/tag/opencm-v0.3.9) 已上传签名 APK。
+  未设为仓库 latest，CurrentMusic 主应用 latest 仍为 `v1.28.87`。
