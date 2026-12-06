@@ -32,3 +32,15 @@ Android 的大屏 / 多窗口及厂商策略可能忽略方向请求，本次采
 版本 `0.3.8` / versionCode `27`。按本机 AGENTS.md 用户要求，不运行测试、不启动模拟器、不在本机构建 APK；
 直接由 GitHub Actions 签名生产构建。发布核对提交、包名、版本、签名、大小、SHA-256 与下载文件一致性。
 构建和文件一致性不代表已在真机验证旋转、全屏、播放或实际视觉效果。
+
+## 生产交付记录（2026-12-06）
+
+- [GitHub Actions 签名生产构建](https://github.com/CurrentMusic-Team/CurrentMusic/actions/runs/47667716438) 与文档生产构建均成功，
+  对应源码提交 `b30a497cdbf6f5451d2a286b5bb72950bc127b2a`。未运行测试或模拟器。
+- 包名 `com.rcst20.currentmusic.engine`，版本 `0.3.8` / `27`，
+  大小 `15,887,470` 字节；签名与上一生产版本及域名关联证书一致。
+- APK SHA-256：`6a83f56a77323d785644b4276baf0234783fc778eeafae598372724aa6e2999d`。
+- 在线更新元数据已切换至 0.3.8；公开 `/app/engine-download/`、`/cm/download/` 的 APK 均返回 200，
+  大小与 SHA-256 与 CI 产物一致。此为发布文件一致性核对，不代表真机交互、旋转或播放验证。
+- 标签 `opencm-v0.3.8` 指向上述构建提交；[GitHub Release](https://github.com/CurrentMusic-Team/CurrentMusic/releases/tag/opencm-v0.3.8) 已上传签名 APK。
+  未设为仓库 latest，CurrentMusic 主应用 latest 仍为 `v1.28.87`。
