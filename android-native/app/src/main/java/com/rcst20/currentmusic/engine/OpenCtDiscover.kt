@@ -32,7 +32,7 @@ private val ctWeekdays = listOf("周一", "周二", "周三", "周四", "周五"
     .mapIndexed { index, label -> index.toString() to label }.toMap()
 private val ctBangumiFilters: Map<String, String> = linkedMapOf("all" to "全部", "today" to "今日").apply {
     ctWeekdays.forEach { (id, label) -> put("day:$id", label) }
-    put("top" to "高分")
+    put("top", "高分")
 }
 private val ctUserSorts = linkedMapOf("active" to "最近活跃", "favorites" to "收藏最多",
     "watch" to "看过最多", "name" to "昵称")
