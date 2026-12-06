@@ -1,10 +1,10 @@
-# OpenCM
+# OpenCT
 
-Kotlin、Jetpack Compose 和 Media3 原生客户端。使用流声账号和现有服务 API。
+Kotlin、Jetpack Compose 和 Media3 原生客户端，默认进入 OpenCT 影视模式，可切换到 OpenCM 音乐模式。使用流声账号和现有服务 API。
 生产应用 ID 为 `com.rcst20.currentmusic.engine`，CI 预览包为
 `com.rcst20.currentmusic.engine.debug`。支持 Android 8.0 及以上。
 
-生产 APK 位于仓库 Actions 的「OpenCM · 生产构建」工作流产物
+生产 APK 位于仓库 Actions 的「OpenCT · 生产构建」工作流产物
 `currentmusic-engine-pocket-production`。正式包从 `0.2.0` 开始使用独立签名，
 可以与旧调试预览并装。生产工作流直接执行签名生产构建，并附 SHA-256 校验文件；按用户要求不运行测试。
 
@@ -211,3 +211,9 @@ Pad/宽屏（640dp 起）左侧为封面和播放控制，右侧常驻歌词；�
 搜索兼容 NDJSON 与完整 JSON，隔离旧请求、保留部分结果、支持暂停与恢复来源，减少流式加载时的跳动。
 统一 OpenCT 筛选器与 TAB 样式，设置页按账号同步、播放、备份、外观关于和记录管理分组。
 [实现、数据来源和发布边界](../docs/android-native-openct-catalog-rating-0.3.9.md)。按用户要求仅生产构建，不运行测试。
+
+## 应用名称与默认模式（0.3.10）
+
+应用名称统一为 OpenCT，新安装和升级后的首次启动进入 OpenCT 影视模式；此后保留用户手动选择的模式。
+OpenCM 保留为音乐模式名称。包名、签名、账号数据与在线更新通道沿用现有身份，可覆盖旧版安装。
+[改名与发布边界](../docs/android-native-openct-name-0.3.10.md)。按用户要求直接签名生产构建，不运行测试。

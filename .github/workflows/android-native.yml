@@ -1,4 +1,4 @@
-name: OpenCM · 生产构建
+name: OpenCT · 生产构建
 
 on:
   push:

@@ -22,7 +22,14 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
     val context = LocalContext.current
     val app = context.applicationContext as EngineApplication
     val prefs = remember { app.getSharedPreferences("engine_style", Context.MODE_PRIVATE) }
-    var mode by remember { mutableStateOf(if (prefs.getString("app_mode", null) == "OpenCT") AppMode.OpenCT else AppMode.OpenCM) }
+    var mode by remember {
+        // Apply the new default once to both existing installations and fresh installs.
+        if (!prefs.getBoolean("openct_default_applied", false)) {
+            prefs.edit().putString("app_mode", AppMode.OpenCT.name)
+                .putBoolean("openct_default_applied", true).apply()
+        }
+        mutableStateOf(if (prefs.getString("app_mode", AppMode.OpenCT.name) == AppMode.OpenCM.name) AppMode.OpenCM else AppMode.OpenCT)
+    }
     val tv = remember { ViewModelProvider(app, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[OpenCtViewModel::class.java] }
     val account by model.account.collectAsStateWithLifecycle()
     val holder = rememberSaveableStateHolder()

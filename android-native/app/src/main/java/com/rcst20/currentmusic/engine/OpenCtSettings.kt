@@ -116,13 +116,13 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
         item(key = "appearance") {
             CtSettingsGroup("外观与关于") {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("沿用 OpenCM 外观", style = MaterialTheme.typography.bodyLarge)
+                    Text("共用外观设置", style = MaterialTheme.typography.bodyLarge)
                     Text("深浅色和玻璃效果可在 OpenCM 设置中调整", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("OpenCM ${EngineUpdates(context).versionName}", style = MaterialTheme.typography.bodyLarge)
+                    Text("OpenCT ${EngineUpdates(context).versionName}", style = MaterialTheme.typography.bodyLarge)
                     Text("OpenCT · CurrentTV · 原生视频播放", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     UpdateEntry()
@@ -133,7 +133,7 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
             CtSettingsGroup("记录管理") {
                 CtSettingsRow("清空观看进度", "连接云同步后会同步删除", R.drawable.ic_clock, danger = true) { confirm = "watch" }
                 CtSettingsRow("清空收藏", "连接云同步后会同步删除", R.drawable.ic_heart, danger = true) { confirm = "favorites" }
-                CtSettingsRow("退出 Current 账号", "同时退出 OpenCM 和 OpenCT", R.drawable.ic_logout, danger = true) { confirm = "logout" }
+                CtSettingsRow("退出 Current 账号", "同时退出影视与音乐模式", R.drawable.ic_logout, danger = true) { confirm = "logout" }
             }
         }
         item(key = "notice") {
@@ -152,7 +152,7 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
             .onFailure { status = "备份格式无效，请检查 JSON 内容" }
     }, enabled = text.isNotBlank()) { Text("合并导入") } }, dismissButton = { TextButton(onClick = { importText = false }) { Text("取消") } })
     if (confirm.isNotBlank()) CtConfirm(when (confirm) { "logout" -> "退出 Current 账号？"; "disconnect" -> "断开云同步？"; "watch" -> "清空观看进度？"; else -> "清空收藏？" },
-        when (confirm) { "logout" -> "OpenCM 与 OpenCT 共用账号，退出后两个模式都需重新登录。本机观影记录将保留在原账号下。"; "disconnect" -> "保留本机数据，之后可重新连接。"; else -> "删除会参与 CurrentTV 云同步。" }, { confirm = "" }) {
+        when (confirm) { "logout" -> "影视与音乐模式共用账号，退出后两个模式都需重新登录。本机观影记录将保留在原账号下。"; "disconnect" -> "保留本机数据，之后可重新连接。"; else -> "删除会参与 CurrentTV 云同步。" }, { confirm = "" }) {
         when (confirm) { "logout" -> { tv.disconnect(); music.logout() }; "disconnect" -> tv.disconnect(); else -> tv.clear(confirm) }; confirm = ""
     }
 }

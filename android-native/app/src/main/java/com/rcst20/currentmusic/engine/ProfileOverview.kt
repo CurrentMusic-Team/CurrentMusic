@@ -80,7 +80,7 @@ internal fun ProfileOverview(user: User, state: AccountState, qq: QqState, model
         ActionLabel(R.drawable.ic_logout, "退出登录")
     }
     state.message?.let { Status(it) }
-    if (logout) AlertDialog(onDismissRequest = { logout = false }, title = { Text("退出 OpenCM？") },
+    if (logout) AlertDialog(onDismissRequest = { logout = false }, title = { Text("退出 OpenCT？") },
         text = { Text("将退出当前流声账号并停止播放。") },
         confirmButton = { TextButton(onClick = { logout = false; model.logout() }, enabled = !state.busy,
             modifier = Modifier.apiHelp(ApiTopic.LOGOUT)) { Text("退出登录") } },

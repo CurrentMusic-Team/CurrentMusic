@@ -168,7 +168,7 @@ internal class EngineApi(
     }
 
     suspend fun login(path: String, fields: JSONObject): LoginOutcome {
-        fields.put("device", "OpenCM")
+        fields.put("device", "OpenCT")
         fields.put("platform", "android")
         return parseLogin(request("/auth/$path", body = fields))
     }
