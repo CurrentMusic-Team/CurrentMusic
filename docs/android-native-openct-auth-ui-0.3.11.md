@@ -35,3 +35,16 @@
 版本 `0.3.11` / versionCode `30`。按本机 AGENTS.md，不运行测试、模拟器或本机 APK 构建，直接使用 GitHub Actions 签名生产构建。
 发布核对提交、应用标签、版本、包名、签名、文件大小、SHA-256 和在线文件一致性。
 实际登录、注册、短信 / 邮件收取、系统自动填充和真机视觉未通过测试验证。
+
+## 生产交付记录（2026-12-07）
+
+- [GitHub Actions 签名生产构建](https://github.com/CurrentMusic-Team/CurrentMusic/actions/runs/47673787873) 的 APK 任务 `146158768547` 与 API 文档任务 `146158768282` 均成功，
+  对应源码提交 `55072ea688b640bfba559ecbce98870ca9296bff`；未运行测试或模拟器。
+- APK 应用标签已核对为 `OpenCT`；包名 `com.rcst20.currentmusic.engine`，版本 `0.3.11` / `30`，
+  大小 `15,954,382` 字节；签名与上一生产版本及域名关联证书一致。
+- APK SHA-256：`bfd7afefe981de705878d8eee57d0fe4f79723121ea224e748e48cf4f3bfe952`；
+  签名证书 SHA-256 摘要 `32426970565331ee1d2a10eba11cf38d225f19ce5f6a7e6f1159fdea1eb1aeb5`。
+- 在线更新元数据已切换至 0.3.11；公开 `/app/engine-download/`、`/cm/download/` 均返回 200，
+  APK 大小和 SHA-256 与 CI 产物一致。
+- 标签 `opencm-v0.3.11` 指向上述构建提交；[OpenCT GitHub Release](https://github.com/CurrentMusic-Team/CurrentMusic/releases/tag/opencm-v0.3.11) 已上传 `OpenCT-v0.3.11.apk`。
+  未设为仓库 latest，CurrentMusic 主应用 latest 仍为 `v1.28.87`。
