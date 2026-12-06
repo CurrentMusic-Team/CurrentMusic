@@ -190,14 +190,11 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
     OpenCtPlayerSurface(immersive = fullscreen || pip) {
         Column(Modifier.fillMaxSize()
             .then(if (pip) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing))) {
-            if (!pip) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = close) { Icon(painterResource(R.drawable.ic_back), "返回", tint = if (fullscreen) Color.White else MaterialTheme.colorScheme.onSurface) }
-                Text(current?.title ?: "OpenCT 播放", modifier = Modifier.weight(1f), maxLines = 1, color = if (fullscreen) Color.White else MaterialTheme.colorScheme.onSurface)
-            }
             OpenCtVideoStage(player = player, pip = pip, fullscreen = fullscreen, isLive = isLive,
                 loading = loading, error = error,
                 episodeLabel = if (isLive) "直播" else "第 ${index + 1} / ${detail?.episodes?.size ?: player?.mediaItemCount ?: 0} 集",
                 canChooseEpisode = detail?.episodes?.isNotEmpty() == true,
+                title = current?.title ?: "OpenCT 播放", onBack = close,
                 modifier = Modifier.fillMaxWidth().then(if (fullscreen || pip) Modifier.weight(1f) else Modifier.aspectRatio(16f / 9)),
                 onFullscreen = { fullscreen = !fullscreen }, onPip = pictureInPicture, onEpisodes = { episodes = true },
                 onSwitchSource = { tv.switchIndex = index; tv.switchQuery = current?.title.orEmpty(); finish() },

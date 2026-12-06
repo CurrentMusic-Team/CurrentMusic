@@ -1,5 +1,8 @@
 # OpenCM 0.3.3：更换 OpenCT 视频控制栏
 
+> 0.3.4 已改用 Media3 官方 Material3 Compose `Player`，修复本版点击无法隐藏控制栏的问题；
+> 见 [0.3.4 交付说明](android-native-openct-official-controls-0.3.4.md)。
+
 ## 问题与结构调整
 
 旧版 PlayerView 内置控制器与 Compose 透明手势层叠放，手势层位于控制器之上，
