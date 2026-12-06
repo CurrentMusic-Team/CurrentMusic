@@ -15,6 +15,17 @@ spec.loader.exec_module(docs)
 
 
 class DocumentationTests(unittest.TestCase):
+    def test_upstream_demo_links_are_source_references(self):
+        text = docs.upstream_example_links('''
+<a href="/voice_upload.html" target="_blank">Upload example</a>
+访问地址: http://localhost:3000/cloud.html
+已有代码: `http://localhost:3000/qrlogin.html`
+''')
+        self.assertIn('https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced/blob/main/public/voice_upload.html', text)
+        self.assertIn('`http://localhost:3000/cloud.html`', text)
+        self.assertIn('`http://localhost:3000/qrlogin.html`', text)
+        self.assertNotIn('``', text)
+
     def test_literal_route_coverage(self):
         tree = ast.parse((ROOT/'backend/cm_server.py').read_text())
         route = next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='route')
@@ -134,6 +145,9 @@ class DocumentationTests(unittest.TestCase):
             self.assertNotIn('@import',(output/'vendor/vue.css').read_text())
             self.assertIn('媒体地址族：必须 CurrentMusic Bearer',(output/'netease-t0.md').read_text())
             self.assertIn('返回 403',(output/'netease-t3.md').read_text())
+            self.assertNotIn('curl ', (output/'netease-t3.md').read_text())
+            media = (output/'netease-t0.md').read_text().split('## /cm/ncm/mv/url\n', 1)[1].split('\n## ', 1)[0]
+            self.assertIn("--header 'Authorization: Bearer YOUR_CURRENTMUSIC_TOKEN'", media)
             self.assertNotIn('\n+  --header', ''.join(f.read_text() for f in output.glob('*.md')))
             self.assertTrue((output/'licenses/docsify-MIT.txt').is_file())
             self.assertTrue((output/'guide-song-insights-api.md').is_file())

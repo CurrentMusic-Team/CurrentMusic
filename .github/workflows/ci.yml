@@ -26,6 +26,7 @@ jobs:
       - name: 文档与公开导出回归
         run: |
           python3 tools/test-api-docs.py
+          python3 tools/test-api-docs-links.py
           python3 tools/test-open-source.py
           python3 tools/test-lyric-merge.py
   frontend:

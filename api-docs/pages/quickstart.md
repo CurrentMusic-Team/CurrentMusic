@@ -33,7 +33,7 @@ curl --request POST 'https://music.20110208.xyz/cm/auth/login' \
   --data '{"username":"YOUR_USERNAME","password":"YOUR_PASSWORD","device":"我的客户端","platform":"web"}'
 ```
 
-成功返回会话 `token` 及账户 `user`。以下示例的 `YOUR_CURRENTMUSIC_TOKEN` 需要替换为该 token；不要把令牌放入 URL、日志或公开分享内容。
+未启用两步验证时，成功返回会话 `token` 及账户 `user`。开启两步验证的账号先返回 `challengeToken`，须按[两步验证协议](guide-two-factor-api.md)完成验证后取得会话。以下示例的 `YOUR_CURRENTMUSIC_TOKEN` 需要替换为会话 token；不要把令牌放入 URL、日志或公开分享内容。
 
 ```bash
 curl 'https://music.20110208.xyz/cm/auth/me' \
