@@ -55,3 +55,16 @@ OpenCM 保留原有音乐界面；进入影视模式暂停音乐，返回音乐�
 - 实际服务的状态、榜单、公开用户、逐源搜索、详情、HLS 主 / 子列表及海报接口已连通。账号授权、实际视频解码、锁屏媒体控制、
   画中画、大字体和横竖屏需要设备验收，签名构建通过不代表以上体验全部通过。
 - OpenCT 不复刻网页独有的玻璃透镜 / 三套皮肤；外观继续采用原生 OpenCM。
+
+## 生产交付记录（2026-12-06）
+
+- 生产源码：`a796c5318508df9bee18f2b561fa137bb484eba9`，标签 `opencm-v0.3.0`。
+- [GitHub Actions 47619998916](https://github.com/CurrentMusic-Team/CurrentMusic/actions/runs/47619998916)：
+  OpenCT 8 项契约回归、签名 APK 和 API 文档构建全部通过。
+- APK：`com.rcst20.currentmusic.engine` / `0.3.0` / `19`，15,182,534 字节；签名与旧版本及域名关联一致。
+- SHA-256：`7558518c00394344a755657073afc13b78d256ad94b7d94a9bf5e2b8bd461e01`。
+- 独立在线更新源 `https://music.20110208.xyz/app/engine-android.json` 已更新。
+  `/app/engine-download/` 与 `/cm/download/` 公网下载均为 HTTP 200，完整文件大小和 SHA-256 与 CI 产物一致；公网更新 JSON 同样一致。
+- [GitHub Release / APK](https://github.com/CurrentMusic-Team/CurrentMusic/releases/tag/opencm-v0.3.0) 已发布，
+  未覆盖主应用 latest（`v1.28.87`）。
+- 开源边界检查与本批提交的 Gitleaks 扫描通过。运行验收边界保持上文说明。
