@@ -14,6 +14,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -22,6 +25,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import androidx.media3.ui.compose.material3.PlayerDefaults
 import androidx.media3.ui.compose.material3.buttons.PlaybackSpeedToggleButton
+import kotlinx.coroutines.delay
 
 /** OpenCT video surface driven by the official Media3 Material3 Compose player. */
 @Composable
@@ -33,17 +37,36 @@ internal fun OpenCtVideoStage(
     onEpisodes: () -> Unit, onSwitchSource: () -> Unit, onRetry: () -> Unit
 ) {
     var controls by remember { mutableStateOf(true) }
+    var activity by remember { mutableIntStateOf(0) }
+    var playing by remember(player) { mutableStateOf(player?.isPlaying == true) }
     val interaction = remember { MutableInteractionSource() }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) { playing = player.isPlaying }
+        }
+        player?.addListener(listener)
+        onDispose { player?.removeListener(listener) }
+    }
+    LaunchedEffect(controls, activity, playing, pip, error) {
+        if (controls && playing && !pip && error == null) {
+            delay(3_500)
+            controls = false
+        }
+    }
     val topBar: (@Composable BoxScope.(Player?, Boolean) -> Unit)? = if (pip) null else {
         { _, _ ->
             Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(
-                Color.Black.copy(alpha = .55f), Color.Transparent)))
+                Color.Black.copy(alpha = .62f), Color.Transparent)))
                 .padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
                     Icon(painterResource(R.drawable.ic_back), "返回", tint = Color.White)
                 }
-                Text(title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (episodeLabel.isNotBlank()) Text(episodeLabel, color = Color.White.copy(alpha = .72f),
+                        style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
             }
         }
     }
@@ -55,7 +78,14 @@ internal fun OpenCtVideoStage(
                 surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
                 modifier = Modifier.fillMaxSize().clickable(
                     interactionSource = interaction, indication = null
-                ) { controls = !controls },
+                ) { controls = !controls }.pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.type == PointerEventType.Press) activity++
+                        }
+                    }
+                },
                 showControls = controls && !pip && error == null,
                 topControls = topBar,
                 bottomControls = { playerArg, visible ->
@@ -68,11 +98,15 @@ internal fun OpenCtVideoStage(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                         },
                         below = { _ ->
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                            Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(
+                                Color.Transparent, Color.Black.copy(alpha = .55f))))
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                if (canChooseEpisode && !isLive) TextButton(onClick = onEpisodes) { Text("选集") }
-                                if (!isLive) TextButton(onClick = onSwitchSource) { Text("换源") }
+                                if (fullscreen) {
+                                    if (canChooseEpisode && !isLive) TextButton(onClick = onEpisodes) { Text("选集") }
+                                    if (!isLive) TextButton(onClick = onSwitchSource) { Text("换源") }
+                                }
                                 PlaybackSpeedToggleButton(playerArg,
                                     speedSelection = listOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f, 3f))
                                 TextButton(onClick = onPip) { Text("小窗") }
@@ -95,7 +129,11 @@ internal fun OpenCtVideoStage(
                     }
                 }
             )
-            if (loading && !controls) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+            if (loading && error == null) {
+                Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Color.White)
+                }
+            }
         }
     }
 }

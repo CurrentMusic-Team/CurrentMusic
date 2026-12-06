@@ -16,6 +16,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -109,6 +110,9 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
     var episodes by rememberSaveable { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     var owner by remember { mutableLongStateOf(launch.getLongExtra("owner", state.owner)) }
+    var favorite by remember(current?.key) {
+        mutableStateOf(current?.let { tv.store?.entry("favorites", it.key) != null } == true)
+    }
     val isLive = current?.source == "__live__"
     val close = { if (fullscreen && !pip) fullscreen = false else finish() }
     BackHandler(onBack = close)
@@ -204,24 +208,79 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
                         currentPlayer.prepare(); currentPlayer.play()
                     } else retry++
                 })
-            if (!pip && !fullscreen) Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(info, style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { episodes = true }, enabled = !isLive && detail != null && player?.isConnected == true) { Text("选集") }
-                    current?.takeIf { !isLive }?.let { video ->
-                        TextButton(onClick = { tv.toggleFavorite(video) }) { Text(if (tv.store?.entry("favorites", video.key) != null) "已收藏" else "收藏") }
-                        TextButton(onClick = { tv.switchIndex = index; tv.switchQuery = video.title; finish() }) { Text("换源") }
+            if (!pip && !fullscreen) {
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
+                    LazyColumn(Modifier.widthIn(max = 900.dp).fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        item(key = "title") {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(current?.title ?: "OpenCT 播放", style = MaterialTheme.typography.titleLarge,
+                                        maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    val episodeCount = detail?.episodes?.size ?: player?.mediaItemCount ?: 0
+                                    val meta = listOfNotNull(
+                                        if (isLive) "直播" else if (episodeCount > 0) "第 ${index + 1} / $episodeCount 集" else null,
+                                        current?.sourceName?.takeIf(String::isNotBlank)
+                                    ).joinToString(" · ")
+                                    if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(info, style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                }
+                                current?.takeIf { !isLive }?.let { video ->
+                                    IconButton(onClick = { favorite = !favorite; tv.toggleFavorite(video) }) {
+                                        Icon(painterResource(R.drawable.ic_heart),
+                                            if (favorite) "取消收藏" else "收藏",
+                                            tint = if (favorite) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                        if (!isLive) item(key = "actions") {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { episodes = true },
+                                    enabled = detail?.episodes?.isNotEmpty() == true,
+                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
+                                    Icon(painterResource(R.drawable.ic_library), null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("选集")
+                                }
+                                current?.let { video ->
+                                    OutlinedButton(onClick = {
+                                        tv.switchIndex = index
+                                        tv.switchQuery = video.title
+                                        finish()
+                                    }, modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
+                                        Icon(painterResource(R.drawable.ic_refresh), null, Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("换源")
+                                    }
+                                }
+                            }
+                        }
+                        detail?.description?.takeIf(String::isNotBlank)?.let { description ->
+                            item(key = "synopsis") {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    CtSectionHeader("简介")
+                                    CtExpandableText(description)
+                                }
+                            }
+                        }
                     }
                 }
-                if (!isLive) Text("第 ${index + 1} / ${detail?.episodes?.size ?: player?.mediaItemCount ?: 0} 集 · ${current?.sourceName.orEmpty()}")
-                Text("点按画面显示或隐藏控制栏；双击左右快退 / 快进 10 秒，长按 3 倍速。", style = MaterialTheme.typography.bodySmall)
-                detail?.description?.takeIf(String::isNotBlank)?.let { Text(it) }
             }
         }
-        if (episodes && detail != null) AlertDialog(onDismissRequest = { episodes = false }, title = { Text("选择集数") },
-            text = { LazyVerticalGrid(GridCells.Adaptive(80.dp), modifier = Modifier.heightIn(max = 420.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(detail!!.episodes.size) { i -> FilterChip(i == index, { player?.seekTo(i, 0); player?.play(); episodes = false }, { Text("第 ${i + 1} 集") }) }
-            } }, confirmButton = { TextButton(onClick = { episodes = false }) { Text("关闭") } })
+        detail?.let { data ->
+            if (episodes) {
+                CtEpisodeSheet(title = "${current?.title ?: "选集"} · 选集", count = data.episodes.size,
+                    selected = index,
+                    onSelect = { i -> player?.seekTo(i, 0); player?.play(); episodes = false },
+                    onDismiss = { episodes = false })
+            }
+        }
     }
 }
 
