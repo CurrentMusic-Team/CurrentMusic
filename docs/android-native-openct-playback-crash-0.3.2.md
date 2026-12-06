@@ -20,3 +20,16 @@
 
 按本机 AGENTS.md 的用户约定，不运行测试，不启动模拟器，直接进行 GitHub Actions 签名生产构建。
 发布仍核对 CI 提交、包名、版本、签名、文件大小和 SHA-256；构建通过不能表述为真机播放已验证。
+
+## 生产交付记录（2026-12-06）
+
+- 用户确认闪退位于 OpenCT 影片或直播入口，与上述视频服务启动路径一致。
+- 生产源码 `9e7c81bb3668ec52e340fe6dff631c1b9e182952`，标签 `opencm-v0.3.2`。
+- [GitHub Actions 47623078655](https://github.com/CurrentMusic-Team/CurrentMusic/actions/runs/47623078655)
+  签名生产构建及文档构建成功；仅执行生产构建，无测试步骤，未启动模拟器。
+- APK：`com.rcst20.currentmusic.engine` / `0.3.2` / `21`，15,182,954 字节，签名与旧版及域名关联一致。
+- SHA-256：`0b07b81f8eecbfff09095c44bde23aeee7ac932115f0d5b24f6af67ba6e865a5`。
+- 独立在线更新源已更新；公网 `/app/engine-download/`、`/cm/download/` 均为 HTTP 200，
+  完整文件大小与 SHA-256 与 CI 产物一致，更新 JSON 也一致。以上为发布文件核对，不是运行测试。
+- [Release / APK](https://github.com/CurrentMusic-Team/CurrentMusic/releases/tag/opencm-v0.3.2) 已发布，
+  保持主应用 latest 为 `v1.28.87`。
