@@ -182,3 +182,6 @@ be imported without installing the Qt GUI stack.
 - OpenCT independently implements a Compose client for the CurrentTV HTTPS API. It does not bundle
   CurrentTV web code, ArtPlayer, hls.js or third-party video content. Content rights remain with their owners.
 - Coil GIF 2.7.0 (Apache-2.0), https://github.com/coil-kt/coil. Used for Current account avatar decorations.
+- AndroidX Media3 Compose UI 1.11.1 (Apache-2.0), https://github.com/androidx/media.
+  OpenCT uses its ContentFrame video surface with independently implemented Compose controls;
+  the existing Media3 UI module renders subtitles through SubtitleView.
