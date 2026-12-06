@@ -19,19 +19,26 @@ internal data class CtVideo(
     val source: String, val id: String, val title: String, val cover: String = "",
     val sourceName: String = "", val meta: String = "", val total: Int = 0,
     val videoQuality: String = "未知", val audioQuality: String = "未知",
-    val rating: String = "", val ratingSource: String = "评分"
+    val rating: String = "", val ratingSource: String = "评分",
+    val subjectId: String = "", val subjectSite: String = "", val year: String = "",
+    val typeName: String = "", val ratingCount: Int = 0, val summary: String = ""
 ) {
-    val key get() = "$source/$id"
+    val isCatalog get() = source.isBlank()
+    val key get() = if (isCatalog) "subject/$subjectSite/${subjectId.ifBlank { id }}" else "$source/$id"
     fun toJson(): JSONObject = json("sourceKey" to source, "vodId" to id, "title" to title,
         "cover" to cover, "sourceName" to sourceName, "meta" to meta, "total" to total,
-        "videoQuality" to videoQuality, "audioQuality" to audioQuality, "rating" to rating, "ratingSource" to ratingSource)
+        "videoQuality" to videoQuality, "audioQuality" to audioQuality, "rating" to rating, "ratingSource" to ratingSource,
+        "subjectId" to subjectId, "subjectSite" to subjectSite, "year" to year, "typeName" to typeName,
+        "ratingCount" to ratingCount, "summary" to summary)
     companion object {
         fun parse(o: JSONObject) = CtVideo(o.value("sourceKey"), o.value("vodId"),
             o.value("title").ifBlank { o.value("name") }.ifBlank { "未命名" },
             o.value("cover").ifBlank { o.value("pic") }, ctSourceLabel(o.value("sourceName")),
             o.value("meta").ifBlank { listOf("year", "typeName", "area", "remarks").map(o::value).filter(String::isNotBlank).joinToString(" · ") },
             o.optInt("total"),
-            ctQuality(o, false), ctQuality(o, true), ctRating(o).first, ctRating(o).second)
+            ctQuality(o, false), ctQuality(o, true), ctRating(o).first, ctRating(o).second,
+            o.value("subjectId"), o.value("subjectSite"), ctYear(o.value("year")).ifBlank { ctYear(o.value("meta")) }, o.value("typeName"),
+            o.optInt("ratingCount").coerceAtLeast(0), o.value("summary"))
     }
 }
 
@@ -46,7 +53,7 @@ private fun ctQuality(o: JSONObject, audio: Boolean): String {
 
 internal data class CtDetail(val video: CtVideo, val episodes: List<String>, val description: String)
 internal data class CtChannel(val name: String, val url: String, val group: String, val logo: String)
-internal data class CtSearch(val videos: List<CtVideo>, val failures: List<JSONObject>)
+internal data class CtSearch(val videos: List<CtVideo>, val failures: List<JSONObject>, val incomplete: Boolean = false)
 
 internal class OpenCtApi(private val root: HttpUrl = ROOT, transport: OkHttpClient = OkHttpClient()) {
     init { require(root.isHttps && root.username.isEmpty() && root.password.isEmpty() && root.query == null && root.fragment == null) }
@@ -96,35 +103,66 @@ internal class OpenCtApi(private val root: HttpUrl = ROOT, transport: OkHttpClie
     suspend fun search(word: String, sources: List<JSONObject>, filter: Boolean, progress: (List<CtVideo>) -> Unit): CtSearch = suspendCancellableCoroutine { next ->
         val req = request("/api/search", mapOf("stream" to "1"), json("wd" to word,
             "sources" to JSONArray(sources), "filterAdult" to filter), null).newBuilder()
-            .header("Accept", "application/x-ndjson").header("Accept-Encoding", "identity").build()
+            .header("Accept", "application/x-ndjson, application/json").header("Accept-Encoding", "identity").build()
         val call = http.newCall(req)
         next.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) { if (next.isActive) next.resumeWithException(IOException("搜索连接失败，请重试")) }
             override fun onResponse(call: Call, response: Response) {
                 response.use { r ->
+                    val results = linkedMapOf<String, CtVideo>()
+                    val failures = linkedMapOf<String, JSONObject>()
+                    var recognized = false
+                    var complete = false
+                    var lastPublish = 0L
+                    val names = sources.associate { it.value("key") to it.value("name") }
+                    fun feed(msg: JSONObject) {
+                        val type = msg.value("type")
+                        if (type !in listOf("source", "done") && !msg.has("list")) return
+                        recognized = true
+                        val fallback = msg.value("sourceKey")
+                        val loaded = msg.optJSONArray("list")?.objects().orEmpty().mapNotNull { row ->
+                            val key = row.value("sourceKey").ifBlank { fallback }
+                            if (key !in names) return@mapNotNull null
+                            val normalized = JSONObject(row.toString()).put("sourceKey", key)
+                                .put("sourceName", names[key]).apply {
+                                    if (value("vodId").isBlank()) put("vodId", value("vod_id").ifBlank { value("id") })
+                                }
+                            CtVideo.parse(normalized).takeIf { it.id.isNotBlank() }
+                        }
+                        // A complete final snapshot supersedes progressive rows; never erase received rows with an empty truncated footer.
+                        if (type == "done" && msg.has("list") && loaded.size >= results.size) results.clear()
+                        loaded.forEach { results[it.key] = it }
+                        if (type == "source" && !msg.optBoolean("ok", true)) failures[fallback] = msg
+                        msg.optJSONArray("failures")?.objects().orEmpty().forEach { failures[it.value("sourceKey")] = it }
+                        complete = complete || type == "done" || type.isBlank() && msg.has("list")
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (next.isActive && (lastPublish == 0L || now - lastPublish >= 120 || complete)) {
+                            lastPublish = now; progress(results.values.toList())
+                        }
+                    }
                     try {
                         if (!r.isSuccessful) throw IOException("搜索请求失败（${r.code}）")
-                        val results = linkedMapOf<String, CtVideo>()
-                        var failures = emptyList<JSONObject>()
-                        var recognized = false
+                        val document = StringBuilder()
                         r.body?.charStream()?.buffered()?.use { reader ->
                             while (next.isActive) {
                                 val line = reader.readLine() ?: break
-                                val msg = runCatching { JSONObject(line) }.getOrNull() ?: continue
-                                if (msg.value("type") in listOf("source", "done") || msg.has("list")) {
-                                    recognized = true
-                                    msg.optJSONArray("list")?.objects().orEmpty().map(CtVideo::parse)
-                                        .filter { it.source.isNotBlank() && it.id.isNotBlank() }.forEach { results[it.key] = it }
-                                    if (msg.value("type") == "source" && !msg.optBoolean("ok", true)) failures = failures + msg
-                                    if (msg.has("failures")) failures = msg.optJSONArray("failures")?.objects().orEmpty()
-                                    if (next.isActive) progress(results.values.toList())
-                                }
+                                if (document.length + line.length > 12_000_000) throw IOException("搜索结果过大，请缩小关键词范围")
+                                document.append(line).append('\n')
+                                runCatching { JSONObject(line.trim().removePrefix("\uFEFF")) }.getOrNull()?.let(::feed)
+                                if (complete) break
                             }
                         }
-                        if (!recognized) throw IOException("搜索没有返回有效结果，请重试")
-                        if (next.isActive) next.resume(CtSearch(results.values.toList(), failures))
-                    } catch (e: Exception) { if (next.isActive) next.resumeWithException(e) }
+                        // Some gateways return pretty-printed JSON instead of NDJSON.
+                        if (!recognized) runCatching { JSONObject(document.toString().trim().removePrefix("\uFEFF")) }.getOrNull()?.let(::feed)
+                        if (!recognized) throw IOException("搜索返回格式无效，请稍后重试")
+                        if (next.isActive) next.resume(CtSearch(results.values.toList(), failures.values.toList(), incomplete = !complete))
+                    } catch (e: Exception) {
+                        if (next.isActive) {
+                            if (results.isNotEmpty()) next.resume(CtSearch(results.values.toList(), failures.values.toList(), incomplete = true))
+                            else next.resumeWithException(e)
+                        }
+                    }
                 }
             }
         })
@@ -137,11 +175,16 @@ internal class OpenCtApi(private val root: HttpUrl = ROOT, transport: OkHttpClie
         val episodes = (0 until array.length()).map { array.optString(it) }.filter { it.toHttpUrlOrNull()?.let { u -> u.username.isEmpty() && u.password.isEmpty() } == true }
         val parsed = CtVideo.parse(info.put("sourceKey", video.source).put("vodId", video.id)
             .put("sourceName", source.value("name")).put("total", episodes.size))
+        val keepDouban = video.subjectSite == "douban" && video.ratingSource == "豆瓣" && video.rating.isNotBlank()
         val film = parsed.copy(
             videoQuality = ctKnownLabel(parsed.videoQuality).ifBlank { video.videoQuality },
             audioQuality = ctKnownLabel(parsed.audioQuality).ifBlank { video.audioQuality },
-            rating = parsed.rating.ifBlank { video.rating },
-            ratingSource = if (parsed.rating.isNotBlank()) parsed.ratingSource else video.ratingSource)
+            rating = if (keepDouban) video.rating else parsed.rating.ifBlank { video.rating },
+            ratingSource = if (keepDouban) "豆瓣" else if (parsed.rating.isNotBlank()) parsed.ratingSource else video.ratingSource,
+            subjectId = video.subjectId, subjectSite = video.subjectSite,
+            year = parsed.year.ifBlank { video.year }, typeName = parsed.typeName.ifBlank { video.typeName },
+            ratingCount = if (keepDouban) video.ratingCount else if (parsed.ratingCount > 0) parsed.ratingCount else video.ratingCount,
+            summary = parsed.summary.ifBlank { video.summary })
         return CtDetail(film, episodes,
             android.text.Html.fromHtml(info.value("desc"), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim())
     }

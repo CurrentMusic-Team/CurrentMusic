@@ -1,0 +1,103 @@
+package com.rcst20.currentmusic.engine
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+/** A separate score block: value first, source and voters alongside, no fabricated distribution. */
+@Composable
+internal fun CtDetailRatingSection(video: CtVideo, tv: OpenCtViewModel, onResolved: (CtVideo) -> Unit) {
+    var film by remember(video.key) { mutableStateOf(video) }
+    var candidates by remember(video.key) { mutableStateOf(emptyList<CtVideo>()) }
+    var loading by remember(video.key) { mutableStateOf(false) }
+    var message by remember(video.key) { mutableStateOf<String?>(null) }
+    var attempt by remember(video.key) { mutableIntStateOf(0) }
+    var choose by remember(video.key) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    suspend fun load(subject: CtVideo) {
+        loading = true; message = null
+        try {
+            val resolved = tv.metadata.subject(subject, force = attempt > 0)
+            film = if (video.isCatalog && video.subjectSite == "douban") resolved else ctWithSubject(video, resolved)
+            onResolved(film)
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { message = "豆瓣评分暂时无法更新" }
+        finally { loading = false }
+    }
+    LaunchedEffect(video.key, video.year, video.subjectId, attempt) {
+        film = video; message = null
+        if (video.subjectSite == "douban" && video.subjectId.isNotBlank()) load(video)
+        else {
+            loading = true
+            try {
+                candidates = tv.metadata.suggestions(video)
+                val exact = candidates.filter { ctTitleKey(it.title) == ctTitleKey(video.title) &&
+                    video.year.isNotBlank() && it.year == video.year }
+                if (exact.size == 1) load(exact.single())
+                else message = if (candidates.isEmpty()) "未找到对应的豆瓣条目" else "选择对应版本，查看豆瓣评分"
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { message = "豆瓣评分暂时不可用" }
+            finally { loading = false }
+        }
+    }
+    val score = ctRatingValue(film.rating)
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                Text(score.ifBlank { "—" }, style = MaterialTheme.typography.headlineLarge.copy(fontSize = 36.sp),
+                    fontWeight = FontWeight.Bold, color = if (score.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(if (film.ratingSource == "豆瓣" || score.isBlank()) "豆瓣评分" else "条目评分",
+                        style = MaterialTheme.typography.titleSmall)
+                    if (score.isNotBlank()) Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        repeat(5) { index -> Text(if ((score.toDoubleOrNull() ?: 0.0) >= (index + 1) * 2 - .5) "★" else "☆",
+                            color = MaterialTheme.colorScheme.primary, fontSize = 16.sp) }
+                    }
+                    if (film.ratingCount > 0) Text("${film.ratingCount} 人评分", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else if (loading) Text("读取评分资料…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (film.subjectSite == "douban" && film.subjectId.matches(Regex("[0-9]{1,12}"))) {
+                    TextButton(onClick = {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://movie.douban.com/subject/${film.subjectId}/"))) }
+                    }) { Text("豆瓣 ↗") }
+                }
+            }
+            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (!loading && (message != null || film.subjectSite != "douban")) Row {
+                if (candidates.isNotEmpty()) TextButton(onClick = { choose = true }) { Text("选择豆瓣条目") }
+                TextButton(onClick = { attempt++ }) { Text("刷新评分") }
+            }
+        }
+    }
+    if (choose) GlassSheet(onDismissRequest = { choose = false }) {
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp), contentPadding = PaddingValues(20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { Text("选择对应的豆瓣版本", style = MaterialTheme.typography.titleLarge) }
+            items(candidates, key = { it.subjectId }) { subject ->
+                Surface(onClick = { choose = false; scope.launch { load(subject) } },
+                    shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(subject.title, style = MaterialTheme.typography.titleMedium)
+                        if (subject.year.isNotBlank()) Text(subject.year, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+    }
+}

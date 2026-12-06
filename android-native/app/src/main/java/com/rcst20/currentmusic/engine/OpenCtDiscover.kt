@@ -34,7 +34,7 @@ private val ctUserSorts = linkedMapOf("active" to "最近活跃", "favorites" to
     "watch" to "看过最多", "name" to "昵称")
 
 @Composable
-internal fun CtChartPreview(tv: OpenCtViewModel, search: (String) -> Unit) {
+internal fun CtChartPreview(tv: OpenCtViewModel, open: (CtVideo) -> Unit) {
     var data by remember { mutableStateOf<List<JSONObject>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
@@ -49,7 +49,8 @@ internal fun CtChartPreview(tv: OpenCtViewModel, search: (String) -> Unit) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(end = 16.dp)) {
             items(rows, key = { it.value("id") + it.value("title") }) { item ->
-                CtPosterCard(ctChart(item, "豆瓣"), { search(item.value("title")) },
+                val video = ctChart(item, "豆瓣")
+                CtPosterCard(video, { open(video) },
                     Modifier.width(CtDimens.PosterWidth), showSource = false)
             }
         }
@@ -58,7 +59,7 @@ internal fun CtChartPreview(tv: OpenCtViewModel, search: (String) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CtDiscoverPage(tv: OpenCtViewModel, search: (String) -> Unit, user: (String) -> Unit) {
+internal fun CtDiscoverPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit, user: (String) -> Unit) {
     var section by rememberSaveable { mutableStateOf("热榜") }
     var chart by rememberSaveable { mutableStateOf(ctHotLists.keys.first()) }
     var type by rememberSaveable { mutableStateOf("movie") }
@@ -67,27 +68,14 @@ internal fun CtDiscoverPage(tv: OpenCtViewModel, search: (String) -> Unit, user:
     var userQuery by rememberSaveable { mutableStateOf("") }
     var submitted by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf("active") }
-    var tagOpen by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val dataKey = "$section|$chart|$type|$tag|$day|$submitted|$sort"
     Column(Modifier.fillMaxSize()) {
-        PrimaryTabRow(selectedTabIndex = ctDiscoverSections.indexOf(section).coerceAtLeast(0),
-            containerColor = Color.Transparent) {
-            ctDiscoverSections.forEach { label ->
-                Tab(selected = section == label, onClick = { section = label }, text = { Text(label) })
-            }
-        }
+        CtTabs(ctDiscoverSections, section) { section = it }
         when (section) {
-            "热榜" -> Row(Modifier.padding(horizontal = CtDimens.Page, vertical = 4.dp)) { CtCatalogChoice(ctHotLists, chart) { chart = it } }
+            "热榜" -> Row(Modifier.padding(horizontal = CtDimens.Page, vertical = 4.dp)) { CtChoiceMenu("选择榜单", ctHotLists, chart) { chart = it } }
             "豆瓣" -> CtChipStrip(ctDoubanTypes, type, change = { type = it }, trailing = {
-                Box {
-                    AssistChip(onClick = { tagOpen = true }, label = { Text("标签 · $tag") })
-                    DropdownMenu(expanded = tagOpen, onDismissRequest = { tagOpen = false }) {
-                        ctDoubanTags.forEach { (id, label) ->
-                            DropdownMenuItem(text = { Text(label) }, onClick = { tag = id; tagOpen = false })
-                        }
-                    }
-                }
+                CtChoiceMenu("选择标签", ctDoubanTags, tag) { tag = it }
             })
             "番剧" -> CtChipStrip(ctWeekdays, day.toString(), change = { day = it.toInt() })
             "用户" -> {
@@ -106,7 +94,7 @@ internal fun CtDiscoverPage(tv: OpenCtViewModel, search: (String) -> Unit, user:
         Box(Modifier.fillMaxWidth().weight(1f)) {
             key(dataKey) {
                 if (section == "用户") CtDiscoverUsers(tv, submitted, sort, user)
-                else CtDiscoverResults(tv, section, chart, type, tag, day, search)
+                else CtDiscoverResults(tv, section, chart, type, tag, day, open)
             }
         }
     }
@@ -115,7 +103,7 @@ internal fun CtDiscoverPage(tv: OpenCtViewModel, search: (String) -> Unit, user:
 @Composable
 private fun CtDiscoverResults(
     tv: OpenCtViewModel, section: String, chart: String, type: String, tag: String, day: Int,
-    search: (String) -> Unit
+    open: (CtVideo) -> Unit
 ) {
     var page by remember { mutableIntStateOf(0) }
     var rows by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -168,7 +156,8 @@ private fun CtDiscoverResults(
                     verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     itemsIndexed(rows.distinctBy { it.value("id") + it.value("title") },
                         key = { _, item -> item.value("id") + item.value("title") }) { position, item ->
-                        CtPosterCard(ctChart(item, if (section == "豆瓣" || section == "热榜" && chart.startsWith("douban_")) "豆瓣" else "评分"), { search(item.value("title")) }, Modifier.fillMaxWidth(),
+                        val video = ctChart(item, if (section == "豆瓣" || section == "热榜" && chart.startsWith("douban_")) "豆瓣" else "评分")
+                        CtPosterCard(video, { open(video) }, Modifier.fillMaxWidth(),
                             showSource = false, rank = if (section == "热榜") position + 1 else null)
                     }
                     if (more && error == null) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -290,22 +279,7 @@ internal fun CtUserPage(sub: String, tv: OpenCtViewModel, open: (CtVideo) -> Uni
 }
 
 private fun ctChart(o: JSONObject, ratingSource: String) = CtVideo("", o.value("id"), o.value("title"), o.value("cover"),
-    meta = if (o.optBoolean("isTv")) "剧集" else "", rating = ctRatingValue(o.value("rating")), ratingSource = ratingSource)
+    meta = if (o.optBoolean("isTv")) "剧集" else "", rating = ctRatingValue(o.value("rating")), ratingSource = ratingSource,
+    subjectId = if (ratingSource == "豆瓣") o.value("id") else "",
+    subjectSite = if (ratingSource == "豆瓣") "douban" else "catalog", year = o.value("year"))
 private fun UriSegment(sub: String): String { require(sub.matches(Regex("[A-Za-z0-9_-]{1,128}"))); return sub }
-
-@Composable
-private fun CtCatalogChoice(options: Map<String, String>, value: String, change: (String) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        FilledTonalButton(onClick = { expanded = true }, shape = RoundedCornerShape(12.dp),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
-            Text(options[value].orEmpty(), style = MaterialTheme.typography.labelLarge)
-            Spacer(Modifier.width(8.dp))
-            Icon(painterResource(R.drawable.ic_triangle_down), "选择榜单", Modifier.size(12.dp))
-        }
-        DropdownMenu(expanded, { expanded = false }) {
-            options.forEach { (key, title) -> DropdownMenuItem(text = { Text(title) },
-                trailingIcon = { if (value == key) Text("✓") }, onClick = { expanded = false; change(key) }) }
-        }
-    }
-}

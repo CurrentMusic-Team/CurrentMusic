@@ -267,17 +267,8 @@ internal fun CtEpisodeSheet(
 @Composable
 internal fun CtChipStrip(options: Map<String, String>, value: String, change: (String) -> Unit,
     trailing: (@Composable () -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-        .padding(horizontal = CtDimens.Page, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        options.forEach { (id, label) ->
-            FilterChip(selected = value == id, onClick = { if (id != value) change(id) },
-                label = { Text(label) }, shape = RoundedCornerShape(10.dp), border = null,
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = Color.Transparent, labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = .14f),
-                    selectedLabelColor = MaterialTheme.colorScheme.primary))
-        }
+    CtFilterRow {
+        options.forEach { (id, label) -> CtFilterPill(label, selected = value == id) { if (id != value) change(id) } }
         trailing?.invoke()
     }
 }

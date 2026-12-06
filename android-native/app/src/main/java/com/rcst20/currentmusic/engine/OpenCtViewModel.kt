@@ -25,7 +25,7 @@ import org.json.JSONObject
 internal data class CtState(
     val owner: Long = 0, val revision: Long = 0, val sources: List<JSONObject> = emptyList(),
     val videos: List<CtVideo> = emptyList(), val searching: Boolean = false, val searched: Boolean = false,
-    val query: String = "", val failures: List<JSONObject> = emptyList(),
+    val query: String = "", val searchMessage: String? = null, val failures: List<JSONObject> = emptyList(),
     val busy: Boolean = false, val message: String? = null,
     val sync: String = "尚未连接云同步", val connected: Boolean = false,
     val consent: JSONObject? = null, val sourceHealth: Map<String, String> = emptyMap()
@@ -33,6 +33,7 @@ internal data class CtState(
 
 internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
     val api = OpenCtApi()
+    val metadata = OpenCtMetadata()
     private val _state = MutableStateFlow(CtState())
     val state = _state.asStateFlow()
     var store: OpenCtStore? = null; private set
@@ -40,10 +41,10 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
     private var activeUser: User? = null
     private var owner = 0L
     private var accountRevision = -1L
-    private var generation = 0L
+    @Volatile private var generation = 0L
     private var vault: SessionVault? = null
     private var session: String? = null
-    private var searchSequence = 0L
+    @Volatile private var searchSequence = 0L
     private var searchJob: Job? = null
     private var syncJob: Job? = null
     private var connectionJob: Job? = null
@@ -64,7 +65,7 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
     fun bind(user: User?, revision: Long, client: AccountClient?) {
         if (owner == (user?.id ?: 0) && accountRevision == revision) return
         videoStop?.invoke()
-        searchJob?.cancel(); syncJob?.cancel(); connectionJob?.cancel(); healthJob?.cancel()
+        searchSequence++; searchJob?.cancel(); syncJob?.cancel(); connectionJob?.cancel(); healthJob?.cancel()
         generation++; owner = user?.id ?: 0; accountRevision = revision; this.client = client; activeUser = user
         store = if (owner > 0) OpenCtStore(getApplication(), owner) else null
         vault = if (owner > 0) SessionVault(getApplication(), "openct_session_$owner") else null
@@ -120,35 +121,75 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
         if (!off.add(key)) off.remove(key)
         s.setList("disabledSources", off.toList()); changed()
     }
+    private fun searchSources(all: List<JSONObject>, only: String? = null): List<JSONObject> {
+        val enabled = all.filter { enabled(it) && (only == null || it.value("key") == only) }
+        // A temporary quarantine must never turn every future search into a permanent empty page.
+        return enabled.filter { !quarantined(it.value("key")) }.ifEmpty { enabled }
+    }
+    fun cancelSearch() {
+        searchSequence++; searchJob?.cancel(); searchJob = null
+        _state.update { it.copy(searching = false, searchMessage = if (it.videos.isEmpty()) "搜索已暂停" else "搜索已暂停，已返回的结果保留") }
+    }
+    fun restoreSearchSources() { misses.clear(); quarantine.clear(); search(_state.value.query) }
+    suspend fun catalogSources(video: CtVideo, progress: (List<CtVideo>) -> Unit): CtSearch {
+        val gen = generation
+        val selected = searchSources(sources())
+        if (selected.isEmpty()) throw IOException("请先在源管理启用播放来源")
+        val result = api.search(video.title, selected, setting("filterAdult", false)) { found ->
+            if (gen == generation) progress(found.filter { ctSameWork(video, it) })
+        }
+        ensureCurrent(gen)
+        return result.copy(videos = result.videos.filter { ctSameWork(video, it) })
+    }
     fun search(word: String, only: String? = null) {
         val query = word.trim().take(200)
         if (query.isEmpty() || store == null) return
+        if (_state.value.searching && _state.value.query == query && only == null) return
+        val requestId = ++searchSequence
         searchJob?.cancel()
         val gen = generation
-        val requestId = ++searchSequence
         val s = store!!
         s.setList("searchHistory", (listOf(query) + s.list("searchHistory")).distinct().take(20)); changed()
-        _state.update { it.copy(query = query, searching = true, searched = true, videos = emptyList(), failures = emptyList(), message = null) }
+        _state.update { it.copy(query = query, searching = true, searched = true, videos = emptyList(), failures = emptyList(), searchMessage = null) }
         searchJob = viewModelScope.launch {
             try {
-                val selected = sources().filter { enabled(it) && (only == null || it.value("key") == only) && !quarantined(it.value("key")) }
-                if (selected.isEmpty()) throw IOException("暂无可用点播源，请在源管理中启用或测速恢复")
-                val result = api.search(query, selected, setting("filterAdult", false)) { found ->
-                    if (gen == generation && requestId == searchSequence) _state.update { it.copy(videos = found) }
+                val selected = searchSources(sources(), only)
+                if (selected.isEmpty()) throw IOException("暂无已启用来源，请在源管理中开启")
+                var result: CtSearch? = null
+                for (attempt in 0..1) {
+                    try {
+                        result = api.search(query, selected, setting("filterAdult", false)) { found ->
+                            _state.update { current ->
+                                if (gen == generation && requestId == searchSequence) current.copy(videos = found) else current
+                            }
+                        }
+                        break
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: IOException) { if (attempt == 1) throw e; delay(600) }
                 }
                 ensureCurrent(gen)
-                result.failures.forEach { failure ->
-                    val key = failure.value("sourceKey")
-                    misses[key] = (misses[key] ?: 0) + 1
-                    if ((misses[key] ?: 0) >= 3) quarantine[key] = System.currentTimeMillis() + 600_000
+                if (requestId != searchSequence) return@launch
+                val completed = result ?: throw IOException("搜索未完成，请重试")
+                if (!completed.incomplete) {
+                    completed.failures.distinctBy { it.value("sourceKey") }.forEach { failure ->
+                        val key = failure.value("sourceKey")
+                        misses[key] = (misses[key] ?: 0) + 1
+                        if ((misses[key] ?: 0) >= 3) quarantine[key] = System.currentTimeMillis() + 600_000
+                    }
+                    selected.filter { src -> completed.failures.none { it.value("sourceKey") == src.value("key") } }.forEach { misses.remove(it.value("key")); quarantine.remove(it.value("key")) }
                 }
-                selected.filter { src -> result.failures.none { it.value("sourceKey") == src.value("key") } }.forEach { misses.remove(it.value("key")) }
-                _state.update { it.copy(videos = result.videos, failures = result.failures) }
+                _state.update { current -> if (gen == generation && requestId == searchSequence) current.copy(
+                    videos = completed.videos, failures = completed.failures,
+                    searchMessage = if (completed.incomplete) "部分来源连接中断，已保留返回结果，可重试补全" else null) else current }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { if (gen == generation && requestId == searchSequence) message(e.message ?: "搜索失败，请重试") }
-            finally { if (gen == generation && requestId == searchSequence) _state.update { it.copy(searching = false) } }
+            catch (e: Exception) {
+                _state.update { current -> if (gen == generation && requestId == searchSequence) current.copy(searchMessage = e.message ?: "搜索失败，请重试") else current }
+            } finally {
+                _state.update { current -> if (gen == generation && requestId == searchSequence) current.copy(searching = false) else current }
+            }
         }
     }
+
     fun clearSearchHistory() { store?.setList("searchHistory", emptyList()); changed() }
     suspend fun detail(video: CtVideo): CtDetail {
         val gen = generation

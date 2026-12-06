@@ -55,7 +55,7 @@ internal data class CtSearchGroup(val id: String, val sources: List<CtVideo>) {
 }
 
 /** Match the Web view: filter first, merge only identical trimmed titles, select one real source. */
-internal fun ctSearchGroups(videos: List<CtVideo>, query: String, source: String, merge: Boolean, qualitySort: Boolean): List<CtSearchGroup> {
+internal fun ctSearchGroups(videos: List<CtVideo>, query: String, source: String, merge: Boolean, qualitySort: Boolean, stableOrder: Boolean = false): List<CtSearchGroup> {
     val filtered = videos.filter { source.isEmpty() || it.source == source }.distinctBy { it.key }
     val groups = filtered.groupBy { if (merge) it.title.trim() else it.key }.map { (key, entries) ->
         CtSearchGroup(key, entries.sortedByDescending { ctQualityRank(it.videoQuality) })
@@ -76,6 +76,7 @@ internal fun ctSearchGroups(videos: List<CtVideo>, query: String, source: String
         return relevance * 80 + (ctQualityRank(group.video.videoQuality) / 2160.0).coerceAtMost(1.0) * 15 +
             group.sourceCount.coerceAtMost(5) / 5.0 * 3 + if (ctKnownLabel(group.video.audioQuality).isNotEmpty()) 2 else 0
     }
+    if (stableOrder) return groups
     return if (qualitySort) groups.sortedByDescending { ctQualityRank(it.video.videoQuality) }
         else groups.sortedWith(compareByDescending<CtSearchGroup>(::score).thenByDescending { ctQualityRank(it.video.videoQuality) })
 }

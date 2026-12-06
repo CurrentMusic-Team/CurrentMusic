@@ -56,19 +56,22 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
     }
     var tab by rememberSaveable { mutableStateOf(CtTab.HOME) }
     var route by rememberSaveable { mutableStateOf("") }
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var details by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val selected = details.lastOrNull()
+    var screenOwner by rememberSaveable { mutableLongStateOf(state.owner) }
     var profile by rememberSaveable { mutableStateOf("") }
     var authMode by rememberSaveable { mutableStateOf(AuthMode.PASSWORD) }
     val saved = rememberSaveableStateHolder()
     val scope = rememberCoroutineScope()
-    val search: (String) -> Unit = { word -> route = "search"; selected = null; if (word.isNotBlank()) tv.search(word) }
+    val search: (String) -> Unit = { word -> route = "search"; details = emptyList(); if (word.isNotBlank()) tv.search(word) }
     val open: (CtVideo) -> Unit = { video ->
-        if (video.source.isBlank() || video.id.isBlank()) search(video.title)
-        else { selected = video.toJson().toString(); profile = "" }
+        val raw = video.toJson().toString()
+        if (details.lastOrNull() != raw) details = details + raw
+        profile = ""
     }
-    val back: () -> Unit = { when { selected != null -> selected = null; profile.isNotBlank() -> profile = ""; else -> route = "" } }
+    val back: () -> Unit = { when { selected != null -> details = details.dropLast(1); profile.isNotBlank() -> profile = ""; else -> route = "" } }
     LaunchedEffect(state.owner) {
-        selected = null; profile = ""; route = ""
+        if (screenOwner != state.owner) { details = emptyList(); profile = ""; route = ""; screenOwner = state.owner }
         if (state.owner > 0) { runCatching { tv.sources() }.onFailure { tv.message(it.message) }; tv.syncNow() }
     }
     LaunchedEffect(tv.switchQuery) {
@@ -85,7 +88,12 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
                             GlassPanel(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
                                 NavigationBar(containerColor = androidx.compose.ui.graphics.Color.Transparent, windowInsets = WindowInsets(0, 0, 0, 0)) {
                                     CtTab.entries.forEach { item -> NavigationBarItem(selected = tab == item,
-                                        onClick = { tab = item }, icon = { Icon(painterResource(item.icon), null) }, label = { Text(item.label) }) }
+                                        onClick = { tab = item }, icon = { Icon(painterResource(item.icon), null) }, label = { Text(item.label, style = MaterialTheme.typography.labelMedium) },
+                                        colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant)) }
                                 }
                             }
                         }
@@ -98,11 +106,11 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
                                 Spacer(Modifier.weight(1f))
                                 if (account.user != null) {
                                     IconButton(onClick = { search("") }) { Icon(painterResource(R.drawable.ic_search), "搜索影视") }
-                                    IconButton(onClick = { route = "settings"; selected = null; profile = "" }) { Icon(painterResource(R.drawable.ic_settings), "OpenCT 设置") }
+                                    IconButton(onClick = { route = "settings"; details = emptyList(); profile = "" }) { Icon(painterResource(R.drawable.ic_settings), "OpenCT 设置") }
                                 }
                             }
                         }
-                        if (account.checking || (account.user != null && state.owner != account.user.id)) {
+                        if (account.checking || (account.user != null && (state.owner != account.user.id || screenOwner != state.owner))) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                         } else if (account.user == null) {
                             Box(Modifier.padding(horizontal = 16.dp)) {
@@ -111,7 +119,12 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
                             }
                         } else key(state.owner) {
                             when {
-                                selected != null -> CtDetailPage(CtVideo.parse(JSONObject(selected!!)), tv, search)
+                                selected != null -> {
+                                    val video = CtVideo.parse(JSONObject(selected))
+                                    if (video.isCatalog) CtCatalogDetailPage(video, tv, open,
+                                        onSources = { details = emptyList(); route = "sources" }, onSearch = search)
+                                    else CtDetailPage(video, tv, search)
+                                }
                                 profile.isNotBlank() -> CtUserPage(profile, tv, open)
                                 route == "search" -> CtSearchPage(tv, open, sources = { route = "sources" })
                                 route == "sources" -> CtSourcesPage(tv)
@@ -119,9 +132,9 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
                                 route == "history" -> CtHistoryPage(tv, open)
                                 route == "settings" -> CtSettingsPage(tv, music, account.user, sources = { route = "sources" }, history = { route = "history" })
                                 tab == CtTab.HOME -> saved.SaveableStateProvider("home-${state.owner}") {
-                                    CtHomePage(tv, account.user, search, open, live = { route = "live" }, sources = { route = "sources" }, history = { route = "history" }, discover = { tab = CtTab.DISCOVER })
+                                    CtHomePage(tv, account.user, open, live = { route = "live" }, sources = { route = "sources" }, history = { route = "history" }, discover = { tab = CtTab.DISCOVER })
                                 }
-                                tab == CtTab.DISCOVER -> saved.SaveableStateProvider("discover-${state.owner}") { CtDiscoverPage(tv, search) { profile = it } }
+                                tab == CtTab.DISCOVER -> saved.SaveableStateProvider("discover-${state.owner}") { CtDiscoverPage(tv, open) { profile = it } }
                                 tab == CtTab.FAVORITES -> CtFavoritesPage(tv, open)
                                 else -> CtMinePage(tv, account.user, history = { route = "history" }, live = { route = "live" }, settings = { route = "settings" }, profile = { profile = it })
                             }
@@ -167,7 +180,7 @@ internal fun CtMessage(text: String, error: Boolean = false, retry: (() -> Unit)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CtHomePage(tv: OpenCtViewModel, user: User, search: (String) -> Unit, open: (CtVideo) -> Unit,
+private fun CtHomePage(tv: OpenCtViewModel, user: User, open: (CtVideo) -> Unit,
     live: () -> Unit, sources: () -> Unit, history: () -> Unit, discover: () -> Unit) {
     val state by tv.state.collectAsStateWithLifecycle()
     val store = tv.store
@@ -194,7 +207,7 @@ private fun CtHomePage(tv: OpenCtViewModel, user: User, search: (String) -> Unit
             }
         }
         CtSectionHeader("热门电影") { TextButton(onClick = discover) { Text("查看全部") } }
-        CtChartPreview(tv, search)
+        CtChartPreview(tv, open)
     }
 }
 

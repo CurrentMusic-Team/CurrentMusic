@@ -3,6 +3,10 @@ package com.rcst20.currentmusic.engine
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -55,48 +59,88 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
         if (state.connected) try { public = tv.api.call("/users/me", token = tv.syncToken()).optJSONObject("user")?.optBoolean("publicSquare", true) }
         catch (e: CancellationException) { throw e } catch (_: Exception) { public = null }
     }
-    CtBody {
-        Text("OpenCT 设置", style = MaterialTheme.typography.headlineSmall)
-        Text("账号：${user.name}")
-        Text("云同步", style = MaterialTheme.typography.titleLarge)
-        Text(state.sync)
-        if (!state.connected) Button(onClick = { tv.connect() }, enabled = !state.busy) { Text("连接 CurrentTV") }
-        else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { scope.launch { tv.syncNow() } }) { Text("立即同步") }
-                OutlinedButton(onClick = { confirm = "disconnect" }) { Text("断开同步") }
-            }
-            if (public != null) CtToggle("公开观影主页", "展示收藏与观看进度，搜索记录和直播源保持私有。", public!!, !privacyBusy) { value ->
-                scope.launch {
-                    privacyBusy = true
-                    try { tv.api.call("/users/me/privacy", body = json("public" to value), token = tv.syncToken()); public = value }
-                    catch (e: CancellationException) { throw e } catch (e: Exception) { status = e.message }
-                    finally { privacyBusy = false }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        item(key = "account") {
+            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Text("设置", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CtAvatar(json("nickname" to user.name, "avatar" to user.avatar, "avatarDecoration" to user.avatarDecoration), 52)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(user.name, style = MaterialTheme.typography.titleLarge)
+                            Text(if (state.connected) "CurrentTV 云同步已连接" else "本机观影记录", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        }
+                    }
                 }
             }
         }
-        state.message?.let { CtMessage(it) }
-        Text("播放与内容", style = MaterialTheme.typography.titleLarge)
-        CtToggle("自动连播", "一集播放结束后继续下一集。", tv.setting("autoplayNext", true)) { tv.setSetting("autoplayNext", it) }
-        CtToggle("打开即全屏", "进入播放器时自动展开视频。", tv.setting("startFullscreen", false)) { tv.setSetting("startFullscreen", it) }
-        CtToggle("过滤成人内容", "按服务端的来源及内容标记过滤搜索结果。", tv.setting("filterAdult", false)) { tv.setSetting("filterAdult", it) }
-        OutlinedButton(onClick = sources, modifier = Modifier.fillMaxWidth()) { Text("点播源管理与测速") }
-        OutlinedButton(onClick = history, modifier = Modifier.fillMaxWidth()) { Text("观看历史") }
-        Text("数据管理", style = MaterialTheme.typography.titleLarge)
-        Text("收藏与观看记录按 Current 账号保存。支持导入 CurrentTV JSON 备份；导出不包含登录凭据。", style = MaterialTheme.typography.bodySmall)
-        Button(onClick = { export.launch("OpenCT-backup.json") }) { Text("导出备份文件") }
-        OutlinedButton(onClick = { importFile.launch(arrayOf("application/json", "text/plain")) }) { Text("导入备份文件") }
-        TextButton(onClick = { text = ""; importText = true }) { Text("粘贴 JSON 导入") }
-        TextButton(onClick = { confirm = "watch" }) { Text("清空观看进度") }
-        TextButton(onClick = { confirm = "favorites" }) { Text("清空收藏") }
-        Text("外观", style = MaterialTheme.typography.titleLarge)
-        Text("沿用 OpenCM 的深浅色与玻璃效果。可在 OpenCM 设置中调整。", style = MaterialTheme.typography.bodySmall)
-        Text("服务与诊断", style = MaterialTheme.typography.titleLarge)
-        Text("CurrentTV\n原生界面 · Media3 播放\nOpenCM ${EngineUpdates(context).versionName}", style = MaterialTheme.typography.bodySmall)
-        UpdateEntry()
-        TextButton(onClick = { confirm = "logout" }) { Text("退出 Current 账号") }
-        Text("内容由已配置的第三方来源提供，可用性与清晰度取决于实际片源。请遵守来源许可与当地法律。", style = MaterialTheme.typography.bodySmall)
-        status?.let { CtMessage(it) }
+        item(key = "sync") {
+            CtSettingsGroup("账号与同步") {
+                CtSettingsRow(if (state.connected) "立即同步" else "连接云同步", state.sync, R.drawable.ic_refresh) {
+                    if (state.connected) scope.launch { tv.syncNow() } else if (!state.busy) tv.connect()
+                }
+                if (state.connected) {
+                    if (public != null) CtSettingsToggle("公开观影主页", "展示收藏与进度；搜索记录、直播源保持私有", public!!, !privacyBusy) { value ->
+                        scope.launch {
+                            privacyBusy = true
+                            try { tv.api.call("/users/me/privacy", body = json("public" to value), token = tv.syncToken()); public = value }
+                            catch (e: CancellationException) { throw e } catch (e: Exception) { status = e.message }
+                            finally { privacyBusy = false }
+                        }
+                    }
+                    CtSettingsRow("断开云同步", "保留此账号的本机数据", R.drawable.ic_link) { confirm = "disconnect" }
+                }
+            }
+        }
+        if (state.message != null || status != null) item(key = "status") {
+            CtMessage(status ?: state.message.orEmpty())
+        }
+        item(key = "playback") {
+            CtSettingsGroup("播放与内容") {
+                CtSettingsToggle("自动连播", "一集结束后继续播放下一集", tv.setting("autoplayNext", true)) { tv.setSetting("autoplayNext", it) }
+                CtSettingsToggle("打开即全屏", "进入播放器后横屏观看", tv.setting("startFullscreen", false)) { tv.setSetting("startFullscreen", it) }
+                CtSettingsToggle("过滤成人内容", "按来源与内容标记过滤搜索结果", tv.setting("filterAdult", false)) { tv.setSetting("filterAdult", it) }
+                CtSettingsRow("播放源管理", "启用来源、检测连接与恢复搜索", R.drawable.ic_tv, onClick = sources)
+                CtSettingsRow("观看历史", "继续观看并管理播放进度", R.drawable.ic_clock, onClick = history)
+            }
+        }
+        item(key = "data") {
+            CtSettingsGroup("数据与备份") {
+                CtSettingsRow("导出备份", "收藏、进度与设置；不包含登录凭据", R.drawable.ic_download) { export.launch("OpenCT-backup.json") }
+                CtSettingsRow("导入备份文件", "合并 CurrentTV / OpenCT JSON 备份", R.drawable.ic_import) { importFile.launch(arrayOf("application/json", "text/plain")) }
+                CtSettingsRow("粘贴备份导入", "从文本恢复本机观影数据", R.drawable.ic_book) { text = ""; importText = true }
+            }
+        }
+        item(key = "appearance") {
+            CtSettingsGroup("外观与关于") {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("沿用 OpenCM 外观", style = MaterialTheme.typography.bodyLarge)
+                    Text("深浅色和玻璃效果可在 OpenCM 设置中调整", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("OpenCM ${EngineUpdates(context).versionName}", style = MaterialTheme.typography.bodyLarge)
+                    Text("OpenCT · CurrentTV · 原生视频播放", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    UpdateEntry()
+                }
+            }
+        }
+        item(key = "cleanup") {
+            CtSettingsGroup("记录管理") {
+                CtSettingsRow("清空观看进度", "连接云同步后会同步删除", R.drawable.ic_clock, danger = true) { confirm = "watch" }
+                CtSettingsRow("清空收藏", "连接云同步后会同步删除", R.drawable.ic_heart, danger = true) { confirm = "favorites" }
+                CtSettingsRow("退出 Current 账号", "同时退出 OpenCM 和 OpenCT", R.drawable.ic_logout, danger = true) { confirm = "logout" }
+            }
+        }
+        item(key = "notice") {
+            Text("内容由已配置的第三方来源提供，可用性与清晰度取决于实际片源。请遵守来源许可与当地法律。",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+        }
     }
     if (importText) AlertDialog(onDismissRequest = { importText = false }, title = { Text("导入 CurrentTV / OpenCT 数据") }, text = {
         Column { Text("与当前账号的数据合并，同一条记录以导入内容为准。")
@@ -111,9 +155,4 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
         when (confirm) { "logout" -> "OpenCM 与 OpenCT 共用账号，退出后两个模式都需重新登录。本机观影记录将保留在原账号下。"; "disconnect" -> "保留本机数据，之后可重新连接。"; else -> "删除会参与 CurrentTV 云同步。" }, { confirm = "" }) {
         when (confirm) { "logout" -> { tv.disconnect(); music.logout() }; "disconnect" -> tv.disconnect(); else -> tv.clear(confirm) }; confirm = ""
     }
-}
-
-@Composable
-private fun CtToggle(title: String, description: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
-    ListItem(headlineContent = { Text(title) }, supportingContent = { Text(description) }, trailingContent = { Switch(checked, change, enabled = enabled) })
 }

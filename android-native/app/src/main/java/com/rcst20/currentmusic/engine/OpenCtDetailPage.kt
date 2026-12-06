@@ -27,6 +27,7 @@ internal fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel, search: (String) 
     val state by tv.state.collectAsStateWithLifecycle()
     var detail by remember(video.key) { mutableStateOf<CtDetail?>(null) }
     var error by remember(video.key) { mutableStateOf<String?>(null) }
+    var enriched by remember(video.key) { mutableStateOf<CtVideo?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var showAll by remember { mutableStateOf(false) }
     var footerHeight by remember { mutableIntStateOf(0) }
@@ -39,7 +40,8 @@ internal fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel, search: (String) 
         catch (e: Exception) { error = e.message ?: "影片加载失败" }
     }
     val data = detail
-    val film = data?.video ?: video
+    val base = data?.video ?: video
+    val film = enriched?.let { ctWithSubject(base, it) } ?: base
     val count = data?.episodes?.size ?: 0
     val record = tv.store?.entry("watch", video.key)
     val resume = if (wanted >= 0 && count > 0) wanted.coerceIn(0, count - 1) to 0L else ctResume(record, count)
@@ -62,7 +64,6 @@ internal fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel, search: (String) 
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(film.title, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 32.sp),
                                 fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                            CtRatingBadge(film)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 film.meta.split(" · ").map(String::trim).filter(String::isNotBlank).take(3).forEach { label ->
                                     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .75f),
@@ -79,6 +80,11 @@ internal fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel, search: (String) 
                                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         }
                     }
+                }
+            }
+            item(key = "rating") {
+                Box(Modifier.padding(horizontal = CtDimens.Page)) {
+                    CtDetailRatingSection(data?.video ?: video, tv) { enriched = it }
                 }
             }
             if (data == null && error == null) item(key = "loading") {
@@ -112,7 +118,7 @@ internal fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel, search: (String) 
                     }
                 }
             }
-            data?.description?.takeIf(String::isNotBlank)?.let { synopsis -> item(key = "synopsis") {
+            (data?.description?.takeIf(String::isNotBlank) ?: film.summary.takeIf(String::isNotBlank))?.let { synopsis -> item(key = "synopsis") {
                 Column(Modifier.padding(horizontal = CtDimens.Page), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     CtSectionHeader("简介")
                     CtExpandableText(synopsis, collapsedLines = 5)
