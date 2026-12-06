@@ -36,7 +36,8 @@ internal fun CtAvatar(user: JSONObject, size: Int) {
                 AsyncImage(OpenCtApi.image(avatar), user.value("nickname"), Modifier.size(size.dp).clip(CircleShape), contentScale = ContentScale.Crop)
             }
         }
-        if (decoration.isNotBlank()) AsyncImage(EngineApi.ROOT.toString() + "/decor/$decoration.gif", null,
+        // URL 版本同时隔离 Coil 内存/磁盘缓存与 CDN 中已丢失透明色的旧 GIF。
+        if (decoration.isNotBlank()) AsyncImage(EngineApi.ROOT.toString() + "/decor/$decoration.gif?v=3", null,
             modifier = Modifier.requiredSize((size * scale).dp), imageLoader = loader, contentScale = ContentScale.Fit)
     }
 }
