@@ -1,0 +1,75 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+package com.rcst20.currentmusic.engine
+
+import android.app.PendingIntent
+import android.content.Intent
+import androidx.lifecycle.ViewModelProvider
+import androidx.media3.common.*
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import kotlinx.coroutines.*
+import org.json.JSONObject
+
+class OpenCtPlaybackService : MediaSessionService() {
+    private var session: MediaSession? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var tv: OpenCtViewModel
+    private var lastItem: MediaItem? = null
+    private var lastPosition = 0L
+    private var lastDuration = 0L
+
+    override fun onCreate() {
+        super.onCreate()
+        val app = application as EngineApplication
+        tv = ViewModelProvider(app, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[OpenCtViewModel::class.java]
+        val http = DefaultHttpDataSource.Factory().setUserAgent("OpenCT/1 Android")
+            .setConnectTimeoutMs(15_000).setReadTimeoutMs(25_000).setAllowCrossProtocolRedirects(false)
+        val player = ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+            .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL).build()
+        player.setPauseAtEndOfMediaItems(!tv.setting("autoplayNext", true))
+        tv.videoPause = { checkpoint(); player.pause() }
+        tv.videoStop = { checkpoint(); player.stop(); player.clearMediaItems() }
+        val launch = PendingIntent.getActivity(this, 31, Intent(this, OpenCtPlayerActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        session = MediaSession.Builder(this, player).setSessionActivity(launch).build()
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                saveLast()
+                lastItem = mediaItem; lastPosition = player.currentPosition; lastDuration = player.duration
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { if (!isPlaying) checkpoint() }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) checkpoint()
+            }
+        })
+        scope.launch { while (isActive) { delay(5000); checkpoint() } }
+    }
+    private fun checkpoint() {
+        val player = session?.player ?: return
+        if (player.currentMediaItem?.mediaId == lastItem?.mediaId) {
+            lastPosition = player.currentPosition; lastDuration = player.duration
+        }
+        saveLast()
+    }
+    private fun saveLast() {
+        val extras = lastItem?.mediaMetadata?.extras ?: return
+        if (extras.getLong("owner") != tv.state.value.owner) return
+        val video = runCatching { CtVideo.parse(JSONObject(extras.getString("video").orEmpty())) }.getOrNull() ?: return
+        if (lastPosition > 0) tv.record(video, extras.getInt("index"), lastPosition, lastDuration)
+    }
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
+        session.takeIf { controllerInfo.uid == android.os.Process.myUid() || controllerInfo.isTrusted }
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        checkpoint()
+        if (session?.player?.playWhenReady != true) stopSelf()
+    }
+    override fun onDestroy() {
+        checkpoint(); scope.cancel(); tv.videoPause = null; tv.videoStop = null
+        session?.let { it.player.release(); it.release() }; session = null
+        super.onDestroy()
+    }
+}

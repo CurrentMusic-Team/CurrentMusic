@@ -174,3 +174,10 @@ be imported without installing the Qt GUI stack.
 - Credentials Play Services Auth 的 Google Play 服务传递组件适用 Google 的 Android Software
   Development Kit License，不由本项目 MIT 覆盖；随包 `assets/licenses/google-play-services-NOTICE.txt`
   保留来源和许可入口：https://developer.android.com/studio/terms 。
+
+## OpenCT 原生影视模式
+
+- AndroidX Media3 HLS and UI 1.11.1 (Apache-2.0), https://github.com/androidx/media.
+  The native player uses these modules in addition to the existing Media3 session and ExoPlayer components.
+- OpenCT independently implements a Compose client for the CurrentTV HTTPS API. It does not bundle
+  CurrentTV web code, ArtPlayer, hls.js or third-party video content. Content rights remain with their owners.

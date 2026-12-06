@@ -136,7 +136,7 @@ private enum class Subpage { SEARCH, DEVICES, SETTINGS, PLATFORM, ACCOUNT, WELCO
 private enum class ThemeChoice(val label: String) { SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色") }
 
 @Composable
-internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: AuthorizationRequest? = null, consumeAuthorization: () -> Unit = {}) {
+internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: AuthorizationRequest?, consumeAuthorization: () -> Unit, changeMode: (AppMode) -> Unit) {
     val account by model.account.collectAsStateWithLifecycle()
     val catalog by model.catalog.collectAsStateWithLifecycle()
     val now by model.now.collectAsStateWithLifecycle()
@@ -329,7 +329,8 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
                                     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 3.dp, bottom = 3.dp),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                         if (subpage) FilledTonalIconButton(onClick = back, modifier = Modifier.apiHelp()) { Icon(painterResource(R.drawable.ic_back), "返回") }
-                                        Text(title, style = MaterialTheme.typography.titleLarge,
+                                        if (!subpage && tab == MainTab.HOME) ModePicker(AppMode.OpenCM, changeMode, Modifier.weight(1f))
+                                        else Text(title, style = MaterialTheme.typography.titleLarge,
                                             modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         if (!subpage) {
                                             if (tab != MainTab.HOME) FilledTonalIconButton(onClick = { openSearch("") }, modifier = Modifier.apiHelp(ApiTopic.platform(catalog.provider))) { Icon(painterResource(R.drawable.ic_search), "搜索") }
@@ -579,9 +580,9 @@ internal enum class AuthMode(val label: String) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AccountPanel(
+internal fun AccountPanel(
     state: AccountState, qq: QqState, mode: AuthMode, changeMode: (AuthMode) -> Unit,
-    model: EngineViewModel, devices: () -> Unit, platform: (Provider) -> Unit, accountCenter: () -> Unit, editProfile: () -> Unit, library: () -> Unit
+    model: EngineViewModel, devices: () -> Unit, platform: (Provider) -> Unit, accountCenter: () -> Unit, editProfile: () -> Unit, library: () -> Unit, brand: String = "OpenCM"
 ) {
     val activityContext = LocalContext.current
     val authScope = rememberCoroutineScope()
@@ -598,8 +599,8 @@ private fun AccountPanel(
         GlassPanel(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(painterResource(R.drawable.ic_user), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
-                Text("欢迎来到 OpenCM", style = MaterialTheme.typography.headlineSmall)
-                Text("登录流声账号，连接你的音乐与歌单。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("欢迎来到 $brand", style = MaterialTheme.typography.headlineSmall)
+                Text(if (brand == "OpenCT") "登录 Current 账号，收藏影视与同步观看进度。" else "登录流声账号，连接你的音乐与歌单。", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         val challenge = state.challenge

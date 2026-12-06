@@ -20,6 +20,13 @@
                 <data android:scheme="currentmusic-engine" android:host="authorize" />
             </intent-filter>
         </activity>
+        <activity android:name=".OpenCtPlayerActivity" android:exported="false"
+            android:supportsPictureInPicture="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
+        <service android:name=".OpenCtPlaybackService" android:exported="false"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter><action android:name="androidx.media3.session.MediaSessionService" /></intent-filter>
+        </service>
         <activity android:name=".DocumentationActivity" android:exported="false" />
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.updates" android:exported="false"

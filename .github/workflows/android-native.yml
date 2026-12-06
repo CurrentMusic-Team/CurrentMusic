@@ -40,6 +40,8 @@ jobs:
           log-accepted-android-sdk-licenses: false
       - name: 安装 Android SDK
         run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+      - name: 验证 OpenCT 同步与接口契约
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests '*OpenCtTest'
       - name: 构建并签名生产 APK
         env:
           ENGINE_KEYSTORE_B64: ${{ secrets.ENGINE_KEYSTORE_B64 }}
