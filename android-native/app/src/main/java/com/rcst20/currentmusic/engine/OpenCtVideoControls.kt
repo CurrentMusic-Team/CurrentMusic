@@ -1,6 +1,7 @@
 @file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 package com.rcst20.currentmusic.engine
 
+import android.os.Build
 import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -70,8 +71,10 @@ internal fun OpenCtVideoStage(
     var restoreSpeed by remember(player) { mutableStateOf<Float?>(null) }
     var activity by remember { mutableIntStateOf(0) }
     val accessibility = LocalAccessibilityManager.current
-    val hideAfter = accessibility?.calculateRecommendedTimeoutMillis(4000, containsIcons = true,
-        containsText = true, containsControls = true) ?: 4000L
+    val hideAfter = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+        accessibility?.calculateRecommendedTimeoutMillis(4000, containsIcons = true,
+            containsText = true, containsControls = true) ?: 4000L
+    else 4000L
     fun interact() { visible = true; activity++ }
     fun toggleControls() { visible = !visible; activity++ }
     fun seekBy(delta: Long) {
@@ -163,12 +166,14 @@ internal fun OpenCtVideoStage(
             if (holding) Surface(Modifier.align(Alignment.TopCenter).padding(12.dp), color = Color.Black.copy(alpha = .75f),
                 contentColor = Color.White, shape = CircleShape) { Text("3× 快进中", Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) }
             if (visible && error == null) MaterialTheme(colorScheme = Dark) {
-                val smallHeight = maxHeight < 168.dp
-                val compact = maxWidth < 420.dp || maxHeight < 260.dp
+                val stageHeight = maxHeight
+                val stageWidth = maxWidth
+                val smallHeight = stageHeight < 168.dp
+                val compact = stageWidth < 420.dp || stageHeight < 260.dp
                 Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
                     Color.Black.copy(alpha = .26f), Color.Transparent, Color.Black.copy(alpha = .85f))))
                     .padding(horizontal = 10.dp, vertical = 4.dp)) {
-                    if (maxHeight >= 260.dp) Text(episodeLabel, style = MaterialTheme.typography.labelLarge,
+                    if (stageHeight >= 260.dp) Text(episodeLabel, style = MaterialTheme.typography.labelLarge,
                         color = Color.White, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp))
                     if (!smallHeight) Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -195,7 +200,7 @@ internal fun OpenCtVideoStage(
                         Text(if (isLive) "直播" else "${ctTime(clock.position / 1000)} / ${if (clock.duration > 0) ctTime(clock.duration / 1000) else "—:—"}",
                             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"), color = Color.White,
                             maxLines = 1, modifier = Modifier.weight(1f).padding(start = 4.dp))
-                        if (maxWidth >= 360.dp) TextButton(onClick = { rates = true; interact() }, enabled = clock.canChangeSpeed,
+                        if (stageWidth >= 360.dp) TextButton(onClick = { rates = true; interact() }, enabled = clock.canChangeSpeed,
                             contentPadding = PaddingValues(horizontal = 8.dp)) { Text("${clock.speed}×") }
                         Box {
                             IconButton(onClick = { menu = true; interact() }) { Icon(painterResource(R.drawable.ic_more), "播放选项") }
