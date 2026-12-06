@@ -59,7 +59,7 @@ class OpenCtPlayerActivity : ComponentActivity() {
             val prefs = remember { getSharedPreferences("engine_style", MODE_PRIVATE) }
             val choice = prefs.getString("theme", "SYSTEM")
             val dark = choice == "DARK" || (choice != "LIGHT" && androidx.compose.foundation.isSystemInDarkTheme())
-            MaterialTheme(colorScheme = if (dark) Dark else Light, shapes = EngineShapes, typography = EngineTypography) {
+            MaterialTheme(colorScheme = ctCinemaColors(dark), shapes = EngineShapes, typography = EngineTypography) {
                 CtPlayerPage(tv, intent, pip, playerReady = { controller = it }, finish = { controller?.pause(); finish() },
                     pictureInPicture = ::enterPip, activity = this)
             }
@@ -105,7 +105,7 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
     var playing by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    var info by remember { mutableStateOf("画质未知 · 音质未知") }
+    var info by remember { mutableStateOf("") }
     var fullscreen by rememberSaveable { mutableStateOf(tv.setting("startFullscreen", false)) }
     var episodes by rememberSaveable { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
@@ -156,12 +156,7 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
                 loading = player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_IDLE && player.playerError == null
                 player.currentMediaItem?.mediaMetadata?.extras?.getString("video")?.let { raw -> current = runCatching { CtVideo.parse(JSONObject(raw)) }.getOrNull() }
                 if (player.playbackState == Player.STATE_READY) error = null
-                val audio = player.currentTracks.selectedAudio()
-                val size = player.videoSize
-                info = (if (size.width > 0 && size.height > 0) "${size.width} × ${size.height}" else "画质未知") + " · " +
-                    (audio?.sampleMimeType ?: "音频编码未知") +
-                    (audio?.sampleRate?.takeIf { it > 0 }?.let { " · ${it / 1000.0} kHz" } ?: "") +
-                    (audio?.channelCount?.takeIf { it > 0 }?.let { " · $it 声道" } ?: "")
+                info = ctPlaybackInfo(player)
             }
             override fun onPlayerError(failure: PlaybackException) {
                 val item = p?.currentMediaItem
@@ -208,76 +203,30 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
                         currentPlayer.prepare(); currentPlayer.play()
                     } else retry++
                 })
-            if (!pip && !fullscreen) {
-                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
-                    LazyColumn(Modifier.widthIn(max = 900.dp).fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        item(key = "title") {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(current?.title ?: "OpenCT 播放", style = MaterialTheme.typography.titleLarge,
-                                        maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                    val episodeCount = detail?.episodes?.size ?: player?.mediaItemCount ?: 0
-                                    val meta = listOfNotNull(
-                                        if (isLive) "直播" else if (episodeCount > 0) "第 ${index + 1} / $episodeCount 集" else null,
-                                        current?.sourceName?.takeIf(String::isNotBlank)
-                                    ).joinToString(" · ")
-                                    if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(info, style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                }
-                                current?.takeIf { !isLive }?.let { video ->
-                                    IconButton(onClick = { favorite = !favorite; tv.toggleFavorite(video) }) {
-                                        Icon(painterResource(R.drawable.ic_heart),
-                                            if (favorite) "取消收藏" else "收藏",
-                                            tint = if (favorite) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                            }
+            if (!pip && !fullscreen) Box(Modifier.fillMaxWidth().weight(1f)) {
+                CtWatchInfo(video = current, detail = detail, index = index, isLive = isLive, info = info,
+                    favorite = favorite, connected = player?.isConnected == true,
+                    onFavorite = { current?.let { favorite = !favorite; tv.toggleFavorite(it) } },
+                    onSource = { current?.let { tv.switchIndex = index; tv.switchQuery = it.title; finish() } },
+                    onEpisodes = { episodes = true }, onEpisode = { selected ->
+                        player?.takeIf { it.isConnected }?.let { controller ->
+                            if (controller.currentMediaItemIndex != selected) controller.seekTo(selected, 0)
+                            controller.play()
                         }
-                        if (!isLive) item(key = "actions") {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { episodes = true },
-                                    enabled = detail?.episodes?.isNotEmpty() == true,
-                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
-                                    Icon(painterResource(R.drawable.ic_library), null, Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("选集")
-                                }
-                                current?.let { video ->
-                                    OutlinedButton(onClick = {
-                                        tv.switchIndex = index
-                                        tv.switchQuery = video.title
-                                        finish()
-                                    }, modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
-                                        Icon(painterResource(R.drawable.ic_refresh), null, Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("换源")
-                                    }
-                                }
-                            }
-                        }
-                        detail?.description?.takeIf(String::isNotBlank)?.let { description ->
-                            item(key = "synopsis") {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    CtSectionHeader("简介")
-                                    CtExpandableText(description)
-                                }
-                            }
-                        }
-                    }
-                }
+                    })
             }
         }
         detail?.let { data ->
             if (episodes) {
                 CtEpisodeSheet(title = "${current?.title ?: "选集"} · 选集", count = data.episodes.size,
                     selected = index,
-                    onSelect = { i -> player?.seekTo(i, 0); player?.play(); episodes = false },
+                    onSelect = { i ->
+                        player?.takeIf { it.isConnected }?.let { controller ->
+                            if (controller.currentMediaItemIndex != i) controller.seekTo(i, 0)
+                            controller.play()
+                        }
+                        episodes = false
+                    },
                     onDismiss = { episodes = false })
             }
         }

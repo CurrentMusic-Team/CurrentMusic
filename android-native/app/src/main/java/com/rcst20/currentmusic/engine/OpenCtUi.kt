@@ -75,11 +75,11 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
         if (tv.switchQuery.isNotBlank()) { search(tv.switchQuery); tv.switchQuery = "" }
     }
     BackHandler(selected != null || route.isNotBlank() || profile.isNotBlank(), back)
-    MaterialTheme(colorScheme = if (dark) Dark else Light, shapes = EngineShapes, typography = EngineTypography) {
+    MaterialTheme(colorScheme = ctCinemaColors(dark), shapes = EngineShapes, typography = EngineTypography) {
         CompositionLocalProvider(LocalGlassEnabled provides prefs.getBoolean("glass_effects", true)) {
             ApiHelpHost(ApiTopic.OVERVIEW) {
                 val subpage = route.isNotBlank() || selected != null || profile.isNotBlank()
-                OpenCtScaffold(modifier = Modifier.engineBackdrop().imePadding(),
+                OpenCtScaffold(modifier = Modifier.background(MaterialTheme.colorScheme.background).imePadding(),
                     bottomBar = {
                         if (!subpage && account.user != null && WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
                             GlassPanel(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -268,56 +268,6 @@ private fun CtSearchPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit, sources: 
             LazyVerticalGrid(GridCells.Adaptive(140.dp), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(results, key = { it.key }) { video -> CtPoster(video, { open(video) }, true) }
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel, search: (String) -> Unit) {
-    val state by tv.state.collectAsStateWithLifecycle()
-    var detail by remember(video.key) { mutableStateOf<CtDetail?>(null) }
-    var error by remember(video.key) { mutableStateOf<String?>(null) }
-    var retry by remember { mutableIntStateOf(0) }
-    val context = LocalContext.current
-    val wantedEpisode = remember(video.key) { tv.switchIndex.also { tv.switchIndex = -1 } }
-    LaunchedEffect(video.key, retry) {
-        error = null
-        try { detail = tv.detail(video) }
-        catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "加载失败" }
-    }
-    CtBody {
-        if (error != null) { CtMessage(error!!) { retry++ }; OutlinedButton(onClick = { search(video.title) }) { Text("搜索其它来源") } }
-        val data = detail
-        if (data == null && error == null) CircularProgressIndicator()
-        if (data != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                AsyncImage(OpenCtApi.image(data.video.cover), data.video.title, Modifier.width(110.dp).height(165.dp).clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(data.video.title, style = MaterialTheme.typography.headlineSmall)
-                    Text(data.video.meta)
-                    Text("${data.video.sourceName} · ${data.episodes.size} 集", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            val record = tv.store?.entry("watch", video.key)
-            val resume = if (wantedEpisode >= 0 && data.episodes.isNotEmpty()) wantedEpisode.coerceIn(0, data.episodes.lastIndex) to 0L else ctResume(record, data.episodes.size)
-            Button(onClick = { OpenCtPlayerActivity.open(context, data.video, resume.first, resume.second, state.owner) }, enabled = data.episodes.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
-                ActionLabel(R.drawable.ic_play, if (record != null) "继续播放 · 第 ${resume.first + 1} 集" else "播放")
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val favorite = tv.store?.entry("favorites", video.key) != null
-                FilterChip(favorite, { tv.toggleFavorite(data.video) }, { Text(if (favorite) "已收藏" else "收藏追剧") })
-                AssistChip(onClick = { tv.switchIndex = resume.first; search(data.video.title) }, label = { Text("换源") })
-            }
-            if (data.episodes.isEmpty()) CtMessage("这个来源没有提供播放地址，可尝试换源。")
-            Text("选集", style = MaterialTheme.typography.titleLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                data.episodes.indices.forEach { index ->
-                    FilterChip(index == resume.first, { OpenCtPlayerActivity.open(context, data.video, index, 0, state.owner) },
-                        label = { Text(if (data.episodes.size == 1) "正片" else "第 ${index + 1} 集") })
-                }
-            }
-            if (data.description.isNotBlank()) { Text("简介", style = MaterialTheme.typography.titleLarge); Text(data.description) }
         }
     }
 }

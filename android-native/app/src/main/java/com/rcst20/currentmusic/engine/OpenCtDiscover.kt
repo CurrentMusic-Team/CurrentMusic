@@ -78,7 +78,7 @@ internal fun CtDiscoverPage(tv: OpenCtViewModel, search: (String) -> Unit, user:
             }
         }
         when (section) {
-            "热榜" -> CtChipStrip(ctHotLists, chart, change = { chart = it })
+            "热榜" -> Row(Modifier.padding(horizontal = CtDimens.Page, vertical = 4.dp)) { CtCatalogChoice(ctHotLists, chart) { chart = it } }
             "豆瓣" -> CtChipStrip(ctDoubanTypes, type, change = { type = it }, trailing = {
                 Box {
                     AssistChip(onClick = { tagOpen = true }, label = { Text("标签 · $tag") })
@@ -149,33 +149,37 @@ private fun CtDiscoverResults(
             if (page > 0) more = false
         } finally { busy = false }
     }
-    Column(Modifier.fillMaxSize()) {
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        error?.let {
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { CtMessage(it, error = true) { reload() } }
-        }
-        when {
-            rows.isEmpty() && busy -> LazyVerticalGrid(GridCells.Adaptive(150.dp),
-                contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(6) { CtPosterSkeleton(Modifier.fillMaxWidth()) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val cells = GridCells.Fixed(ctPosterColumns(maxWidth))
+        Column(Modifier.fillMaxSize()) {
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            error?.let {
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { CtMessage(it, error = true) { reload() } }
             }
-            rows.isEmpty() && error == null -> Box(Modifier.padding(16.dp)) { CtMessage("暂无内容") }
-            else -> LazyVerticalGrid(GridCells.Adaptive(150.dp),
-                contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(rows.distinctBy { it.value("id") + it.value("title") },
-                    key = { it.value("id") + it.value("title") }) { item ->
-                    CtPosterCard(ctChart(item), { search(item.value("title")) }, Modifier.fillMaxWidth())
+            when {
+                rows.isEmpty() && busy -> LazyVerticalGrid(cells,
+                    contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    items(6) { CtPosterSkeleton(Modifier.fillMaxWidth()) }
                 }
-                if (more && error == null) item(span = { GridItemSpan(maxLineSpan) }) {
-                    FilledTonalButton(onClick = { page++ }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                        Text("加载更多")
+                rows.isEmpty() && error == null -> Box(Modifier.padding(16.dp)) { CtMessage("暂无内容") }
+                else -> LazyVerticalGrid(cells,
+                    contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    itemsIndexed(rows.distinctBy { it.value("id") + it.value("title") },
+                        key = { _, item -> item.value("id") + item.value("title") }) { position, item ->
+                        CtPosterCard(ctChart(item), { search(item.value("title")) }, Modifier.fillMaxWidth(),
+                            showSource = false, rank = if (section == "热榜") position + 1 else null)
                     }
-                }
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    TextButton(onClick = { reload() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                        Text("刷新")
+                    if (more && error == null) item(span = { GridItemSpan(maxLineSpan) }) {
+                        FilledTonalButton(onClick = { page++ }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                            Text("加载更多")
+                        }
+                    }
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        TextButton(onClick = { reload() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                            Text("刷新")
+                        }
                     }
                 }
             }
@@ -288,3 +292,20 @@ internal fun CtUserPage(sub: String, tv: OpenCtViewModel, open: (CtVideo) -> Uni
 private fun ctChart(o: JSONObject) = CtVideo("", o.value("id"), o.value("title"), o.value("cover"),
     meta = listOf(o.value("rating").takeIf { it.isNotBlank() }?.let { "评分 $it" }.orEmpty(), if (o.optBoolean("isTv")) "剧集" else "").filter(String::isNotBlank).joinToString(" · "))
 private fun UriSegment(sub: String): String { require(sub.matches(Regex("[A-Za-z0-9_-]{1,128}"))); return sub }
+
+@Composable
+private fun CtCatalogChoice(options: Map<String, String>, value: String, change: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        FilledTonalButton(onClick = { expanded = true }, shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
+            Text(options[value].orEmpty(), style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.width(8.dp))
+            Icon(painterResource(R.drawable.ic_triangle_down), "选择榜单", Modifier.size(12.dp))
+        }
+        DropdownMenu(expanded, { expanded = false }) {
+            options.forEach { (key, title) -> DropdownMenuItem(text = { Text(title) },
+                trailingIcon = { if (value == key) Text("✓") }, onClick = { expanded = false; change(key) }) }
+        }
+    }
+}
