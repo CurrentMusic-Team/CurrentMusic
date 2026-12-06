@@ -65,7 +65,13 @@
 
 ## 构建与产物记录
 
-- 代码提交：待 CI 完成后补充。
-- 工作流/run：待 CI 完成后补充。
-- APK artifact、大小与 SHA-256：待 CI 完成后补充。
-- 在线更新源与 Release：待 CI 与产物核对后直接发布。
+- 代码提交：`d41203b` 主体（0.3.5 UI 重构），`858b354` 修复浅色主题详情顶栏对比度；分支 `codex/engine-pocket-production`。
+- 工作流：`OpenCM · 生产构建` run `47633064682`，两个 job 均成功：签名生产 APK `146029809638`，API 文档生产构建 `146029809335`。
+- APK artifact `15981115961`，artifact zip SHA-256 `f3b840641dc3675e9bc891cdfdee4db2e2e64b7842eb343d4a3a6996c090c955`，完整下载 14,331,730 字节。
+- APK：`currentmusic-engine-pocket.apk`，15,871,090 字节，SHA-256 `a922de2668bb8f8212eaf0339f7415cbea91b591ff756f41e8d5cfdbcc943ecb`；`engine-android.json` 与 `SHA256SUMS.txt` 的版本、大小和哈希一致。
+- 标识核对：包名 `com.rcst20.currentmusic.engine`，版本 `0.3.5` / `24`；`aapt` 读取的 `minSdk 26`、`targetSdk 36` 与构建配置一致。
+- 生产签名：`apksigner` 证书 SHA-256 摘要 `32426970565331ee1d2a10eba11cf38d225f19ce5f6a7e6f1159fdea1eb1aeb5`，与公开 assetlinks 指纹一致。
+- 文档 artifact `15980274249`，2,460,725 字节，zip SHA-256 `3bce2591e4aef0ad28be9012faf6dbd505d1e76e00825bb06dd8a2b0bf8e4235`。
+- 在线更新源：`/app/engine-android.json` 已返回 `24` / `0.3.5`；`/app/engine-download/currentmusic-engine-pocket-24-0.3.5.apk` 与 `/cm/download/currentmusic-engine-pocket-24-0.3.5.apk` 均完整下载 HTTP 200，15,871,090 字节，SHA-256 一致。
+- GitHub Release `471056851`，标签 `opencm-v0.3.5`，目标提交 `858b354`；附件 `OpenCM-v0.3.5.apk`（asset `840303787`）上传状态 `uploaded`，摘要与 APK 哈希一致；未标记为仓库 latest（latest 仍为 CurrentMusic v1.28.87）。
+- 实际视觉、点击、字幕、横竖屏和大字体仍未运行验收；以上仅为 CI 构建、产物、在线更新源、Release 与静态元数据核对。
