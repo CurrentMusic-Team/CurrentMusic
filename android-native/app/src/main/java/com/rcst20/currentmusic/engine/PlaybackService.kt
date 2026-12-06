@@ -67,7 +67,7 @@ class PlaybackService : MediaSessionService() {
         val runtime = (application as EngineApplication).runtime
         val controls = QueueSessionPlayer(player, runtime)
         runtime.attachPlayer(player, controls::refresh)
-        session = MediaSession.Builder(this, controls).setSessionActivity(intent).build()
+        session = MediaSession.Builder(this, controls).setId("opencm.music").setSessionActivity(intent).build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

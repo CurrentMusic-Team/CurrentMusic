@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">OpenCM</string>
+    <string name="openct_playback_channel">OpenCT 视频播放</string>
 </resources>

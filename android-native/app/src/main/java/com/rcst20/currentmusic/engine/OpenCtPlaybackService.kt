@@ -10,6 +10,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSessionService
 import kotlinx.coroutines.*
 import org.json.JSONObject
@@ -25,6 +26,12 @@ class OpenCtPlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        // The music service keeps Media3's default notification; video must have its own ID.
+        setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this)
+            .setNotificationId(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID + 1)
+            .setChannelId("openct_playback")
+            .setChannelName(R.string.openct_playback_channel)
+            .build())
         val app = application as EngineApplication
         tv = ViewModelProvider(app, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[OpenCtViewModel::class.java]
         val http = DefaultHttpDataSource.Factory().setUserAgent("OpenCT/1 Android")
@@ -37,7 +44,7 @@ class OpenCtPlaybackService : MediaSessionService() {
         tv.videoPause = { checkpoint(); player.pause() }
         tv.videoStop = { checkpoint(); player.stop(); player.clearMediaItems() }
         val launch = PendingIntent.getActivity(this, 31, Intent(this, OpenCtPlayerActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        session = MediaSession.Builder(this, player).setSessionActivity(launch).build()
+        session = MediaSession.Builder(this, player).setId("openct.video").setSessionActivity(launch).build()
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 saveLast()
