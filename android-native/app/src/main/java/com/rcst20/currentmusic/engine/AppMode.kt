@@ -2,6 +2,7 @@ package com.rcst20.currentmusic.engine
 
 import android.content.Context
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -45,6 +46,11 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
     holder.SaveableStateProvider(mode.name) {
         if (mode == AppMode.OpenCM) MusicScreen(model, incomingAuthorization, consumeAuthorization, change)
         else OpenCtScreen(tv, model, account, change)
+    }
+    val theme = prefs.getString("theme", "SYSTEM")
+    val dark = theme == "DARK" || (theme != "LIGHT" && isSystemInDarkTheme())
+    MaterialTheme(colorScheme = if (dark) Dark else Light, shapes = EngineShapes, typography = EngineTypography) {
+        StartupUpdatePrompt()
     }
 }
 

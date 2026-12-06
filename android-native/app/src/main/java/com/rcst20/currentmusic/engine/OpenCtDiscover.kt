@@ -30,6 +30,10 @@ private val ctDoubanTags = listOf("热门", "最新", "经典", "豆瓣高分", 
     "动作", "喜剧", "爱情", "科幻", "悬疑").associateWith { it }
 private val ctWeekdays = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
     .mapIndexed { index, label -> index.toString() to label }.toMap()
+private val ctBangumiFilters: Map<String, String> = linkedMapOf("all" to "全部", "today" to "今日").apply {
+    ctWeekdays.forEach { (id, label) -> put("day:$id", label) }
+    put("top" to "高分")
+}
 private val ctUserSorts = linkedMapOf("active" to "最近活跃", "favorites" to "收藏最多",
     "watch" to "看过最多", "name" to "昵称")
 
@@ -64,12 +68,12 @@ internal fun CtDiscoverPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit, user: 
     var chart by rememberSaveable { mutableStateOf(ctHotLists.keys.first()) }
     var type by rememberSaveable { mutableStateOf("movie") }
     var tag by rememberSaveable { mutableStateOf("热门") }
-    var day by rememberSaveable { mutableIntStateOf((java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7) }
+    var bangumi by rememberSaveable { mutableStateOf("today") }
     var userQuery by rememberSaveable { mutableStateOf("") }
     var submitted by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf("active") }
     val focus = LocalFocusManager.current
-    val dataKey = "$section|$chart|$type|$tag|$day|$submitted|$sort"
+    val dataKey = "$section|$chart|$type|$tag|$bangumi|$submitted|$sort"
     Column(Modifier.fillMaxSize()) {
         CtTabs(ctDiscoverSections, section) { section = it }
         when (section) {
@@ -77,7 +81,7 @@ internal fun CtDiscoverPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit, user: 
             "豆瓣" -> CtChipStrip(ctDoubanTypes, type, change = { type = it }, trailing = {
                 CtChoiceMenu("选择标签", ctDoubanTags, tag) { tag = it }
             })
-            "番剧" -> CtChipStrip(ctWeekdays, day.toString(), change = { day = it.toInt() })
+            "番剧" -> CtChipStrip(ctBangumiFilters, bangumi, change = { bangumi = it })
             "用户" -> {
                 OutlinedTextField(userQuery, { userQuery = it }, label = { Text("搜索昵称与简介") },
                     singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -94,7 +98,7 @@ internal fun CtDiscoverPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit, user: 
         Box(Modifier.fillMaxWidth().weight(1f)) {
             key(dataKey) {
                 if (section == "用户") CtDiscoverUsers(tv, submitted, sort, user)
-                else CtDiscoverResults(tv, section, chart, type, tag, day, open)
+                else CtDiscoverResults(tv, section, chart, type, tag, bangumi, open)
             }
         }
     }
@@ -102,7 +106,7 @@ internal fun CtDiscoverPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit, user: 
 
 @Composable
 private fun CtDiscoverResults(
-    tv: OpenCtViewModel, section: String, chart: String, type: String, tag: String, day: Int,
+    tv: OpenCtViewModel, section: String, chart: String, type: String, tag: String, bangumi: String,
     open: (CtVideo) -> Unit
 ) {
     var page by remember { mutableIntStateOf(0) }
@@ -112,7 +116,7 @@ private fun CtDiscoverResults(
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     fun reload() { page = 0; rows = emptyList(); more = true; error = null; attempt++ }
-    LaunchedEffect(page, attempt) {
+    LaunchedEffect(page, attempt, bangumi) {
         busy = true; error = null
         try {
             val data = when (section) {
@@ -122,7 +126,7 @@ private fun CtDiscoverResults(
                 else -> tv.api.call("/api/hot-list", mapOf("id" to chart))
             }
             val loaded = when (section) {
-                "番剧" -> data.optJSONArray("days")?.optJSONObject(day)?.optJSONArray("items")?.objects().orEmpty()
+                "番剧" -> ctBangumiRows(data, bangumi)
                 else -> data.optJSONArray("items")?.objects().orEmpty()
             }
             rows = if (page == 0) loaded else rows + loaded
@@ -158,7 +162,11 @@ private fun CtDiscoverResults(
                         key = { _, item -> item.value("id") + item.value("title") }) { position, item ->
                         val video = ctChart(item, if (section == "豆瓣" || section == "热榜" && chart.startsWith("douban_")) "豆瓣" else "评分")
                         CtPosterCard(video, { open(video) }, Modifier.fillMaxWidth(),
-                            showSource = false, rank = if (section == "热榜") position + 1 else null)
+                            showSource = false, rank = when {
+                                section == "热榜" -> position + 1
+                                section == "番剧" && bangumi == "top" -> position + 1
+                                else -> null
+                            })
                     }
                     if (more && error == null) item(span = { GridItemSpan(maxLineSpan) }) {
                         FilledTonalButton(onClick = { page++ }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
@@ -174,6 +182,25 @@ private fun CtDiscoverResults(
             }
         }
     }
+}
+
+/** Calendar rows grouped by Bangumi weekday (1=Monday … 7=Sunday), plus all/today/top views. */
+private fun ctBangumiRows(data: JSONObject, filter: String): List<JSONObject> {
+    val days = data.optJSONArray("days")?.objects().orEmpty()
+    if (filter == "all" || filter == "top") {
+        val rows = days.flatMap { day -> day.optJSONArray("items")?.objects().orEmpty() }
+            .distinctBy { it.value("id") }
+        return if (filter == "top") rows
+            .filter { ctRatingValue(it.value("rating")).toDoubleOrNull() != null }
+            .sortedByDescending { ctRatingValue(it.value("rating")).toDoubleOrNull() ?: 0.0 }
+            .take(30)
+        else rows
+    }
+    val weekday = if (filter == "today") {
+        ((java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7) + 1
+    } else (filter.removePrefix("day:").toIntOrNull() ?: 0) + 1
+    return days.firstOrNull { it.optInt("weekday") == weekday }
+        ?.optJSONArray("items")?.objects().orEmpty()
 }
 
 @Composable

@@ -74,6 +74,16 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
         if (screenOwner != state.owner) { details = emptyList(); profile = ""; route = ""; screenOwner = state.owner }
         if (state.owner > 0) { runCatching { tv.sources() }.onFailure { tv.message(it.message) }; tv.syncNow() }
     }
+    // Login and registration share the Current account. Offer CurrentTV cloud sync once per account,
+    // and let the existing consent dialog collect the actual scope grant or cancellation.
+    LaunchedEffect(account.user?.id, account.checking, state.owner, state.connected) {
+        val user = account.user ?: return@LaunchedEffect
+        val store = tv.store ?: return@LaunchedEffect
+        if (account.checking || state.owner != user.id || state.connected) return@LaunchedEffect
+        if (store.setting("syncPrompted", false)) return@LaunchedEffect
+        store.setSetting("syncPrompted", true)
+        tv.connect()
+    }
     LaunchedEffect(tv.switchQuery) {
         if (tv.switchQuery.isNotBlank()) { search(tv.switchQuery); tv.switchQuery = "" }
     }
