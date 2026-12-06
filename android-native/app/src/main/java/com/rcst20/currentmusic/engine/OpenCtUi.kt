@@ -427,13 +427,15 @@ private fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel, search: (String) -
                 }
             }
         }
-        CtTopBar(Modifier.align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(
-            Color.Black.copy(alpha = .7f), Color.Transparent))),
-            onBack = back,
-            leading = {
-                Text(display.title, style = MaterialTheme.typography.titleLarge, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 8.dp))
-            })
+        CompositionLocalProvider(LocalContentColor provides Color.White) {
+            CtTopBar(Modifier.align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(
+                Color.Black.copy(alpha = .7f), Color.Transparent))),
+                onBack = back,
+                leading = {
+                    Text(display.title, style = MaterialTheme.typography.titleLarge, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 8.dp))
+                })
+        }
     }
     if (allEpisodes && data != null) {
         CtEpisodeSheet(title = "${display.title} · 选集", count = episodes.size, selected = resume.first,
