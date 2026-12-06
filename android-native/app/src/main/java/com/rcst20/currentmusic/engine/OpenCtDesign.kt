@@ -133,9 +133,9 @@ internal fun CtExpandableText(text: String, collapsedLines: Int = 4) {
 /** Keep the full poster readable and put the name on the page, as in a media library. */
 @Composable
 internal fun CtPosterCard(video: CtVideo, click: () -> Unit, modifier: Modifier = Modifier,
-    progress: JSONObject? = null, showSource: Boolean = true, rank: Int? = null) {
-    val rating = remember(video.meta) { Regex("评分[ ]*([0-9]+(?:[.][0-9]+)?)").find(video.meta)?.groupValues?.get(1) }
-    val meta = if (showSource && video.sourceName.isNotBlank()) video.sourceName
+    progress: JSONObject? = null, showSource: Boolean = true, rank: Int? = null,
+    sourceCount: Int? = null, showQualities: Boolean = false) {
+    val meta = if (showSource && video.sourceName.isNotBlank()) ctSourceLabel(video.sourceName)
         else video.meta.replace(Regex("评分[ ]*[0-9]+(?:[.][0-9]+)?"), "").trim(' ', '·')
     Column(modifier.clip(RoundedCornerShape(CtDimens.PosterRadius)).clickable(onClick = click)) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(CtDimens.PosterRadius))
@@ -150,13 +150,6 @@ internal fun CtPosterCard(video: CtVideo, click: () -> Unit, modifier: Modifier 
                     Text(it, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
                 }
             }
-            if (video.videoQuality.isNotBlank() && video.videoQuality !in listOf("未知", "unknown", "Unknown")) {
-                Surface(color = Color.Black.copy(alpha = .65f), contentColor = Color.White, shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)) {
-                    Text(video.videoQuality, style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp), maxLines = 1)
-                }
-            }
             if (progress != null && progress.optLong("duration") > 0) LinearProgressIndicator(
                 progress = { (progress.optDouble("position") / progress.optDouble("duration")).toFloat().coerceIn(0f, 1f) },
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp),
@@ -165,11 +158,36 @@ internal fun CtPosterCard(video: CtVideo, click: () -> Unit, modifier: Modifier 
         Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(video.title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 20.sp),
                 minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(Modifier.heightIn(min = 18.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (rating != null) Text("★ $rating", style = MaterialTheme.typography.labelSmall,
-                    color = if (MaterialTheme.colorScheme.background.luminance() < .5f) Color(0xFFE9BE79) else Color(0xFF8F5B10))
-                if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (sourceCount != null) Text(if (sourceCount > 1) "$sourceCount 个来源" else ctSourceLabel(video.sourceName),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            CtRatingBadge(video)
+            if (showQualities) CtMediaBadges(video.videoQuality, video.audioQuality)
+            if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Ratings retain their provenance; a generic source score is never renamed to Douban. */
+@Composable
+internal fun CtRatingBadge(video: CtVideo) {
+    if (ctRatingValue(video.rating).isBlank()) return
+    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+    Text("★ ${video.ratingSource} ${video.rating}", style = MaterialTheme.typography.labelMedium,
+        color = if (dark) Color(0xFFE9BE79) else Color(0xFF8F5B10))
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun CtMediaBadges(video: String, audio: String, actual: Boolean = false) {
+    val labels = listOfNotNull(ctKnownLabel(video).takeIf(String::isNotBlank)?.let { "${if (actual) "画质" else "片源画质"} $it" },
+        ctKnownLabel(audio).takeIf(String::isNotBlank)?.let { "音频 $it" })
+    if (labels.isEmpty()) return
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        labels.forEach { label ->
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(7.dp)) {
+                Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp))
             }
         }
     }

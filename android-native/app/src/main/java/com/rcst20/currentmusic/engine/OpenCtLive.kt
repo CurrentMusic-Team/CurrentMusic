@@ -33,9 +33,8 @@ internal fun CtSourcesPage(tv: OpenCtViewModel) {
         items(state.sources, key = { it.value("key") }) { source ->
             val key = source.value("key")
             Card { Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                Row { Text(source.value("name"), modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Row { Text(ctSourceLabel(source.value("name")), modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     Switch(tv.enabled(source), { tv.toggleSource(key) }) }
-                Text(source.value("url"), style = MaterialTheme.typography.bodySmall)
                 Text(state.sourceHealth[key] ?: if (tv.quarantined(key)) "自动隔离中" else "尚未检测", style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { tv.testSources(listOf(source)) }) { Text("测速并尝试恢复") }
             } }
@@ -75,7 +74,7 @@ internal fun CtLivePage(tv: OpenCtViewModel) {
     val filtered = channels.filter { (group.isEmpty() || it.group == group) && (query.isBlank() || it.name.contains(query, true)) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 16.dp)) { Text("电视直播", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f)); TextButton(onClick = { add = true }) { Text("添加 M3U 源") } }
-        CtChips(sources.associate { it.value("id") to it.value("name") }, selected) { selected = it }
+        CtChips(sources.associate { it.value("id") to ctSourceLabel(it.value("name")) }, selected) { selected = it }
         if (sources.isEmpty()) CtMessage("当前站点没有默认直播源。添加你自己的 M3U 播放列表后即可分组浏览和播放。")
         source?.let { src -> TextButton(onClick = { removal = src }, modifier = Modifier.padding(horizontal = 16.dp)) { Text("删除当前直播源") } }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -109,7 +108,7 @@ internal fun CtLivePage(tv: OpenCtViewModel) {
     } }, confirmButton = { TextButton(enabled = url.isNotBlank(), onClick = {
         runCatching { tv.addLive(name, url) }.onSuccess { add = false; name = ""; url = ""; error = null }.onFailure { error = it.message }
     }) { Text("添加") } }, dismissButton = { TextButton(onClick = { add = false }) { Text("取消") } })
-    removal?.let { src -> CtConfirm("删除直播源？", src.value("name"), { removal = null }) {
+    removal?.let { src -> CtConfirm("删除直播源？", ctSourceLabel(src.value("name")), { removal = null }) {
         tv.remove("live", src.value("id")); selected = ""; removal = null
     } }
 }

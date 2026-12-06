@@ -18,18 +18,20 @@ import org.json.JSONObject
 internal data class CtVideo(
     val source: String, val id: String, val title: String, val cover: String = "",
     val sourceName: String = "", val meta: String = "", val total: Int = 0,
-    val videoQuality: String = "未知", val audioQuality: String = "未知"
+    val videoQuality: String = "未知", val audioQuality: String = "未知",
+    val rating: String = "", val ratingSource: String = "评分"
 ) {
     val key get() = "$source/$id"
     fun toJson(): JSONObject = json("sourceKey" to source, "vodId" to id, "title" to title,
-        "cover" to cover, "sourceName" to sourceName, "meta" to meta, "total" to total)
+        "cover" to cover, "sourceName" to sourceName, "meta" to meta, "total" to total,
+        "videoQuality" to videoQuality, "audioQuality" to audioQuality, "rating" to rating, "ratingSource" to ratingSource)
     companion object {
         fun parse(o: JSONObject) = CtVideo(o.value("sourceKey"), o.value("vodId"),
             o.value("title").ifBlank { o.value("name") }.ifBlank { "未命名" },
-            o.value("cover").ifBlank { o.value("pic") }, o.value("sourceName"),
+            o.value("cover").ifBlank { o.value("pic") }, ctSourceLabel(o.value("sourceName")),
             o.value("meta").ifBlank { listOf("year", "typeName", "area", "remarks").map(o::value).filter(String::isNotBlank).joinToString(" · ") },
             o.optInt("total"),
-            ctQuality(o, false), ctQuality(o, true))
+            ctQuality(o, false), ctQuality(o, true), ctRating(o).first, ctRating(o).second)
     }
 }
 
@@ -39,7 +41,7 @@ private fun ctQuality(o: JSONObject, audio: Boolean): String {
     fields.map(o::value).firstOrNull { it.isNotBlank() }?.let { return it.take(60) }
     val label = listOf("name", "title", "remarks").joinToString(" ") { o.value(it) }.uppercase()
     return (if (audio) listOf("TRUEHD", "DTS-HD", "ATMOS", "DTS", "FLAC", "AAC", "AC3")
-        else listOf("2160P", "4K", "1080P", "720P", "480P")).firstOrNull(label::contains) ?: "未知"
+        else listOf("4320P", "8K", "2160P", "4K", "1440P", "2K", "1080P", "720P", "576P", "480P", "蓝光", "超清", "高清", "标清")).firstOrNull(label::contains) ?: "未知"
 }
 
 internal data class CtDetail(val video: CtVideo, val episodes: List<String>, val description: String)
@@ -133,8 +135,14 @@ internal class OpenCtApi(private val root: HttpUrl = ROOT, transport: OkHttpClie
         val info = d.optJSONObject("videoInfo") ?: throw IOException("片源没有返回影片详情，请尝试换源")
         val array = d.optJSONArray("episodes") ?: JSONArray()
         val episodes = (0 until array.length()).map { array.optString(it) }.filter { it.toHttpUrlOrNull()?.let { u -> u.username.isEmpty() && u.password.isEmpty() } == true }
-        return CtDetail(CtVideo.parse(info.put("sourceKey", video.source).put("vodId", video.id)
-            .put("sourceName", source.value("name")).put("total", episodes.size)), episodes,
+        val parsed = CtVideo.parse(info.put("sourceKey", video.source).put("vodId", video.id)
+            .put("sourceName", source.value("name")).put("total", episodes.size))
+        val film = parsed.copy(
+            videoQuality = ctKnownLabel(parsed.videoQuality).ifBlank { video.videoQuality },
+            audioQuality = ctKnownLabel(parsed.audioQuality).ifBlank { video.audioQuality },
+            rating = parsed.rating.ifBlank { video.rating },
+            ratingSource = if (parsed.rating.isNotBlank()) parsed.ratingSource else video.ratingSource)
+        return CtDetail(film, episodes,
             android.text.Html.fromHtml(info.value("desc"), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim())
     }
 

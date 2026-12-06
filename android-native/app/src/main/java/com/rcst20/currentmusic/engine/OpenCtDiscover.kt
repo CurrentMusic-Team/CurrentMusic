@@ -49,7 +49,7 @@ internal fun CtChartPreview(tv: OpenCtViewModel, search: (String) -> Unit) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(end = 16.dp)) {
             items(rows, key = { it.value("id") + it.value("title") }) { item ->
-                CtPosterCard(ctChart(item), { search(item.value("title")) },
+                CtPosterCard(ctChart(item, "豆瓣"), { search(item.value("title")) },
                     Modifier.width(CtDimens.PosterWidth), showSource = false)
             }
         }
@@ -168,7 +168,7 @@ private fun CtDiscoverResults(
                     verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     itemsIndexed(rows.distinctBy { it.value("id") + it.value("title") },
                         key = { _, item -> item.value("id") + item.value("title") }) { position, item ->
-                        CtPosterCard(ctChart(item), { search(item.value("title")) }, Modifier.fillMaxWidth(),
+                        CtPosterCard(ctChart(item, if (section == "豆瓣" || section == "热榜" && chart.startsWith("douban_")) "豆瓣" else "评分"), { search(item.value("title")) }, Modifier.fillMaxWidth(),
                             showSource = false, rank = if (section == "热榜") position + 1 else null)
                     }
                     if (more && error == null) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -289,8 +289,8 @@ internal fun CtUserPage(sub: String, tv: OpenCtViewModel, open: (CtVideo) -> Uni
     }
 }
 
-private fun ctChart(o: JSONObject) = CtVideo("", o.value("id"), o.value("title"), o.value("cover"),
-    meta = listOf(o.value("rating").takeIf { it.isNotBlank() }?.let { "评分 $it" }.orEmpty(), if (o.optBoolean("isTv")) "剧集" else "").filter(String::isNotBlank).joinToString(" · "))
+private fun ctChart(o: JSONObject, ratingSource: String) = CtVideo("", o.value("id"), o.value("title"), o.value("cover"),
+    meta = if (o.optBoolean("isTv")) "剧集" else "", rating = ctRatingValue(o.value("rating")), ratingSource = ratingSource)
 private fun UriSegment(sub: String): String { require(sub.matches(Regex("[A-Za-z0-9_-]{1,128}"))); return sub }
 
 @Composable

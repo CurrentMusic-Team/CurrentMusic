@@ -20,7 +20,11 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 
 /** Read labels from the selected tracks; no quality is inferred from a title or total bitrate. */
-internal fun ctPlaybackInfo(player: Player): String {
+internal data class CtPlaybackFormat(val video: String = "", val audio: String = "") {
+    val summary get() = listOf(video, audio).filter(String::isNotBlank).joinToString(" · ")
+}
+
+internal fun ctPlaybackInfo(player: Player): CtPlaybackFormat {
     val size = player.videoSize
     val audio = player.currentTracks.selectedAudio()
     val codec = when (audio?.sampleMimeType) {
@@ -39,15 +43,16 @@ internal fun ctPlaybackInfo(player: Player): String {
     val channels = audio?.channelCount?.takeIf { it > 0 }?.let { when (it) {
         1 -> "单声道"; 2 -> "双声道"; else -> "$it 声道"
     } }
-    return listOfNotNull(if (size.width > 0 && size.height > 0) "${size.width} × ${size.height}" else null,
-        codec.takeIf(String::isNotBlank), sample, channels).joinToString(" · ")
+    val pixels = if (size.width > 0 && size.height > 0) "${size.width} × ${size.height}" else ""
+    return CtPlaybackFormat(pixels, listOfNotNull(codec.takeIf(String::isNotBlank), sample, channels).joinToString(" · "))
 }
 
 @Composable
 internal fun CtWatchInfo(video: CtVideo?, detail: CtDetail?, index: Int, isLive: Boolean,
-    info: String, favorite: Boolean, connected: Boolean, onFavorite: () -> Unit,
+    info: CtPlaybackFormat, favorite: Boolean, connected: Boolean, onFavorite: () -> Unit,
     onSource: () -> Unit, onEpisodes: () -> Unit, onEpisode: (Int) -> Unit) {
     val count = detail?.episodes?.size ?: 0
+    val film = detail?.video ?: video
     Box(Modifier.fillMaxWidth().fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 22.dp),
@@ -56,10 +61,11 @@ internal fun CtWatchInfo(video: CtVideo?, detail: CtDetail?, index: Int, isLive:
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(video?.title ?: "OpenCT 播放", style = MaterialTheme.typography.headlineSmall.copy(fontSize = 23.sp, lineHeight = 31.sp),
+                        Text(film?.title ?: "OpenCT 播放", style = MaterialTheme.typography.headlineSmall.copy(fontSize = 23.sp, lineHeight = 31.sp),
                             fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         Text(if (isLive) "电视直播" else if (count > 0) "第 ${index + 1} 集 / 共 $count 集" else "正在读取影片资料",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        film?.let { CtRatingBadge(it) }
                     }
                     if (!isLive && video != null) FilledTonalIconButton(onClick = onFavorite, modifier = Modifier.size(48.dp),
                         shape = RoundedCornerShape(15.dp)) {
@@ -68,6 +74,9 @@ internal fun CtWatchInfo(video: CtVideo?, detail: CtDetail?, index: Int, isLive:
                     }
                 }
             }
+            if (info.summary.isNotBlank()) item(key = "format") {
+                CtMediaBadges(info.video, info.audio, actual = true)
+            }
             if (!isLive && video != null) item(key = "source") {
                 Surface(onClick = onSource, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -75,7 +84,7 @@ internal fun CtWatchInfo(video: CtVideo?, detail: CtDetail?, index: Int, isLive:
                         Icon(painterResource(R.drawable.ic_tv), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("播放来源", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(video.sourceName.ifBlank { "当前片源" }, style = MaterialTheme.typography.titleSmall)
+                            Text(ctSourceLabel(video.sourceName), style = MaterialTheme.typography.titleSmall)
                         }
                         Text("切换", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         Icon(painterResource(R.drawable.ic_refresh), null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
@@ -103,13 +112,7 @@ internal fun CtWatchInfo(video: CtVideo?, detail: CtDetail?, index: Int, isLive:
                     CtExpandableText(synopsis, collapsedLines = 4)
                 }
             } }
-            if (info.isNotBlank()) item(key = "format") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("播放信息", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(info, style = MaterialTheme.typography.bodySmall.copy(lineHeight = 21.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+
         }
     }
 }

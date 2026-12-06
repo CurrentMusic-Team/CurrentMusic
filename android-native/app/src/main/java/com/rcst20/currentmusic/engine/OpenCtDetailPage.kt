@@ -62,6 +62,7 @@ internal fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel, search: (String) 
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(film.title, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 32.sp),
                                 fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            CtRatingBadge(film)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 film.meta.split(" · ").map(String::trim).filter(String::isNotBlank).take(3).forEach { label ->
                                     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .75f),
@@ -71,7 +72,7 @@ internal fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel, search: (String) 
                                     }
                                 }
                             }
-                            Text(listOf(film.sourceName, if (data != null) "${count} 集" else "正在读取选集")
+                            Text(listOf(ctSourceLabel(film.sourceName), if (data != null) "${count} 集" else "正在读取选集")
                                 .filter(String::isNotBlank).joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (record != null) Text("上次看到第 ${record.optInt("index") + 1} 集 · ${ctTime(record.optLong("position"))}",
@@ -88,6 +89,9 @@ internal fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel, search: (String) 
             } }
             if (data != null && count == 0) item(key = "empty") {
                 Box(Modifier.padding(horizontal = CtDimens.Page)) { CtMessage("这个来源暂无播放地址，可以切换来源查找。") }
+            }
+            if (ctKnownLabel(film.videoQuality).isNotBlank() || ctKnownLabel(film.audioQuality).isNotBlank()) item(key = "source-quality") {
+                Box(Modifier.padding(horizontal = CtDimens.Page)) { CtMediaBadges(film.videoQuality, film.audioQuality) }
             }
             if (count > 0) item(key = "episodes") {
                 Column(Modifier.padding(horizontal = CtDimens.Page), verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -4,6 +4,9 @@
 )
 package com.rcst20.currentmusic.engine
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -31,7 +34,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun OpenCtVideoStage(
     player: MediaController?, pip: Boolean, fullscreen: Boolean, isLive: Boolean,
-    loading: Boolean, error: String?, episodeLabel: String, canChooseEpisode: Boolean,
+    loading: Boolean, error: String?, mediaInfo: String, episodeLabel: String, canChooseEpisode: Boolean,
     title: String, onBack: () -> Unit,
     modifier: Modifier = Modifier, onFullscreen: () -> Unit, onPip: () -> Unit,
     onEpisodes: () -> Unit, onSwitchSource: () -> Unit, onRetry: () -> Unit
@@ -54,18 +57,21 @@ internal fun OpenCtVideoStage(
         }
     }
     val topBar: (@Composable BoxScope.(Player?, Boolean) -> Unit)? = if (pip) null else {
-        { _, _ ->
-            Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(
-                Color.Black.copy(alpha = .62f), Color.Transparent)))
-                .padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(painterResource(R.drawable.ic_back), "返回", tint = Color.White)
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (episodeLabel.isNotBlank()) Text(episodeLabel, color = Color.White.copy(alpha = .72f),
-                        style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        { _, visible ->
+            AnimatedVisibility(visible = visible && controls && !pip && error == null, enter = fadeIn(), exit = fadeOut()) {
+                Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(
+                    Color.Black.copy(alpha = .62f), Color.Transparent)))
+                    .then(if (fullscreen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)) else Modifier)
+                    .padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) {
+                        Icon(painterResource(R.drawable.ic_back), "返回", tint = Color.White)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (episodeLabel.isNotBlank()) Text(episodeLabel, color = Color.White.copy(alpha = .72f),
+                            style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
                 }
             }
         }
@@ -92,9 +98,11 @@ internal fun OpenCtVideoStage(
                     PlayerDefaults.BottomControls(
                         player = playerArg,
                         visible = visible,
+                        modifier = if (fullscreen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)) else Modifier,
                         above = { _ ->
-                            if (episodeLabel.isNotBlank() && stageHeight >= 240.dp)
-                                Text(episodeLabel, color = Color.White, style = MaterialTheme.typography.labelLarge,
+                            if (fullscreen && stageHeight >= 240.dp && mediaInfo.isNotBlank())
+                                Text(mediaInfo, color = Color.White.copy(alpha = .8f), style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                         },
                         below = { _ ->

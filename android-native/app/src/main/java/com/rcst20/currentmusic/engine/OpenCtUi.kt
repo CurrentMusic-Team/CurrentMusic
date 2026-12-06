@@ -205,7 +205,7 @@ internal fun CtVideoRow(video: CtVideo, progress: JSONObject? = null, click: () 
             AsyncImage(OpenCtApi.image(video.cover), video.title, Modifier.width(60.dp).height(84.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(video.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(video.sourceName.ifBlank { video.meta }, style = MaterialTheme.typography.bodySmall)
+                Text(ctSourceLabel(video.sourceName), style = MaterialTheme.typography.bodySmall)
                 progress?.let { p ->
                     Text("第 ${p.optInt("index") + 1} 集 · ${ctTime(p.optLong("position"))} / ${ctTime(p.optLong("duration"))}", style = MaterialTheme.typography.bodySmall)
                     if (p.optLong("duration") > 0) LinearProgressIndicator(progress = { (p.optDouble("position") / p.optDouble("duration")).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
@@ -221,56 +221,6 @@ internal fun CtPoster(video: CtVideo, click: () -> Unit, qualities: Boolean = fa
     CtPosterCard(video, click, Modifier.fillMaxWidth(), showSource = !qualities)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun CtSearchPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit, sources: () -> Unit) {
-    val state by tv.state.collectAsStateWithLifecycle()
-    var word by rememberSaveable { mutableStateOf(state.query) }
-    val prefs = LocalContext.current.getSharedPreferences("engine_style", Context.MODE_PRIVATE)
-    var qualitySort by rememberSaveable { mutableStateOf(prefs.getBoolean("openct_quality_sort", false)) }
-    var source by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(state.query) { word = state.query }
-    val focus = LocalFocusManager.current
-    val submit = { focus.clearFocus(); source = ""; tv.search(word) }
-    Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(word, { word = it }, label = { Text("搜索影视") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { submit() }),
-            trailingIcon = { IconButton(onClick = submit, enabled = word.isNotBlank()) { Icon(painterResource(R.drawable.ic_search), "搜索") } })
-        Row(Modifier.padding(horizontal = 16.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!qualitySort, { qualitySort = false; prefs.edit().putBoolean("openct_quality_sort", false).apply() }, { Text("综合排序") })
-            FilterChip(qualitySort, { qualitySort = true; prefs.edit().putBoolean("openct_quality_sort", true).apply() }, { Text("画质降序") })
-            AssistChip(onClick = sources, label = { Text("源管理") })
-        }
-        if (!state.searched) {
-            CtBody {
-                Text("搜索历史", style = MaterialTheme.typography.titleLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    tv.store?.list("searchHistory").orEmpty().forEach { q -> SuggestionChip(onClick = { word = q; tv.search(q) }, label = { Text(q) }) }
-                }
-                TextButton(onClick = tv::clearSearchHistory) { Text("清空搜索历史") }
-            }
-        } else {
-            if (state.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Row(Modifier.padding(horizontal = 16.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(source.isEmpty(), { source = "" }, { Text("全部来源") })
-                state.videos.distinctBy { it.source }.forEach { v -> FilterChip(source == v.source, { source = v.source }, { Text(v.sourceName.ifBlank { v.source }) }) }
-            }
-            Text("${state.videos.size} 条结果 · ${state.videos.map { it.source }.distinct().size} 个来源${if (state.searching) " · 搜索中" else ""}",
-                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            state.message?.let { CtMessage(it) { tv.search(state.query) } }
-            if (state.failures.isNotEmpty()) Text("${state.failures.size} 个来源未成功返回，可在源管理检测。", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
-            val results = remember(state.videos, state.query, source, qualitySort) {
-                state.videos.filter { source.isBlank() || it.source == source }.sortedWith(
-                    if (qualitySort) compareByDescending<CtVideo> { ctQualityScore(it.videoQuality) }.thenBy { it.title }
-                    else compareByDescending<CtVideo> { it.title.equals(state.query, ignoreCase = true) }.thenByDescending { ctQualityScore(it.videoQuality) })
-            }
-            if (!state.searching && results.isEmpty() && state.message == null) CtMessage("没有找到影片，请更换关键词或启用其它来源。")
-            LazyVerticalGrid(GridCells.Adaptive(140.dp), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(results, key = { it.key }) { video -> CtPoster(video, { open(video) }, true) }
-            }
-        }
-    }
-}
 
 @Composable
 private fun CtFavoritesPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit) {
@@ -332,11 +282,4 @@ internal fun CtConfirm(title: String, description: String, dismiss: () -> Unit, 
 internal fun ctTime(seconds: Long): String {
     val value = seconds.coerceAtLeast(0)
     return if (value >= 3600) "%d:%02d:%02d".format(value / 3600, value / 60 % 60, value % 60) else "%d:%02d".format(value / 60, value % 60)
-}
-private fun ctQualityScore(value: String): Int = when {
-    value.contains("2160") || value.contains("4K", true) -> 4
-    value.contains("1080") -> 3
-    value.contains("720") -> 2
-    value.contains("480") -> 1
-    else -> 0
 }

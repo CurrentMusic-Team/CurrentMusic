@@ -92,7 +92,7 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
         Text("外观", style = MaterialTheme.typography.titleLarge)
         Text("沿用 OpenCM 的深浅色与玻璃效果。可在 OpenCM 设置中调整。", style = MaterialTheme.typography.bodySmall)
         Text("服务与诊断", style = MaterialTheme.typography.titleLarge)
-        Text("CurrentTV · https://tv.20110208.xyz\n原生界面 · Media3 播放\nOpenCM ${EngineUpdates(context).versionName}", style = MaterialTheme.typography.bodySmall)
+        Text("CurrentTV\n原生界面 · Media3 播放\nOpenCM ${EngineUpdates(context).versionName}", style = MaterialTheme.typography.bodySmall)
         UpdateEntry()
         TextButton(onClick = { confirm = "logout" }) { Text("退出 Current 账号") }
         Text("内容由已配置的第三方来源提供，可用性与清晰度取决于实际片源。请遵守来源许可与当地法律。", style = MaterialTheme.typography.bodySmall)

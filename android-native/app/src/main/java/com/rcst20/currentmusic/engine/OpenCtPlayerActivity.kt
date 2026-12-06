@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.content.pm.PackageManager
+import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
@@ -105,7 +106,7 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
     var playing by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    var info by remember { mutableStateOf("") }
+    var info by remember { mutableStateOf(CtPlaybackFormat()) }
     var fullscreen by rememberSaveable { mutableStateOf(tv.setting("startFullscreen", false)) }
     var episodes by rememberSaveable { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
@@ -173,6 +174,15 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
         p?.addListener(listener)
         onDispose { p?.removeListener(listener); p?.release() }
     }
+    val originalOrientation = remember(activity) { activity.requestedOrientation }
+    LaunchedEffect(fullscreen, pip) {
+        activity.requestedOrientation = when {
+            pip -> originalOrientation
+            fullscreen -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            originalOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            else -> originalOrientation
+        }
+    }
     val lightSystemBars = !fullscreen && !pip && MaterialTheme.colorScheme.background.luminance() > .5f
     SideEffect {
         val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
@@ -182,15 +192,16 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
         if (fullscreen || pip) bars.hide(WindowInsetsCompat.Type.systemBars()) else bars.show(WindowInsetsCompat.Type.systemBars())
         if (playing) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
-    DisposableEffect(Unit) { onDispose {
+    DisposableEffect(activity) { onDispose {
+        activity.requestedOrientation = originalOrientation
         activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.getInsetsController(activity.window, activity.window.decorView).show(WindowInsetsCompat.Type.systemBars())
     } }
     OpenCtPlayerSurface(immersive = fullscreen || pip) {
         Column(Modifier.fillMaxSize()
-            .then(if (pip) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing))) {
+            .then(if (pip || fullscreen) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing))) {
             OpenCtVideoStage(player = player, pip = pip, fullscreen = fullscreen, isLive = isLive,
-                loading = loading, error = error,
+                loading = loading, error = error, mediaInfo = info.summary,
                 episodeLabel = if (isLive) "直播" else "第 ${index + 1} / ${detail?.episodes?.size ?: player?.mediaItemCount ?: 0} 集",
                 canChooseEpisode = detail?.episodes?.isNotEmpty() == true,
                 title = current?.title ?: "OpenCT 播放", onBack = close,
@@ -238,6 +249,6 @@ private fun ctMediaItem(video: CtVideo, url: String, index: Int, owner: Long): M
     return MediaItem.Builder().setMediaId("${video.key}/$index").setUri(OpenCtApi.proxy(url))
         .apply { if (url.contains(".m3u8", true)) setMimeType(MimeTypes.APPLICATION_M3U8) }
         .setMediaMetadata(MediaMetadata.Builder().setTitle(if (video.source == "__live__") video.title else "${video.title} · 第 ${index + 1} 集")
-            .setArtist(video.sourceName).setArtworkUri(OpenCtApi.image(video.cover).takeIf(String::isNotBlank)?.let(android.net.Uri::parse))
+            .setArtist(ctSourceLabel(video.sourceName)).setArtworkUri(OpenCtApi.image(video.cover).takeIf(String::isNotBlank)?.let(android.net.Uri::parse))
             .setExtras(extras).build()).build()
 }
