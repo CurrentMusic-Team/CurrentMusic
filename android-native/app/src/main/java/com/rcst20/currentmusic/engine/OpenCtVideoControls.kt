@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import androidx.media3.ui.compose.material3.PlayerDefaults
 import androidx.media3.ui.compose.material3.buttons.PlaybackSpeedToggleButton
 
@@ -51,6 +52,7 @@ internal fun OpenCtVideoStage(
             val stageHeight = maxHeight
             androidx.media3.ui.compose.material3.Player(
                 player = player,
+                surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
                 modifier = Modifier.fillMaxSize().clickable(
                     interactionSource = interaction, indication = null
                 ) { controls = !controls },

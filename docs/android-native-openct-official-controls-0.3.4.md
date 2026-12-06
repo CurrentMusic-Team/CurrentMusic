@@ -9,7 +9,7 @@
 ## 方案
 
 - 使用 AndroidX Media3 官方 `media3-ui-compose-material3:1.11.1` 的 `Player`：
-  - 官方 `ContentFrame` 输出视频画面；
+  - 官方 `ContentFrame` 输出视频画面，使用 `TextureView` 以保证 Compose 控件与点击层可靠覆盖；
   - 官方 Material3 `PlayerDefaults` 提供播放/暂停、前后跳转、进度条、字幕、错误层和点按显示/隐藏；
   - `showControls` 由点击状态控制，控制栏整体（含自定义顶部返回/标题）显示或隐藏。
 - 只通过官方槽位补充 OpenCT 需要的操作：

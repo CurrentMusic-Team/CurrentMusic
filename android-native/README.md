@@ -168,7 +168,7 @@ Pad/宽屏（640dp 起）左侧为封面和播放控制，右侧常驻歌词；�
 
 ## OpenCT 控制栏改用 Media3 官方组件（0.3.4）
 
-- 视频区域改用 Media3 官方 Material3 Compose `Player`，使用内置播放/暂停、前后跳转、进度条、字幕、错误层与点按显示/隐藏。
+- 视频区域改用 Media3 官方 Material3 Compose `Player`，使用内置播放/暂停、前后跳转、进度条、字幕、错误层与点按显示/隐藏；画面使用 `TextureView`，确保 Compose 控制层可靠接收点击。
 - 全屏、画中画、选集与换源作为官方控制栏的附加按钮；倍速使用官方 `PlaybackSpeedToggleButton`。
 - 修复 0.3.3 自绘全屏手势层导致点击无法隐藏控制栏的问题；不再维护自绘字幕、进度与手势栈。
 - 新增 `androidx.media3:media3-ui-compose-material3:1.11.1`（Apache-2.0）。
