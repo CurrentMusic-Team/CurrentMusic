@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 internal fun CtCatalogDetailPage(seed: CtVideo, tv: OpenCtViewModel, open: (CtVideo) -> Unit,
     onSources: () -> Unit, onSearch: (String) -> Unit) {
     var subject by remember(seed.key) { mutableStateOf(seed) }
+    var timings by remember(seed.key) { mutableStateOf(emptyMap<String, CtSourceTiming>()) }
     var rows by remember(seed.key) { mutableStateOf(emptyList<CtVideo>()) }
     var loading by remember(seed.key) { mutableStateOf(true) }
     var error by remember(seed.key) { mutableStateOf<String?>(null) }
@@ -32,11 +33,11 @@ internal fun CtCatalogDetailPage(seed: CtVideo, tv: OpenCtViewModel, open: (CtVi
     var showSources by remember(seed.key) { mutableStateOf(false) }
     var footerHeight by remember { mutableIntStateOf(0) }
     LaunchedEffect(seed.key, attempt) {
-        loading = true; error = null; rows = emptyList()
+        loading = true; error = null; rows = emptyList(); timings = emptyMap()
         val loadScope = this
         try {
             val result = tv.catalogSources(seed) { found -> loadScope.launch { rows = found } }
-            rows = result.videos
+            rows = result.videos; timings = result.timings
             if (result.incomplete) error = "部分来源尚未返回，已保留可用条目"
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { error = e.message ?: "暂时无法匹配播放来源" }
@@ -116,7 +117,7 @@ internal fun CtCatalogDetailPage(seed: CtVideo, tv: OpenCtViewModel, open: (CtVi
             }
         }
     }
-    if (showSources && available.isNotEmpty()) CtSearchSourceSheet(CtSearchGroup(subject.key, available), select, { showSources = false })
+    if (showSources && available.isNotEmpty()) CtSearchSourceSheet(CtSearchGroup(subject.key, available, timings), select, { showSources = false }, tv::quarantined)
 }
 
 @Composable

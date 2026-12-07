@@ -187,7 +187,7 @@ private fun LocalClientChapter(topic: ApiTopic, related: () -> Unit) {
         "heart" -> "长按播放顺序按钮可管理心动模式。网易云先读取本人绑定 /ncmbind，再从 /ncm/user/playlist 找到 specialType=5 的本人我喜欢歌单，以其真实上游 ID 调用 /ncm/playmode/intelligence/list（id、sid、pid、count）。酷狗使用 /kugou/v1/roaming.songs。续播由后台服务负责，去重后加入现有队列，队列快结束时补充；同一种子至少间隔 30 秒，连续三次失败暂停取歌。QQ 和 B 站无此接口，不伪造推荐。偏好按流声账号保存；取消、换号和暂停不会被迟到的推荐恢复播放。"
         "player-background" -> "播放背景属于本机外观设置：流动背景、封面毛玻璃、自定义图片与纯色。速度、雾化和模式存入应用偏好。图片经系统文档选择器读取，限 20 MB 并缩小到最长边 1600px，保存在应用私有目录，不上传。暂停或系统禁用动画时停止流动。Android 8–11 使用有界低分辨率模糊，较新系统使用图形模糊。没有对应服务端写入 API。"
         "theme" -> "跟随系统、浅色、深色以及毛玻璃与封面雾化属于客户端本地设置，不会修改流声账号，也没有对应的服务端 API。第三方 Android 客户端可用系统深色模式和本地偏好存储实现；所有网络接口继续使用相同的账号认证约定。"
-        else -> "OpenCT 更新源：GET https://music.20110208.xyz/app/engine-android.json。字段包括 packageName、versionCode、versionName、fileName、size 和 sha256。下载地址为 /cm/download/{fileName}。安装前须核验文件大小、SHA-256、包名、递增版本和原签名，再交由 Android 系统安装器确认。该更新源独立于 WebView 客户端版本接口。"
+        else -> "OpenCT 更新源：GET https://music.20110208.xyz/app/engine-android.json。字段包括 packageName、versionCode、versionName、fileName、size、sha256 和可选的纯文本 changelog（更新简介，最多 1200 字符）。下载地址为 /cm/download/{fileName}。安装前须核验文件大小、SHA-256、包名、递增版本和原签名，再交由 Android 系统安装器确认。该更新源独立于 WebView 客户端版本接口。"
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)) {

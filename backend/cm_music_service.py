@@ -448,6 +448,10 @@ def cloud(_provider, data, uid, ip):
 
 BOTH = ("netease", "qqmusic")
 OPERATIONS = {
+    "catalog.danmaku": Operation("视频弹幕", None, providers=("bilibili",)),
+    "catalog.bangumi.search": Operation("番剧目录搜索", None, providers=("bilibili",)),
+    "catalog.bangumi.episodes": Operation("番剧分集目录", None, providers=("bilibili",)),
+    "catalog.bangumi.danmaku": Operation("番剧弹幕", None, providers=("bilibili",)),
     "catalog.search": Operation("搜索", search, providers=(*BOTH, "kugou", "bilibili")),
     "catalog.track": Operation("歌曲详情", details("song"), providers=(*BOTH, "kugou", "bilibili")),
     "catalog.podcast": Operation("有声节目详情", None, providers=("kugou",)),

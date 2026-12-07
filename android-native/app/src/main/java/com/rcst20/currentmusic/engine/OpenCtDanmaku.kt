@@ -76,42 +76,9 @@ internal class OpenCtDanmakuStore(context: Context, owner: Long) {
 }
 
 internal class OpenCtDanmakuClient {
-    private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
-        .connectTimeout(12, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS)
-        .callTimeout(70, TimeUnit.SECONDS).build()
+    private val bili = OpenCtBiliApi.shared
     private val cache = object : LinkedHashMap<String, List<CtDanmakuItem>>(8, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<CtDanmakuItem>>?) = size > 12
-    }
-
-    private suspend fun post(path: String, body: JSONObject): JSONObject = suspendCancellableCoroutine { next ->
-        val request = Request.Builder().url("$BASE/$path")
-            .header("Accept", "application/json")
-            .header("User-Agent", "OpenCT/1 Android")
-            .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        val call = http.newCall(request)
-        next.invokeOnCancellation { call.cancel() }
-        call.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                if (next.isActive) next.resumeWithException(IOException("B 站弹幕服务连接失败"))
-            }
-            override fun onResponse(call: Call, response: Response) {
-                response.use { r ->
-                    if (!next.isActive) return
-                    try {
-                        val source = r.body?.source()
-                        if (source != null && source.request(6_000_001)) throw IOException("弹幕数据过大")
-                        val raw = source?.readUtf8().orEmpty()
-                        val data = runCatching { JSONObject(raw) }.getOrNull()
-                            ?: throw IOException("B 站弹幕服务返回了无效数据")
-                        if (!r.isSuccessful) throw IOException(data.value("error").ifBlank { "B 站弹幕暂时不可用" })
-                        next.resume(data)
-                    } catch (e: Exception) {
-                        if (next.isActive) next.resumeWithException(e)
-                    }
-                }
-            }
-        })
     }
 
     private suspend fun <T> attempt(block: suspend () -> T): T? = try {
@@ -132,7 +99,7 @@ internal class OpenCtDanmakuClient {
     }
 
     private suspend fun searchVideos(title: String): List<CtBiliVideo> {
-        val data = post("catalog.search", json("query" to title.take(100), "kind" to "mv", "limit" to 10))
+        val data = bili.post("catalog.search", json("query" to title.take(100), "kind" to "mv", "limit" to 10))
         return data.optJSONArray("items")?.objects().orEmpty().mapNotNull { row ->
             val id = row.value("id")
             if (!id.matches(Regex("BV[0-9A-Za-z]{10}:[1-9][0-9]{0,17}"))) null
@@ -141,21 +108,13 @@ internal class OpenCtDanmakuClient {
         }
     }
 
-    private suspend fun searchBangumi(title: String): List<CtBiliVideo> {
-        val data = post("catalog.bangumi.search", json("query" to title.take(100), "page" to 1))
-        return data.optJSONArray("items")?.objects().orEmpty().mapNotNull { row ->
-            val seasonId = row.optInt("seasonId")
-            if (seasonId <= 0) null
-            else CtBiliVideo("ss:$seasonId", row.value("title"), "", 0, row.value("cover"),
-                row.value("url"), "bangumi", seasonId, row.value("typeName"), row.optInt("epSize"))
-        }
-    }
+    private suspend fun searchBangumi(title: String): List<CtBiliVideo> = bili.searchBangumi(title)
 
     suspend fun parts(video: CtBiliVideo): List<CtBiliPart> =
         if (video.kind == "bangumi") episodes(video.seasonId) else parts(video.id)
 
     private suspend fun parts(id: String): List<CtBiliPart> {
-        val data = post("catalog.video", json("id" to id))
+        val data = bili.post("catalog.video", json("id" to id))
         return data.optJSONArray("parts")?.objects().orEmpty().mapNotNull { row ->
             val partId = row.value("id")
             if (!partId.matches(Regex("BV[0-9A-Za-z]{10}:[1-9][0-9]{0,17}"))) null
@@ -164,23 +123,11 @@ internal class OpenCtDanmakuClient {
         }
     }
 
-    private suspend fun episodes(seasonId: Int): List<CtBiliPart> {
-        val data = post("catalog.bangumi.episodes", json("seasonId" to seasonId))
-        return data.optJSONArray("items")?.objects().orEmpty().mapNotNull { row ->
-            val epId = row.optInt("epId")
-            if (epId <= 0) null
-            else CtBiliPart("ep:$epId", row.value("title"), row.optInt("page", 1), 0)
-        }
-    }
+    private suspend fun episodes(seasonId: Int): List<CtBiliPart> = bili.episodes(seasonId)
 
     suspend fun comments(id: String): List<CtDanmakuItem> {
         synchronized(cache) { cache[id] }?.let { return it }
-        val data = if (id.startsWith("ep:")) {
-            val epId = id.removePrefix("ep:").toLongOrNull() ?: throw IOException("番剧剧集标识无效")
-            post("catalog.bangumi.danmaku", json("epId" to epId))
-        } else {
-            post("catalog.danmaku", json("id" to id))
-        }
+        val data = bili.danmaku(id)
         if (data.optBoolean("closed")) return emptyList()
         val items = data.optJSONArray("items")?.objects().orEmpty().mapNotNull { row ->
             val time = row.optLong("timeMs").coerceAtLeast(0)
@@ -194,7 +141,6 @@ internal class OpenCtDanmakuClient {
         return items
     }
 
-    private companion object { const val BASE = "https://music.20110208.xyz/cm/bilibili/v1" }
 }
 
 /** Renders only the visible comments; caller supplies a padded area away from the control bars. */

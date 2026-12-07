@@ -10,11 +10,28 @@
 | --- | --- |
 | `catalog.search` | `query`、`kind`（`song`/`mv`）、`offset`、`limit`。关键词结果为各视频的首页分 P。BV 或链接可返回全部分 P。返回 `items`、`nextOffset` |
 | `catalog.track` / `catalog.video` | `id` 为 `BV号:CID`。返回 `resource` 和 `parts`。`uploader` 是投稿人，时长用 `durationMs` |
+| `catalog.danmaku` | `id` 为 `BV号:CID`，返回规范化弹幕 |
+| `catalog.bangumi.search` | `query`、`page`。按标题搜索番剧，或传 `ss`/`ep` ID、番剧播放页；返回 `seasonId`、标题、封面、类型与 `epSize` |
+| `catalog.bangumi.episodes` | `seasonId`。返回分集 `epId`、`cid`、序号与标题；短期缓存 |
+| `catalog.bangumi.danmaku` | `epId`。返回规范化番剧弹幕；短期缓存 |
 | `playback.qualities` | 同一 `id`，返回可用的 `dolby`、`standard` 档位 |
 | `playback.resolve` | `id`、`quality`（`auto`、`dolby`、`standard`）、`supportsDolby`。可选 `transport: "dash"` 获取纯音频 DASH 清单，默认 `"m4a"` 直链。返回 `url`、`format`、实际 `quality`、`codecs`、`bitrate`、`trackId`、`expiresIn` 和来源标题。自动档在客户端支持时优先使用 `30250` 全景声 |
 | `playback.mv` | 传 `id`，或传 `linkedTrack` 对象，例如 `{"provider":"netease","id":"123"}`。可传 `supportsDolbyVision: false` 选择普通视频和 `supportsDolby: true` 选择适用的全景声音轨。响应含 `url`、`format: "dash"`、`dolbyVision`、`videoCodecs`、`audioCodec`、`expiresIn` 和原视频入口 |
 
 媒体地址支持 `GET`、`HEAD`、单段 `Range`。音频票据和 DASH 清单在到期后需重新解析。杜比视界源使用视频清晰度 `126`。Web 按客户端解码能力在 B 站 MV 内回退到普通画质，保留同分 P 的音画对应关系。
+
+## OpenCT 番剧目录与官方播放
+
+OpenCT 的 `bilibili_pgc` 为独立在线目录源，匿名请求 `catalog.bangumi.search` 与
+`catalog.bangumi.episodes`，不发往 CurrentTV 的 MacCMS 搜索、详情或测速接口。
+`GET /cm/bilibili/capabilities` 的 `catalog` 关闭时不显示该源；成人内容过滤开启时跳过 B 站目录并提示。
+目录结果的画质、音质保持未知，不从标题猜测。分集点击以系统 `ACTION_VIEW` 打开
+`https://www.bilibili.com/bangumi/play/ep<epId>`，整季打开 `ss<seasonId>`。
+
+番剧播放由 B 站官方页面处理账号、会员、地区与 DRM；OpenCT 不解析或代理 PGC 付费/DRM 流，
+不向用户分发个人会员凭据。现有 `playback.*` B 站取流仅支持 UGC 的 `BV:CID`，
+不接受 `ss`、`ep` 或 `cid` 单独作为番剧播放标识。`catalog.bangumi.danmaku` 仅返回弹幕，
+不提供番剧媒体播放能力。
 
 ## 歌曲关联
 

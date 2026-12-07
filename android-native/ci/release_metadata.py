@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import sys
 
-package, apk_path, output = sys.argv[1:]
+package, apk_path, output, *notes_files = sys.argv[1:]
 apk = Path(apk_path)
 match = re.search(
     r"^package: name='(com\.rcst20\.currentmusic\.engine)' versionCode='([1-9][0-9]*)' "
@@ -27,4 +27,11 @@ manifest = {
     "size": apk.stat().st_size,
     "sha256": digest,
 }
+if notes_files:
+    try:
+        changelog = Path(notes_files[0]).read_text(encoding="utf-8").strip()[:1200]
+        if changelog:
+            manifest["changelog"] = changelog
+    except (OSError, UnicodeError):
+        pass
 Path(output).write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")

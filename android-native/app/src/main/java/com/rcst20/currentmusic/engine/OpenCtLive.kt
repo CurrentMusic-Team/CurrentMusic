@@ -29,14 +29,18 @@ internal fun CtSourcesPage(tv: OpenCtViewModel) {
         item { Text("点播源管理", style = MaterialTheme.typography.titleLarge) }
         item { Text("连续失败 3 次会暂停搜索此源 10 分钟；测速成功后立即恢复。手动停用的来源会参与云同步。") }
         item { OutlinedButton(onClick = { tv.testSources(state.sources) }, enabled = state.sources.isNotEmpty()) { Text("检测全部来源") } }
+        state.biliNotice?.let { notice -> item { CtMessage(notice) } }
         if (error != null) item { CtMessage(error!!) { retry++ } }
         items(state.sources, key = { it.value("key") }) { source ->
             val key = source.value("key")
             Card { Column(Modifier.fillMaxWidth().padding(14.dp)) {
                 Row { Text(ctSourceLabel(source.value("name")), modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     Switch(tv.enabled(source), { tv.toggleSource(key) }) }
-                Text(state.sourceHealth[key] ?: if (tv.quarantined(key)) "自动隔离中" else "尚未检测", style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { tv.testSources(listOf(source)) }) { Text("测速并尝试恢复") }
+                if (key == CT_BILI_SOURCE) Text("在线目录 · 打开 B 站", style = MaterialTheme.typography.bodySmall)
+                else {
+                    Text(state.sourceHealth[key] ?: if (tv.quarantined(key)) "自动隔离中" else "尚未检测", style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { tv.testSources(listOf(source)) }) { Text("测速并尝试恢复") }
+                }
             } }
         }
     }

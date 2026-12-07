@@ -28,12 +28,13 @@ internal data class CtState(
     val query: String = "", val searchMessage: String? = null, val failures: List<JSONObject> = emptyList(),
     val busy: Boolean = false, val message: String? = null,
     val sync: String = "尚未连接云同步", val connected: Boolean = false,
-    val consent: JSONObject? = null, val sourceHealth: Map<String, String> = emptyMap(),
-    val syncKeys: List<String> = emptyList()
+    val consent: JSONObject? = null, val biliNotice: String? = null, val sourceHealth: Map<String, String> = emptyMap(),
+    val syncKeys: List<String> = emptyList(), val timings: Map<String, CtSourceTiming> = emptyMap()
 )
 
 internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
     val api = OpenCtApi()
+    val bili = OpenCtBiliApi.shared
     val metadata = OpenCtMetadata()
     private val _state = MutableStateFlow(CtState())
     val state = _state.asStateFlow()
@@ -123,9 +124,25 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun sources(): List<JSONObject> {
         if (_state.value.sources.isNotEmpty()) return _state.value.sources
         val gen = generation
-        val sources = api.call("/api/status").optJSONArray("defaultSources")?.objects().orEmpty()
+        var biliNotice: String? = null
+        val sources = coroutineScope {
+            val catalog = async {
+                try { withTimeout(15_000) { bili.capabilities().optBoolean("catalog", false) } }
+                catch (e: TimeoutCancellationException) { biliNotice = "B 站目录连接超时，请稍后重试"; false }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { biliNotice = "B 站目录暂时不可用"; false }
+            }
+            val remote = try { api.call("/api/status").optJSONArray("defaultSources")?.objects().orEmpty() }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { emptyList() }
+            val available = catalog.await()
+            if (!available && biliNotice == null) biliNotice = "B 站目录尚未启用"
+            (remote + if (available) listOf(json("key" to CT_BILI_SOURCE, "name" to "哔哩哔哩",
+                "sourceName" to "哔哩哔哩", "description" to "在线目录 · 打开 B 站", "url" to "")) else emptyList())
+                .distinctBy { it.value("key") }
+        }
         if (gen != generation) throw CancellationException()
-        _state.update { it.copy(sources = sources) }
+        _state.update { it.copy(sources = sources, biliNotice = biliNotice) }
         return sources
     }
     fun enabled(source: JSONObject): Boolean = source.value("key") !in store?.list("disabledSources").orEmpty()
@@ -139,7 +156,9 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
     private fun searchSources(all: List<JSONObject>, only: String? = null): List<JSONObject> {
         val enabled = all.filter { enabled(it) && (only == null || it.value("key") == only) }
         // A temporary quarantine must never turn every future search into a permanent empty page.
-        return enabled.filter { !quarantined(it.value("key")) }.ifEmpty { enabled }
+        val mac = enabled.filter { it.value("key") != CT_BILI_SOURCE }
+        val available = mac.filter { !quarantined(it.value("key")) }.ifEmpty { mac }
+        return available + enabled.filter { it.value("key") == CT_BILI_SOURCE }
     }
     fun cancelSearch() {
         searchSequence++; searchJob?.cancel(); searchJob = null
@@ -148,7 +167,7 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
     fun restoreSearchSources() { misses.clear(); quarantine.clear(); search(_state.value.query) }
     suspend fun catalogSources(video: CtVideo, progress: (List<CtVideo>) -> Unit): CtSearch {
         val gen = generation
-        val selected = searchSources(sources())
+        val selected = searchSources(sources()).filter { it.value("key") != CT_BILI_SOURCE }
         if (selected.isEmpty()) throw IOException("请先在源管理启用播放来源")
         val result = api.search(video.title, selected, setting("filterAdult", false)) { found ->
             if (gen == generation) progress(found.filter { ctSameWork(video, it) })
@@ -158,44 +177,120 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun search(word: String, only: String? = null) {
         val query = word.trim().take(200)
-        if (query.isEmpty() || store == null) return
+        if (query.isEmpty()) { resetSearch(); return }
+        val s = store ?: return
         if (_state.value.searching && _state.value.query == query && only == null) return
         val requestId = ++searchSequence
         searchJob?.cancel()
         val gen = generation
-        val s = store!!
         s.setList("searchHistory", (listOf(query) + s.list("searchHistory")).distinct().take(20)); changed()
-        _state.update { it.copy(query = query, searching = true, searched = true, videos = emptyList(), failures = emptyList(), searchMessage = null) }
+        _state.update { it.copy(query = query, searching = true, searched = true, videos = emptyList(),
+            failures = emptyList(), searchMessage = null, timings = emptyMap()) }
         searchJob = viewModelScope.launch {
             try {
                 val selected = searchSources(sources(), only)
                 if (selected.isEmpty()) throw IOException("暂无已启用来源，请在源管理中开启")
-                var result: CtSearch? = null
-                for (attempt in 0..1) {
-                    try {
-                        result = api.search(query, selected, setting("filterAdult", false)) { found ->
-                            _state.update { current ->
-                                if (gen == generation && requestId == searchSequence) current.copy(videos = found) else current
-                            }
-                        }
-                        break
-                    } catch (e: CancellationException) { throw e }
-                    catch (e: IOException) { if (attempt == 1) throw e; delay(600) }
+                val remote = selected.filter { it.value("key") != CT_BILI_SOURCE }
+                val biliSelected = selected.any { it.value("key") == CT_BILI_SOURCE }
+                val filterAdult = setting("filterAdult", false)
+                if (remote.isEmpty() && (!biliSelected || filterAdult)) {
+                    throw IOException(if (filterAdult) "B 站目录不参与成人内容过滤，请启用其他来源或关闭过滤" else "暂无已启用来源，请在源管理中开启")
                 }
+                val timings = java.util.concurrent.ConcurrentHashMap<String, CtSourceTiming>()
+                var remoteRows = emptyList<CtVideo>()
+                var biliRows = emptyList<CtVideo>()
+                var biliFailure: JSONObject? = null
+                val publish = {
+                    _state.update { current ->
+                        if (gen == generation && requestId == searchSequence)
+                            current.copy(videos = (remoteRows + biliRows).distinctBy { it.key }, timings = timings.toMap())
+                        else current
+                    }
+                }
+                val biliJob = if (biliSelected && !filterAdult) launch {
+                    val started = android.os.SystemClock.elapsedRealtime()
+                    try {
+                        biliRows = withTimeout(15_000) { bili.searchBangumi(query) }
+                            .distinctBy { it.seasonId }
+                            .map { row ->
+                                CtVideo(source = CT_BILI_SOURCE, id = "ss:${row.seasonId}", title = row.title,
+                                    cover = row.artwork, sourceName = "哔哩哔哩",
+                                    meta = listOf(row.typeName, if (row.epSize > 0) "${row.epSize} 集" else "")
+                                        .filter(String::isNotBlank).joinToString(" · "),
+                                    total = row.epSize, typeName = row.typeName)
+                            }
+                        timings[CT_BILI_SOURCE] = CtSourceTiming(
+                            firstMs = android.os.SystemClock.elapsedRealtime() - started,
+                            doneMs = android.os.SystemClock.elapsedRealtime() - started,
+                            ok = true, rows = biliRows.size)
+                        publish()
+                    } catch (e: Exception) {
+                        if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                        val elapsed = android.os.SystemClock.elapsedRealtime() - started
+                        biliFailure = json("sourceKey" to CT_BILI_SOURCE, "error" to
+                            (if (e is TimeoutCancellationException) "B 站目录搜索超时" else e.message ?: "B 站目录搜索失败"))
+                        timings[CT_BILI_SOURCE] = CtSourceTiming(elapsed, elapsed, false, 0)
+                        publish()
+                    }
+                } else null
+                var result: CtSearch? = null
+                var remoteError: Exception? = null
+                if (remote.isNotEmpty()) {
+                    for (attempt in 0..1) {
+                        try {
+                            result = api.search(query, remote, filterAdult, progress = { found ->
+                                viewModelScope.launch {
+                                    if (gen == generation && requestId == searchSequence) { remoteRows = found; publish() }
+                                }
+                            }, timingProgress = { found ->
+                                viewModelScope.launch {
+                                    if (gen == generation && requestId == searchSequence) { timings.putAll(found); publish() }
+                                }
+                            })
+                            break
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: IOException) {
+                            if (attempt == 1) remoteError = e else delay(600)
+                        }
+                    }
+                }
+                biliJob?.join()
                 ensureCurrent(gen)
                 if (requestId != searchSequence) return@launch
-                val completed = result ?: throw IOException("搜索未完成，请重试")
-                if (!completed.incomplete) {
-                    completed.failures.distinctBy { it.value("sourceKey") }.forEach { failure ->
-                        val key = failure.value("sourceKey")
-                        misses[key] = (misses[key] ?: 0) + 1
-                        if ((misses[key] ?: 0) >= 3) quarantine[key] = System.currentTimeMillis() + 600_000
+                val completed = result
+                if (completed != null) {
+                    completed.timings.forEach { (key, value) -> timings[key] = value }
+                    if (!completed.incomplete) {
+                        val remoteKeys = remote.map { it.value("key") }.toSet()
+                        completed.failures.distinctBy { it.value("sourceKey") }
+                            .filter { it.value("sourceKey") in remoteKeys }
+                            .forEach { failure ->
+                                val key = failure.value("sourceKey")
+                                misses[key] = (misses[key] ?: 0) + 1
+                                if ((misses[key] ?: 0) >= 3) quarantine[key] = System.currentTimeMillis() + 600_000
+                            }
+                        remote.filter { src -> completed.failures.none { it.value("sourceKey") == src.value("key") } }
+                            .forEach { misses.remove(it.value("key")); quarantine.remove(it.value("key")) }
                     }
-                    selected.filter { src -> completed.failures.none { it.value("sourceKey") == src.value("key") } }.forEach { misses.remove(it.value("key")); quarantine.remove(it.value("key")) }
+                }
+                if (completed != null) remoteRows = completed.videos
+                val transportFailures = if (remoteError != null) remote.map { src ->
+                    val key = src.value("key")
+                    timings[key] = (timings[key] ?: CtSourceTiming()).copy(ok = false)
+                    json("sourceKey" to key, "error" to "来源连接失败")
+                } else emptyList()
+                val failures = (completed?.failures.orEmpty() + transportFailures + listOfNotNull(biliFailure))
+                    .distinctBy { it.value("sourceKey") }
+                val message = when {
+                    completed?.incomplete == true -> "部分来源连接中断，已保留返回结果，可重试补全"
+                    remoteError != null -> "部分来源连接失败，已保留返回结果，可重试补全"
+                    biliSelected && filterAdult -> "已跳过 B 站目录：成人内容过滤不覆盖 B 站目录"
+                    remote.isEmpty() && biliRows.isEmpty() && biliFailure != null -> biliFailure?.value("error") ?: "B 站目录搜索失败"
+                    else -> null
                 }
                 _state.update { current -> if (gen == generation && requestId == searchSequence) current.copy(
-                    videos = completed.videos, failures = completed.failures,
-                    searchMessage = if (completed.incomplete) "部分来源连接中断，已保留返回结果，可重试补全" else null) else current }
+                    videos = (remoteRows + biliRows).distinctBy { it.key }, failures = failures,
+                    timings = timings.toMap(), searchMessage = message) else current }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 _state.update { current -> if (gen == generation && requestId == searchSequence) current.copy(searchMessage = e.message ?: "搜索失败，请重试") else current }
@@ -205,17 +300,30 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun resetSearch() {
+        searchSequence++; searchJob?.cancel(); searchJob = null
+        _state.update { it.copy(query = "", searching = false, searched = false, videos = emptyList(),
+            failures = emptyList(), searchMessage = null, timings = emptyMap()) }
+    }
+
+    fun removeSearchHistory(query: String) {
+        val s = store ?: return
+        s.setList("searchHistory", s.list("searchHistory").filter { it != query }); changed()
+    }
+
     fun clearSearchHistory() { store?.setList("searchHistory", emptyList()); changed() }
     suspend fun detail(video: CtVideo): CtDetail {
         val gen = generation
         val src = sources().firstOrNull { it.value("key") == video.source } ?: throw IOException("这个点播源已不可用，可按片名搜索其它来源")
+        require(video.source != CT_BILI_SOURCE) { "B 站目录请在官方页面打开" }
         return api.detail(video, src).also { ensureCurrent(gen) }
     }
+    suspend fun biliEpisodes(seasonId: Int): List<CtBiliPart> = bili.episodes(seasonId)
     fun testSources(sources: List<JSONObject>) {
         if (healthJob?.isActive == true) return
         val gen = generation
         healthJob = viewModelScope.launch {
-            sources.chunked(4).forEach { group ->
+            sources.filter { it.value("key") != CT_BILI_SOURCE }.chunked(4).forEach { group ->
                 group.map { source -> async {
                     val key = source.value("key")
                     val text = try {

@@ -18,7 +18,7 @@ import okhttp3.Request
 import org.json.JSONObject
 import kotlin.coroutines.coroutineContext
 
-internal data class UpdateRelease(val name: String, val code: Long, val file: String, val size: Long, val sha256: String)
+internal data class UpdateRelease(val name: String, val code: Long, val file: String, val size: Long, val sha256: String, val changelog: String = "")
 
 internal class EngineUpdates(private val context: Context) {
     private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
@@ -52,7 +52,8 @@ internal class EngineUpdates(private val context: Context) {
                 size !in 1..134_217_728L || !hash.matches(Regex("[a-f0-9]{64}"))) {
                 throw IOException("在线更新信息无效")
             }
-            if (code <= versionCode) null else UpdateRelease(name, code, file, size, hash)
+            if (code <= versionCode) null else UpdateRelease(name, code, file, size, hash,
+                (data.opt("changelog") as? String)?.take(1200).orEmpty())
         }
     }
 

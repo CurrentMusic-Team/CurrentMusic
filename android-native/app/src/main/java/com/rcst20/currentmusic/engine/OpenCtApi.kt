@@ -51,6 +51,7 @@ internal data class CtVideo(
 
 // These are source labels, never a claim about the stream actually decoded by the player.
 private fun ctQuality(o: JSONObject, audio: Boolean): String {
+    if (o.value("sourceKey") == CT_BILI_SOURCE) return "未知"
     val fields = if (audio) listOf("audioQuality", "audio", "audioCodec") else listOf("videoQuality", "quality", "resolution")
     fields.map(o::value).firstOrNull { it.isNotBlank() }?.let { return it.take(60) }
     val label = listOf("name", "title", "remarks").joinToString(" ") { o.value(it) }.uppercase()
@@ -60,7 +61,9 @@ private fun ctQuality(o: JSONObject, audio: Boolean): String {
 
 internal data class CtDetail(val video: CtVideo, val episodes: List<String>, val description: String)
 internal data class CtChannel(val name: String, val url: String, val group: String, val logo: String)
-internal data class CtSearch(val videos: List<CtVideo>, val failures: List<JSONObject>, val incomplete: Boolean = false)
+internal data class CtSourceTiming(val firstMs: Long = 0, val doneMs: Long = 0, val ok: Boolean = true, val rows: Int = 0)
+internal data class CtSearch(val videos: List<CtVideo>, val failures: List<JSONObject>, val incomplete: Boolean = false,
+                             val timings: Map<String, CtSourceTiming> = emptyMap())
 
 internal class OpenCtApi(private val root: HttpUrl = ROOT, transport: OkHttpClient = OkHttpClient()) {
     init { require(root.isHttps && root.username.isEmpty() && root.password.isEmpty() && root.query == null && root.fragment == null) }
@@ -107,7 +110,8 @@ internal class OpenCtApi(private val root: HttpUrl = ROOT, transport: OkHttpClie
         })
     }
 
-    suspend fun search(word: String, sources: List<JSONObject>, filter: Boolean, progress: (List<CtVideo>) -> Unit): CtSearch = suspendCancellableCoroutine { next ->
+    suspend fun search(word: String, sources: List<JSONObject>, filter: Boolean, timingProgress: (Map<String, CtSourceTiming>) -> Unit = {}, progress: (List<CtVideo>) -> Unit): CtSearch = suspendCancellableCoroutine { next ->
+        val started = android.os.SystemClock.elapsedRealtime()
         val req = request("/api/search", mapOf("stream" to "1"), json("wd" to word,
             "sources" to JSONArray(sources), "filterAdult" to filter), null).newBuilder()
             .header("Accept", "application/x-ndjson, application/json").header("Accept-Encoding", "identity").build()
@@ -119,6 +123,7 @@ internal class OpenCtApi(private val root: HttpUrl = ROOT, transport: OkHttpClie
                 response.use { r ->
                     val results = linkedMapOf<String, CtVideo>()
                     val failures = linkedMapOf<String, JSONObject>()
+                    val timings = linkedMapOf<String, CtSourceTiming>()
                     var recognized = false
                     var complete = false
                     var lastPublish = 0L
@@ -127,6 +132,7 @@ internal class OpenCtApi(private val root: HttpUrl = ROOT, transport: OkHttpClie
                         val type = msg.value("type")
                         if (type !in listOf("source", "done") && !msg.has("list")) return
                         recognized = true
+                        val el = android.os.SystemClock.elapsedRealtime() - started
                         val fallback = msg.value("sourceKey")
                         val loaded = msg.optJSONArray("list")?.objects().orEmpty().mapNotNull { row ->
                             val key = row.value("sourceKey").ifBlank { fallback }
@@ -142,6 +148,29 @@ internal class OpenCtApi(private val root: HttpUrl = ROOT, transport: OkHttpClie
                         loaded.forEach { results[it.key] = it }
                         if (type == "source" && !msg.optBoolean("ok", true)) failures[fallback] = msg
                         msg.optJSONArray("failures")?.objects().orEmpty().forEach { failures[it.value("sourceKey")] = it }
+                        if (fallback in names) {
+                            val prev = timings[fallback]
+                            timings[fallback] = CtSourceTiming(
+                                firstMs = prev?.firstMs?.takeIf { it > 0 } ?: el,
+                                doneMs = el,
+                                ok = (prev?.ok ?: true) && msg.optBoolean("ok", true),
+                                rows = maxOf(prev?.rows ?: 0, loaded.count { it.source == fallback }))
+                        }
+                        failures.keys.forEach { key ->
+                            if (key in names) {
+                                val prev = timings[key]
+                                timings[key] = CtSourceTiming(prev?.firstMs ?: el, prev?.doneMs?.takeIf { it > 0 } ?: el, false, prev?.rows ?: 0)
+                            }
+                        }
+                        if (type == "done" || type.isBlank() && msg.has("list")) {
+                            names.keys.forEach { key ->
+                                val previous = timings[key]
+                                val count = results.values.count { it.source == key }
+                                timings[key] = (previous ?: CtSourceTiming(firstMs = el, ok = key !in failures))
+                                    .copy(doneMs = previous?.doneMs?.takeIf { it > 0 } ?: el, rows = count)
+                            }
+                        }
+                        timingProgress(timings.toMap())
                         complete = complete || type == "done" || type.isBlank() && msg.has("list")
                         val now = android.os.SystemClock.elapsedRealtime()
                         if (next.isActive && (lastPublish == 0L || now - lastPublish >= 120 || complete)) {
@@ -163,10 +192,12 @@ internal class OpenCtApi(private val root: HttpUrl = ROOT, transport: OkHttpClie
                         // Some gateways return pretty-printed JSON instead of NDJSON.
                         if (!recognized) runCatching { JSONObject(document.toString().trim().removePrefix("\uFEFF")) }.getOrNull()?.let(::feed)
                         if (!recognized) throw IOException("搜索返回格式无效，请稍后重试")
-                        if (next.isActive) next.resume(CtSearch(results.values.toList(), failures.values.toList(), incomplete = !complete))
+                        if (next.isActive) next.resume(CtSearch(results.values.toList(), failures.values.toList(),
+                            incomplete = !complete, timings = timings))
                     } catch (e: Exception) {
                         if (next.isActive) {
-                            if (results.isNotEmpty()) next.resume(CtSearch(results.values.toList(), failures.values.toList(), incomplete = true))
+                            if (results.isNotEmpty()) next.resume(CtSearch(results.values.toList(), failures.values.toList(),
+                                incomplete = true, timings = timings))
                             else next.resumeWithException(e)
                         }
                     }

@@ -49,7 +49,8 @@ internal fun ctQualityRank(label: String): Int {
     }
 }
 
-internal data class CtSearchGroup(val id: String, val sources: List<CtVideo>) {
+internal data class CtSearchGroup(val id: String, val sources: List<CtVideo>, val timings: Map<String, CtSourceTiming> = emptyMap()) {
+    val latencyMs get() = sources.mapNotNull { timings[it.source]?.takeIf { t -> t.ok }?.firstMs?.takeIf { ms -> ms > 0 } }.minOrNull()
     val video get() = sources.first()
     val sourceCount get() = sources.map { it.source }.distinct().size
     // Keep the best source for playback, but surface a rating carried by any merged source.
@@ -60,10 +61,10 @@ internal data class CtSearchGroup(val id: String, val sources: List<CtVideo>) {
 }
 
 /** Match the Web view: filter first, merge only identical trimmed titles, select one real source. */
-internal fun ctSearchGroups(videos: List<CtVideo>, query: String, source: String, merge: Boolean, qualitySort: Boolean, stableOrder: Boolean = false): List<CtSearchGroup> {
+internal fun ctSearchGroups(videos: List<CtVideo>, query: String, source: String, merge: Boolean, sort: String, stableOrder: Boolean = false, timings: Map<String, CtSourceTiming> = emptyMap()): List<CtSearchGroup> {
     val filtered = videos.filter { source.isEmpty() || it.source == source }.distinctBy { it.key }
     val groups = filtered.groupBy { if (merge) it.title.trim() else it.key }.map { (key, entries) ->
-        CtSearchGroup(key, entries.sortedByDescending { ctQualityRank(it.videoQuality) })
+        CtSearchGroup(key, entries.sortedByDescending { ctQualityRank(it.videoQuality) }, timings)
     }
     fun titleKey(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
         .replace(Regex("[\\s\\p{P}\\p{S}]+"), "")
@@ -82,6 +83,14 @@ internal fun ctSearchGroups(videos: List<CtVideo>, query: String, source: String
             group.sourceCount.coerceAtMost(5) / 5.0 * 3 + if (ctKnownLabel(group.video.audioQuality).isNotEmpty()) 2 else 0
     }
     if (stableOrder) return groups
-    return if (qualitySort) groups.sortedByDescending { ctQualityRank(it.video.videoQuality) }
-        else groups.sortedWith(compareByDescending<CtSearchGroup>(::score).thenByDescending { ctQualityRank(it.video.videoQuality) })
+    val combined = compareByDescending<CtSearchGroup>(::score).thenByDescending { ctQualityRank(it.video.videoQuality) }
+    return when (sort) {
+        "quality" -> groups.sortedByDescending { ctQualityRank(it.video.videoQuality) }
+        "latency" -> groups.sortedWith(compareBy<CtSearchGroup> { it.latencyMs ?: Long.MAX_VALUE }.then(combined))
+        else -> groups.sortedWith(combined)
+    }
 }
+
+internal fun ctSearchGroups(videos: List<CtVideo>, query: String, source: String, merge: Boolean,
+    qualitySort: Boolean, stableOrder: Boolean = false): List<CtSearchGroup> =
+    ctSearchGroups(videos, query, source, merge, if (qualitySort) "quality" else "combined", stableOrder)

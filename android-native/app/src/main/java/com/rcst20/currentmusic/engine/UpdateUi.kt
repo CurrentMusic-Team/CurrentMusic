@@ -3,6 +3,9 @@ package com.rcst20.currentmusic.engine
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -95,6 +98,10 @@ private fun UpdateInstallDialog(release: UpdateRelease, updates: EngineUpdates, 
         title = { Text("更新到 v${release.name}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (release.changelog.isNotBlank()) {
+                    Text("更新内容")
+                    Text(release.changelog, modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()))
+                }
                 if (loading) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                 Text(message ?: "当前 v${updates.versionName}。下载后由 Android 安装器确认更新，不会清除账号与本机数据。")
             }

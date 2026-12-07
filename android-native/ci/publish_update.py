@@ -19,7 +19,11 @@ def sha256(path):
 def publish(artifact, releases, web):
     apk = artifact / "currentmusic-engine-pocket.apk"
     update = artifact / "engine-android.json"
+    if update.stat().st_size > 16384:
+        raise ValueError("Update metadata exceeds the 16 KB client limit")
     info = json.loads(update.read_text())
+    if "changelog" in info and (not isinstance(info["changelog"], str) or len(info["changelog"]) > 1200):
+        raise ValueError("Update changelog must be plain text with at most 1200 characters")
     name = info["fileName"]
     code = info["versionCode"]
     version = info["versionName"]
