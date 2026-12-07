@@ -154,7 +154,7 @@ internal class OpenCtApi(private val root: HttpUrl = ROOT, transport: OkHttpClie
                                 firstMs = prev?.firstMs?.takeIf { it > 0 } ?: el,
                                 doneMs = el,
                                 ok = (prev?.ok ?: true) && msg.optBoolean("ok", true),
-                                rows = maxOf(prev?.rows ?: 0, loaded.count { it.source == fallback }))
+                                rows = results.values.count { it.source == fallback })
                         }
                         failures.keys.forEach { key ->
                             if (key in names) {

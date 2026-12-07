@@ -120,7 +120,9 @@ internal fun CtSearchPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit, sources:
         } else {
             if (candidates.isNotEmpty()) Column(Modifier.heightIn(max = 180.dp)) {
                 Text("搜索候选", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = CtDimens.Page))
-                CtFilterRow { candidates.forEach { (title, origin) -> CtFilterPill("$title · $origin") { submit(title) } }
+                CtFilterRow {
+                    candidates.forEach { (title, origin) -> CtFilterPill("$title · $origin") { submit(title) } }
+                }
             }
             if (state.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (state.searched) {
