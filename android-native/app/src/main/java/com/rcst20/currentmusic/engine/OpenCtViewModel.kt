@@ -28,7 +28,8 @@ internal data class CtState(
     val query: String = "", val searchMessage: String? = null, val failures: List<JSONObject> = emptyList(),
     val busy: Boolean = false, val message: String? = null,
     val sync: String = "尚未连接云同步", val connected: Boolean = false,
-    val consent: JSONObject? = null, val sourceHealth: Map<String, String> = emptyMap()
+    val consent: JSONObject? = null, val sourceHealth: Map<String, String> = emptyMap(),
+    val syncKeys: List<String> = emptyList()
 )
 
 internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
@@ -87,6 +88,20 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun remove(kind: String, key: String) { store?.put(kind, key, null); changed() }
     fun clear(kind: String) { store?.clear(kind); changed() }
+    fun adMarks(video: CtVideo, index: Int): List<JSONObject> = store?.map("adMarks").orEmpty()
+        .filter { it.value("sourceKey") == video.source && it.value("vodId") == video.id && it.optInt("index") == index }
+        .sortedBy { it.optLong("startMs") }
+    fun addAdMark(video: CtVideo, index: Int, startMs: Long, endMs: Long, total: Int = 0) {
+        val s = store ?: return
+        if (video.source == "__live__" || endMs <= startMs + 1000) return
+        val id = "ad" + java.util.UUID.randomUUID().toString().replace("-", "")
+        val key = "${video.key}#$index#$id"
+        s.put("adMarks", key, json("key" to key, "id" to id, "sourceKey" to video.source,
+            "vodId" to video.id, "index" to index, "startMs" to startMs.coerceAtLeast(0),
+            "endMs" to endMs, "total" to total))
+        changed()
+    }
+    fun removeAdMark(key: String) { if (key.isNotBlank()) remove("adMarks", key) }
     fun record(video: CtVideo, index: Int, position: Long, duration: Long) {
         if (video.source == "__live__" || position < 0) return
         store?.put("watch", video.key, video.toJson().put("index", index)
@@ -284,7 +299,9 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
             ensureCurrent(gen)
             if (session != token) throw CancellationException()
             data.merge(result.optJSONObject("state") ?: JSONObject())
-            _state.update { it.copy(sync = "已同步", revision = it.revision + 1) }
+            val keys = result.optJSONArray("keys")?.let { a -> (0 until a.length()).map(a::optString) }
+            _state.update { it.copy(sync = "已同步", revision = it.revision + 1,
+                syncKeys = keys ?: it.syncKeys) }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             if (gen == generation) {

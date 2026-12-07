@@ -47,10 +47,13 @@ internal fun ctPlaybackInfo(player: Player): CtPlaybackFormat {
     return CtPlaybackFormat(pixels, listOfNotNull(codec.takeIf(String::isNotBlank), sample, channels).joinToString(" · "))
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun CtWatchInfo(video: CtVideo?, detail: CtDetail?, index: Int, isLive: Boolean,
     info: CtPlaybackFormat, favorite: Boolean, connected: Boolean, onFavorite: () -> Unit,
-    onSource: () -> Unit, onEpisodes: () -> Unit, onEpisode: (Int) -> Unit) {
+    onSource: () -> Unit, onEpisodes: () -> Unit, onEpisode: (Int) -> Unit,
+    danmakuEnabled: Boolean = false, adMarkCount: Int = 0,
+    onDanmaku: () -> Unit = {}, onAdMarks: () -> Unit = {}) {
     val count = detail?.episodes?.size ?: 0
     val film = detail?.video ?: video
     Box(Modifier.fillMaxWidth().fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
@@ -72,6 +75,17 @@ internal fun CtWatchInfo(video: CtVideo?, detail: CtDetail?, index: Int, isLive:
                         Icon(painterResource(R.drawable.ic_heart), if (favorite) "取消追剧" else "收藏追剧",
                             tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                }
+            }
+            if (!isLive && video != null) item(key = "tools") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(onClick = onDanmaku,
+                        label = { Text(if (danmakuEnabled) "弹幕已开" else "B站弹幕") },
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_messages), null, Modifier.size(18.dp)) })
+                    AssistChip(onClick = onAdMarks,
+                        label = { Text(if (adMarkCount > 0) "广告标记 $adMarkCount" else "广告标记") },
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_clock), null, Modifier.size(18.dp)) })
                 }
             }
             if (info.summary.isNotBlank()) item(key = "format") {

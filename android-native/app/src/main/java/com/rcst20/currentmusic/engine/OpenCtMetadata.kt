@@ -21,12 +21,18 @@ internal fun ctSameWork(subject: CtVideo, video: CtVideo): Boolean = ctTitleKey(
     (subject.year.isBlank() || video.year.isBlank() || subject.year == video.year)
 
 /** Only a chosen catalog identity, or a unique exact title + year, may supply an external score. */
-internal fun ctWithSubject(video: CtVideo, subject: CtVideo): CtVideo = video.copy(
-    subjectId = subject.subjectId, subjectSite = subject.subjectSite,
-    rating = subject.rating, ratingSource = subject.ratingSource, ratingCount = subject.ratingCount,
-    summary = video.summary.ifBlank { subject.summary },
-    year = if (video.isCatalog) subject.year.ifBlank { video.year } else video.year,
-    meta = if (video.isCatalog) subject.meta.ifBlank { video.meta } else video.meta)
+internal fun ctWithSubject(video: CtVideo, subject: CtVideo): CtVideo {
+    val scored = ctRatingValue(subject.rating).isNotBlank()
+    return video.copy(
+        subjectId = subject.subjectId.ifBlank { video.subjectId },
+        subjectSite = subject.subjectSite.ifBlank { video.subjectSite },
+        rating = if (scored) subject.rating else video.rating,
+        ratingSource = if (scored) subject.ratingSource else video.ratingSource,
+        ratingCount = if (scored) subject.ratingCount else video.ratingCount,
+        summary = video.summary.ifBlank { subject.summary },
+        year = if (video.isCatalog) subject.year.ifBlank { video.year } else video.year,
+        meta = if (video.isCatalog) subject.meta.ifBlank { video.meta } else video.meta)
+}
 
 internal class OpenCtMetadata {
     private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
@@ -94,22 +100,46 @@ internal class OpenCtMetadata {
             catch (_: Exception) { /* A TV subject may be exposed under the other subject route. */ }
         }
         val info = data
-        val result = if (info != null) {
-            val rating = info.optJSONObject("rating")
-            seed.copy(title = info.value("title"), year = info.value("year"),
-                rating = ctRatingValue(rating?.value("value").orEmpty()), ratingSource = "豆瓣",
-                ratingCount = rating?.optInt("count")?.coerceAtLeast(0) ?: 0,
-                summary = info.value("intro"), cover = info.value("cover_url").ifBlank { seed.cover },
-                meta = listOf(info.value("year"), info.value("card_subtitle")).filter(String::isNotBlank).joinToString(" · "))
-        } else {
-            val url = "https://movie.douban.com/j/subject_abstract".toHttpUrl().newBuilder()
-                .addQueryParameter("subject_id", seed.subjectId).build()
-            val abstract = JSONObject(read(url)).optJSONObject("subject") ?: throw IOException("豆瓣资料暂时不可用")
-            val rating = ctRatingValue(abstract.value("rate"))
-            // This endpoint does not supply a voter count; never invent one.
-            seed.copy(rating = rating, ratingSource = "豆瓣")
+        var rating = ""
+        var ratingCount = 0
+        var title = seed.title
+        var year = seed.year
+        var summary = seed.summary
+        var cover = seed.cover
+        var meta = seed.meta
+        if (info != null) {
+            val score = info.optJSONObject("rating")
+            rating = ctRatingValue(score?.value("value").orEmpty())
+            ratingCount = score?.optInt("count")?.coerceAtLeast(0) ?: 0
+            title = info.value("title").ifBlank { title }
+            year = info.value("year").ifBlank { year }
+            summary = info.value("intro").ifBlank { summary }
+            cover = info.value("cover_url").ifBlank { cover }
+            meta = listOf(info.value("year"), info.value("card_subtitle")).filter(String::isNotBlank)
+                .joinToString(" · ").ifBlank { meta }
         }
-        synchronized(cache) { cache[seed.subjectId] = Cached(now, result) }
+        if (rating.isBlank()) {
+            try {
+                val url = "https://movie.douban.com/j/subject_abstract".toHttpUrl().newBuilder()
+                    .addQueryParameter("subject_id", seed.subjectId).build()
+                val abstract = JSONObject(read(url)).optJSONObject("subject")
+                // This endpoint supplies a score but no voter count; never invent one.
+                if (abstract != null) rating = ctRatingValue(abstract.value("rate"))
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) {
+                if (info == null) throw IOException("豆瓣资料暂时不可用")
+            }
+        }
+        if (rating.isBlank()) {
+            rating = seed.rating
+            if (ratingCount <= 0) ratingCount = seed.ratingCount
+        }
+        val result = seed.copy(title = title, year = year, rating = rating,
+            ratingSource = if (ctRatingValue(rating).isNotBlank()) "豆瓣" else seed.ratingSource,
+            ratingCount = if (ctRatingValue(rating).isNotBlank()) ratingCount else seed.ratingCount,
+            summary = summary, cover = cover, meta = meta)
+        // A blank response is not a stable fact; do not pin it for a day.
+        if (ctRatingValue(result.rating).isNotBlank()) synchronized(cache) { cache[seed.subjectId] = Cached(now, result) }
         return result
     }
 }

@@ -22,12 +22,16 @@ internal fun OpenCtScaffold(
 
 /** A plain Column does not establish LocalContentColor; the player must provide a surface. */
 @Composable
-internal fun OpenCtPlayerSurface(immersive: Boolean, content: @Composable () -> Unit) {
+internal fun OpenCtPlayerSurface(immersive: Boolean, cover: String = "", content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = if (immersive) Dark else MaterialTheme.colorScheme) {
         Surface(modifier = Modifier.fillMaxSize(),
             color = if (immersive) Color.Black else MaterialTheme.colorScheme.background,
-            contentColor = if (immersive) Color.White else MaterialTheme.colorScheme.onBackground,
-            content = content)
+            contentColor = if (immersive) Color.White else MaterialTheme.colorScheme.onBackground) {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+                if (!immersive) CtCoverAtmosphere(cover)
+                content()
+            }
+        }
     }
 }
 

@@ -26,7 +26,11 @@ internal class OpenCtStore(context: Context, owner: Long) {
         save()
     }
     fun clear(kind: String) { map(kind).forEach { o ->
-        val key = if (kind == "live") o.value("id") else "${o.value("sourceKey")}/${o.value("vodId")}"
+        val key = when (kind) {
+            "live" -> o.value("id")
+            "adMarks" -> o.value("key").ifBlank { o.value("id") }
+            else -> "${o.value("sourceKey")}/${o.value("vodId")}"
+        }
         put(kind, key, null)
     } }
     fun setList(kind: String, values: List<String>) {
@@ -45,9 +49,11 @@ internal class OpenCtStore(context: Context, owner: Long) {
     fun export(): String = json("app" to "OpenCT", "version" to 1,
         "at" to System.currentTimeMillis(), "favorites" to (state.optJSONObject("favorites") ?: JSONObject()),
         "watch" to (state.optJSONObject("watch") ?: JSONObject()), "live" to (state.optJSONObject("live") ?: JSONObject()),
+        "adMarks" to (state.optJSONObject("adMarks") ?: JSONObject()),
         "liveSources" to JSONArray(map("live").map { json("name" to it.value("name"), "url" to it.value("url")) }),
         "searchHistory" to JSONArray(list("searchHistory")), "disabledSources" to JSONArray(list("disabledSources")),
-        "settings" to json("filterAdult" to setting("filterAdult", false), "autoplayNext" to setting("autoplayNext", true))).toString(2)
+        "settings" to json("filterAdult" to setting("filterAdult", false), "autoplayNext" to setting("autoplayNext", true),
+            "skipAds" to setting("skipAds", true), "danmakuOn" to setting("danmakuOn", true))).toString(2)
     fun import(raw: String): Int {
         require(raw.length <= 4_000_000) { "导入文件过大" }
         val data = JSONObject(raw)
@@ -58,9 +64,22 @@ internal class OpenCtStore(context: Context, owner: Long) {
             require(entries.length() <= 5000) { "导入条目过多" }
             entries.keys().asSequence().toList().forEach { key ->
                 val item = entries.optJSONObject(key) ?: return@forEach
-                val valid = if (kind == "live") item.value("url").startsWith("http") && item.value("id").isNotBlank()
-                    else item.value("sourceKey").isNotBlank() && item.value("vodId").isNotBlank()
-                if (valid) { put(kind, if (kind == "live") item.value("id") else "${item.value("sourceKey")}/${item.value("vodId")}", item); count++ }
+                val valid = when (kind) {
+                    "live" -> item.value("url").startsWith("http") && item.value("id").isNotBlank()
+                    "adMarks" -> item.value("sourceKey").isNotBlank() && item.value("vodId").isNotBlank() &&
+                        item.optLong("endMs") > item.optLong("startMs")
+                    else -> item.value("sourceKey").isNotBlank() && item.value("vodId").isNotBlank()
+                }
+                if (valid) {
+                    val target = when (kind) {
+                        "live" -> item.value("id")
+                        "adMarks" -> item.value("key").ifBlank {
+                            "${item.value("sourceKey")}/${item.value("vodId")}#${item.optInt("index")}#${item.value("id")}"
+                        }
+                        else -> "${item.value("sourceKey")}/${item.value("vodId")}"
+                    }
+                    put(kind, target, item); count++
+                }
             }
         }
         data.optJSONArray("liveSources")?.objects().orEmpty().take(5000).forEach { source ->
@@ -71,12 +90,16 @@ internal class OpenCtStore(context: Context, owner: Long) {
             }
         }
         LISTS.forEach { kind -> data.optJSONArray(kind)?.let { a -> setList(kind, (0 until a.length()).map(a::optString).take(100)) } }
-        data.optJSONObject("settings")?.let { o -> listOf("filterAdult", "autoplayNext").forEach { k -> if (o.has(k)) prefs.edit().putBoolean(k, o.optBoolean(k)).apply() } }
+        data.optJSONObject("settings")?.let { o ->
+            listOf("filterAdult", "autoplayNext", "skipAds", "danmakuOn").forEach { k ->
+                if (o.has(k)) prefs.edit().putBoolean(k, o.optBoolean(k)).apply()
+            }
+        }
         return count
     }
     private fun save() { prefs.edit().putString("state", state.toString()).apply() }
     companion object {
-        val MAPS = listOf("favorites", "watch", "live")
+        val MAPS = listOf("favorites", "watch", "live", "adMarks")
         val LISTS = listOf("searchHistory", "disabledSources")
     }
 }

@@ -1,6 +1,7 @@
 @file:OptIn(
     androidx.media3.common.util.UnstableApi::class,
-    androidx.media3.common.util.ExperimentalApi::class
+    androidx.media3.common.util.ExperimentalApi::class,
+    androidx.compose.foundation.ExperimentalFoundationApi::class
 )
 package com.rcst20.currentmusic.engine
 
@@ -8,9 +9,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,6 +31,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import androidx.media3.ui.compose.material3.PlayerDefaults
 import androidx.media3.ui.compose.material3.buttons.PlaybackSpeedToggleButton
+import androidx.media3.ui.compose.state.rememberPlaybackSpeedState
 import kotlinx.coroutines.delay
 
 /** OpenCT video surface driven by the official Media3 Material3 Compose player. */
@@ -37,21 +41,36 @@ internal fun OpenCtVideoStage(
     loading: Boolean, error: String?, mediaInfo: String, episodeLabel: String, canChooseEpisode: Boolean,
     title: String, onBack: () -> Unit,
     modifier: Modifier = Modifier, onFullscreen: () -> Unit, onPip: () -> Unit,
-    onEpisodes: () -> Unit, onSwitchSource: () -> Unit, onRetry: () -> Unit
+    onEpisodes: () -> Unit, onSwitchSource: () -> Unit, onRetry: () -> Unit,
+    danmaku: List<CtDanmakuItem> = emptyList(), danmakuEnabled: Boolean = false,
+    danmakuOffsetMs: Long = 0, danmakuError: String? = null,
+    onDanmaku: () -> Unit = {}, onAdMarks: () -> Unit = {}
 ) {
     var controls by remember { mutableStateOf(true) }
     var activity by remember { mutableIntStateOf(0) }
     var playing by remember(player) { mutableStateOf(player?.isPlaying == true) }
+    var boosting by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
+    val speedState = rememberPlaybackSpeedState(player)
+    val pressed by interaction.collectIsPressedAsState()
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) { playing = player.isPlaying }
         }
         player?.addListener(listener)
-        onDispose { player?.removeListener(listener) }
+        onDispose {
+            player?.removeListener(listener)
+            if (boosting) speedState.restoreOverriddenSpeed()
+        }
     }
-    LaunchedEffect(controls, activity, playing, pip, error) {
-        if (controls && playing && !pip && error == null) {
+    LaunchedEffect(pressed) {
+        if (!pressed && boosting) {
+            speedState.restoreOverriddenSpeed()
+            boosting = false
+        }
+    }
+    LaunchedEffect(controls, activity, playing, pip, error, boosting) {
+        if (controls && playing && !pip && error == null && !boosting) {
             delay(3_500)
             controls = false
         }
@@ -82,9 +101,18 @@ internal fun OpenCtVideoStage(
             androidx.media3.ui.compose.material3.Player(
                 player = player,
                 surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
-                modifier = Modifier.fillMaxSize().clickable(
-                    interactionSource = interaction, indication = null
-                ) { controls = !controls }.pointerInput(Unit) {
+                modifier = Modifier.fillMaxSize().combinedClickable(
+                    interactionSource = interaction, indication = null,
+                    onClick = { controls = !controls },
+                    onLongClick = {
+                        val p = player
+                        if (!pip && !isLive && error == null && p != null &&
+                            p.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) {
+                            speedState.temporarilyOverrideSpeedWith(2f)
+                            boosting = true
+                        }
+                    }
+                ).pointerInput(Unit) {
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -113,7 +141,11 @@ internal fun OpenCtVideoStage(
                                 verticalAlignment = Alignment.CenterVertically) {
                                 if (fullscreen) {
                                     if (canChooseEpisode && !isLive) TextButton(onClick = onEpisodes) { Text("选集") }
-                                    if (!isLive) TextButton(onClick = onSwitchSource) { Text("换源") }
+                                    if (!isLive) {
+                                        TextButton(onClick = onSwitchSource) { Text("换源") }
+                                        TextButton(onClick = onDanmaku) { Text(if (danmakuEnabled) "弹幕开" else "弹幕") }
+                                        TextButton(onClick = onAdMarks) { Text("广告") }
+                                    }
                                 }
                                 PlaybackSpeedToggleButton(playerArg,
                                     speedSelection = listOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f, 3f))
@@ -137,6 +169,22 @@ internal fun OpenCtVideoStage(
                     }
                 }
             )
+            if (!pip) CtDanmakuOverlay(danmaku, player, danmakuEnabled, danmakuOffsetMs,
+                Modifier.fillMaxSize().padding(top = 56.dp, bottom = 96.dp))
+            danmakuError?.let { message ->
+                Text(message, color = Color.White, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
+                        .background(Color.Black.copy(alpha = .55f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp))
+            }
+            AnimatedVisibility(visible = boosting && !pip, enter = fadeIn(), exit = fadeOut(),
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 64.dp else 14.dp)) {
+                Surface(color = Color.Black.copy(alpha = .68f), contentColor = Color.White,
+                    shape = RoundedCornerShape(50)) {
+                    Text("2× 快进中", modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelLarge)
+                }
+            }
             if (loading && error == null) {
                 Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = Color.White)

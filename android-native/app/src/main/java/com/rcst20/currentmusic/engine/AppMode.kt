@@ -1,6 +1,15 @@
 package com.rcst20.currentmusic.engine
 
+import android.animation.ValueAnimator
 import android.content.Context
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -15,14 +24,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 
-internal enum class AppMode { OpenCM, OpenCT }
+internal enum class AppMode { OpenCT, OpenCM }
 
 @Composable
 internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: AuthorizationRequest? = null, consumeAuthorization: () -> Unit = {}) {
     val context = LocalContext.current
     val app = context.applicationContext as EngineApplication
     val prefs = remember { app.getSharedPreferences("engine_style", Context.MODE_PRIVATE) }
+    val appearance = remember(context) { EngineAppearance(context) }
     var mode by remember {
         // Apply the new default once to both existing installations and fresh installs.
         if (!prefs.getBoolean("openct_default_applied", false)) {
@@ -31,6 +42,7 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
         }
         mutableStateOf(if (prefs.getString("app_mode", AppMode.OpenCT.name) == AppMode.OpenCM.name) AppMode.OpenCM else AppMode.OpenCT)
     }
+    var switching by remember { mutableStateOf(false) }
     val tv = remember { ViewModelProvider(app, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[OpenCtViewModel::class.java] }
     val account by model.account.collectAsStateWithLifecycle()
     val holder = rememberSaveableStateHolder()
@@ -38,17 +50,32 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
         if (!account.checking) tv.bind(account.user, account.revision, if (account.user != null) model.accountClient() else null)
     }
     val change: (AppMode) -> Unit = { selected ->
-        if (selected == AppMode.OpenCT) model.pause() else tv.pauseVideo()
-        mode = selected; prefs.edit().putString("app_mode", selected.name).apply()
+        if (!switching && selected != mode) {
+            if (selected == AppMode.OpenCT) model.pause() else tv.pauseVideo()
+            mode = selected; switching = true; prefs.edit().putString("app_mode", selected.name).apply()
+        }
     }
     LaunchedEffect(incomingAuthorization) { if (incomingAuthorization != null) change(AppMode.OpenCM) }
-    LaunchedEffect(mode) { if (mode == AppMode.OpenCT) model.pause() }
-    holder.SaveableStateProvider(mode.name) {
-        if (mode == AppMode.OpenCM) MusicScreen(model, incomingAuthorization, consumeAuthorization, change)
-        else OpenCtScreen(tv, model, account, change)
+    LaunchedEffect(mode, switching) {
+        if (switching) delay(220)
+        switching = false
+        if (mode == AppMode.OpenCT) model.pause()
     }
-    val theme = prefs.getString("theme", "SYSTEM")
-    val dark = theme == "DARK" || (theme != "LIGHT" && isSystemInDarkTheme())
+    AnimatedContent(
+        targetState = mode,
+        transitionSpec = {
+            if (!ValueAnimator.areAnimatorsEnabled()) EnterTransition.None togetherWith ExitTransition.None
+            else (fadeIn(tween(180)) + scaleIn(initialScale = .985f, animationSpec = tween(180))) togetherWith fadeOut(tween(120))
+        },
+        label = "app-mode"
+    ) { current ->
+        holder.SaveableStateProvider(current.name) {
+            if (current == AppMode.OpenCM) MusicScreen(model, incomingAuthorization, consumeAuthorization, change, appearance)
+            else OpenCtScreen(tv, model, account, change, appearance)
+        }
+    }
+    val dark = appearance.theme == ThemeChoice.DARK ||
+        (appearance.theme != ThemeChoice.LIGHT && isSystemInDarkTheme())
     MaterialTheme(colorScheme = if (dark) Dark else Light, shapes = EngineShapes, typography = EngineTypography) {
         StartupUpdatePrompt()
     }

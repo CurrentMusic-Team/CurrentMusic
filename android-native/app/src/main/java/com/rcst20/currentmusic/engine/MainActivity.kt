@@ -133,10 +133,9 @@ private enum class MainTab(val label: String, val icon: Int) {
 
 private enum class Subpage { SEARCH, DEVICES, SETTINGS, PLATFORM, ACCOUNT, WELCOME }
 
-private enum class ThemeChoice(val label: String) { SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色") }
-
 @Composable
-internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: AuthorizationRequest?, consumeAuthorization: () -> Unit, changeMode: (AppMode) -> Unit) {
+internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: AuthorizationRequest?, consumeAuthorization: () -> Unit,
+    changeMode: (AppMode) -> Unit, appearance: EngineAppearance) {
     val account by model.account.collectAsStateWithLifecycle()
     val catalog by model.catalog.collectAsStateWithLifecycle()
     val now by model.now.collectAsStateWithLifecycle()
@@ -159,11 +158,7 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
     var authorization by remember { mutableStateOf<AuthorizationRequest?>(null) }
     val appContext = LocalContext.current.applicationContext
     val preferences = remember(appContext) { appContext.getSharedPreferences("engine_style", Context.MODE_PRIVATE) }
-    var glass by remember(preferences) { mutableStateOf(preferences.getBoolean("glass_effects", true)) }
-    var theme by remember { mutableStateOf(ThemeChoice.entries.firstOrNull {
-        it.name == preferences.getString("theme", null)
-    } ?: ThemeChoice.SYSTEM) }
-    val dark = when (theme) {
+    val dark = when (appearance.theme) {
         ThemeChoice.DARK -> true
         ThemeChoice.LIGHT -> false
         ThemeChoice.SYSTEM -> isSystemInDarkTheme()
@@ -257,7 +252,7 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
             tab == MainTab.LIBRARY -> ApiTopic.LIBRARY
             else -> ApiTopic.auth(mode)
         }
-        CompositionLocalProvider(LocalGlassEnabled provides glass) {
+        CompositionLocalProvider(LocalGlassEnabled provides appearance.glass, LocalCoverMistEnabled provides appearance.mist) {
             ApiHelpHost(helpTopic) {
                 Scaffold(
                     modifier = Modifier.engineBackdrop().imePadding(),
@@ -362,12 +357,12 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
                                     }
                                     route == Subpage.DEVICES -> DevicesPage(account.user, model)
                                     route == Subpage.PLATFORM -> PlatformAccountPage(binding, account.user, model)
-                                    route == Subpage.SETTINGS -> SettingsPage(model, theme, {
-                                        theme = it
-                                        preferences.edit().putString("theme", it.name).apply()
-                                    }, glass = glass, changeGlass = {
-                                        glass = it
-                                        preferences.edit().putBoolean("glass_effects", it).apply()
+                                    route == Subpage.SETTINGS -> SettingsPage(model, appearance.theme, {
+                                        appearance.theme(it)
+                                    }, glass = appearance.glass, changeGlass = {
+                                        appearance.glass(it)
+                                    }, mist = appearance.mist, changeMist = {
+                                        appearance.mist(it)
                                     }, signedIn = account.user != null, openAccount = openAccount, openDevices = {
                                         devicesFromSettings = true
                                         route = Subpage.DEVICES
@@ -429,7 +424,8 @@ private fun PlayerHost(expanded: Boolean, player: @Composable () -> Unit, browse
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (ThemeChoice) -> Unit,
-    glass: Boolean, changeGlass: (Boolean) -> Unit, signedIn: Boolean, openDevices: () -> Unit, openAccount: () -> Unit,
+    glass: Boolean, changeGlass: (Boolean) -> Unit, mist: Boolean, changeMist: (Boolean) -> Unit,
+    signedIn: Boolean, openDevices: () -> Unit, openAccount: () -> Unit,
     openPlatform: (Provider) -> Unit) {
     val context = LocalContext.current
     val playback by model.queueState.collectAsStateWithLifecycle()
@@ -446,12 +442,19 @@ private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (Th
                         FilterChip(theme == option, { change(option) }, { Text(option.label) }, modifier = Modifier.apiHelp(ApiTopic.THEME))
                     }
                 }
-                ListItem(headlineContent = { Text("毛玻璃与封面雾化") },
+                ListItem(headlineContent = { Text("毛玻璃效果") },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    supportingContent = { Text("关闭后使用实色背景") },
+                    supportingContent = { Text("面板、弹层与播放器使用半透明背景") },
                     leadingContent = { Icon(painterResource(R.drawable.ic_disc), null) },
                     trailingContent = {
                         androidx.compose.material3.Switch(glass, changeGlass, modifier = Modifier.apiHelp(ApiTopic.THEME))
+                    })
+                ListItem(headlineContent = { Text("封面雾化") },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    supportingContent = { Text("使用当前封面生成模糊背景；关闭后保持纯色") },
+                    leadingContent = { Icon(painterResource(R.drawable.ic_tv), null) },
+                    trailingContent = {
+                        androidx.compose.material3.Switch(mist, changeMist, modifier = Modifier.apiHelp(ApiTopic.THEME))
                     })
             }
         }

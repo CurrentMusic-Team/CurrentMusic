@@ -31,14 +31,21 @@ internal data class CtVideo(
         "subjectId" to subjectId, "subjectSite" to subjectSite, "year" to year, "typeName" to typeName,
         "ratingCount" to ratingCount, "summary" to summary)
     companion object {
-        fun parse(o: JSONObject) = CtVideo(o.value("sourceKey"), o.value("vodId"),
-            o.value("title").ifBlank { o.value("name") }.ifBlank { "未命名" },
-            o.value("cover").ifBlank { o.value("pic") }, ctSourceLabel(o.value("sourceName")),
-            o.value("meta").ifBlank { listOf("year", "typeName", "area", "remarks").map(o::value).filter(String::isNotBlank).joinToString(" · ") },
-            o.optInt("total"),
-            ctQuality(o, false), ctQuality(o, true), ctRating(o).first, ctRating(o).second,
-            o.value("subjectId"), o.value("subjectSite"), ctYear(o.value("year")).ifBlank { ctYear(o.value("meta")) }, o.value("typeName"),
-            o.optInt("ratingCount").coerceAtLeast(0), o.value("summary"))
+        fun parse(o: JSONObject): CtVideo {
+            val rating = ctRating(o)
+            val subject = o.value("subjectId").ifBlank { o.value("vod_douban_id") }.ifBlank { o.value("doubanId") }
+            val site = o.value("subjectSite").ifBlank {
+                if (rating.second == "豆瓣" && subject.matches(Regex("[0-9]{1,12}"))) "douban" else ""
+            }
+            return CtVideo(o.value("sourceKey"), o.value("vodId"),
+                o.value("title").ifBlank { o.value("name") }.ifBlank { "未命名" },
+                o.value("cover").ifBlank { o.value("pic") }, ctSourceLabel(o.value("sourceName")),
+                o.value("meta").ifBlank { listOf("year", "typeName", "area", "remarks").map(o::value).filter(String::isNotBlank).joinToString(" · ") },
+                o.optInt("total"),
+                ctQuality(o, false), ctQuality(o, true), rating.first, rating.second,
+                subject, site, ctYear(o.value("year")).ifBlank { ctYear(o.value("meta")) }, o.value("typeName"),
+                o.optInt("ratingCount").coerceAtLeast(0), o.value("summary"))
+        }
     }
 }
 
@@ -175,13 +182,13 @@ internal class OpenCtApi(private val root: HttpUrl = ROOT, transport: OkHttpClie
         val episodes = (0 until array.length()).map { array.optString(it) }.filter { it.toHttpUrlOrNull()?.let { u -> u.username.isEmpty() && u.password.isEmpty() } == true }
         val parsed = CtVideo.parse(info.put("sourceKey", video.source).put("vodId", video.id)
             .put("sourceName", source.value("name")).put("total", episodes.size))
-        val keepDouban = video.subjectSite == "douban" && video.ratingSource == "豆瓣" && video.rating.isNotBlank()
+        val keepDouban = video.ratingSource == "豆瓣" && video.rating.isNotBlank()
         val film = parsed.copy(
             videoQuality = ctKnownLabel(parsed.videoQuality).ifBlank { video.videoQuality },
             audioQuality = ctKnownLabel(parsed.audioQuality).ifBlank { video.audioQuality },
             rating = if (keepDouban) video.rating else parsed.rating.ifBlank { video.rating },
             ratingSource = if (keepDouban) "豆瓣" else if (parsed.rating.isNotBlank()) parsed.ratingSource else video.ratingSource,
-            subjectId = video.subjectId, subjectSite = video.subjectSite,
+            subjectId = video.subjectId.ifBlank { parsed.subjectId }, subjectSite = video.subjectSite.ifBlank { parsed.subjectSite },
             year = parsed.year.ifBlank { video.year }, typeName = parsed.typeName.ifBlank { video.typeName },
             ratingCount = if (keepDouban) video.ratingCount else if (parsed.ratingCount > 0) parsed.ratingCount else video.ratingCount,
             summary = parsed.summary.ifBlank { video.summary })

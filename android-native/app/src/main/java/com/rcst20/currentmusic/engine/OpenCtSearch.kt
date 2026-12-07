@@ -78,7 +78,7 @@ internal fun CtSearchPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit, sources:
                 LazyVerticalGrid(GridCells.Fixed(ctPosterColumns(maxWidth)), contentPadding = PaddingValues(CtDimens.Page),
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     items(results, key = { it.id }) { group ->
-                        CtPosterCard(group.video, {
+                        CtPosterCard(group.displayVideo, {
                             if (group.sources.size == 1) open(group.video) else pickedId = group.id
                         }, Modifier.fillMaxWidth(), showSource = false, sourceCount = group.sourceCount, showQualities = true)
                     }

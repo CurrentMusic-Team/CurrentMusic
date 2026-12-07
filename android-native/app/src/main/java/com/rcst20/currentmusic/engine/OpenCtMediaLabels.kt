@@ -52,6 +52,11 @@ internal fun ctQualityRank(label: String): Int {
 internal data class CtSearchGroup(val id: String, val sources: List<CtVideo>) {
     val video get() = sources.first()
     val sourceCount get() = sources.map { it.source }.distinct().size
+    // Keep the best source for playback, but surface a rating carried by any merged source.
+    val displayVideo get() = sources.firstOrNull { it.rating.isNotBlank() }
+        ?.takeIf { video.rating.isBlank() }
+        ?.let { rated -> video.copy(rating = rated.rating, ratingSource = rated.ratingSource, ratingCount = rated.ratingCount) }
+        ?: video
 }
 
 /** Match the Web view: filter first, merge only identical trimmed titles, select one real source. */

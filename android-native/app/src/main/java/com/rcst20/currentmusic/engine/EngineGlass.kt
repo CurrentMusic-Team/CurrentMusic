@@ -31,6 +31,7 @@ import coil.request.ImageRequest
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal val LocalGlassEnabled = staticCompositionLocalOf { true }
+internal val LocalCoverMistEnabled = staticCompositionLocalOf { true }
 
 @Composable
 internal fun Modifier.engineBackdrop(): Modifier {
@@ -52,7 +53,7 @@ internal fun Modifier.glassCard(shape: Shape = MaterialTheme.shapes.large): Modi
 /** Restrict blur to a small artwork copy. Interactive content stays in a separate, sharp layer. */
 @Composable
 internal fun BoxScope.ArtworkMist(artwork: String) {
-    if (!LocalGlassEnabled.current) return
+    if (!LocalGlassEnabled.current || !LocalCoverMistEnabled.current) return
     val colors = MaterialTheme.colorScheme
     Box(Modifier.matchParentSize().background(Brush.linearGradient(
         listOf(colors.tertiaryContainer, colors.primaryContainer, colors.surface)

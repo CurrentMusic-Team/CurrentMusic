@@ -72,7 +72,7 @@ internal fun ctPosterColumns(width: androidx.compose.ui.unit.Dp): Int {
 
 @Composable
 internal fun BoxScope.CtCoverAtmosphere(cover: String) {
-    if (!LocalGlassEnabled.current || cover.isBlank()) return
+    if (!LocalGlassEnabled.current || !LocalCoverMistEnabled.current || cover.isBlank()) return
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < .5f
     val context = LocalContext.current

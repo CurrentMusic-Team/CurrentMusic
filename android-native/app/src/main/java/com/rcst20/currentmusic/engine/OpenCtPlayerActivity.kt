@@ -57,12 +57,15 @@ class OpenCtPlayerActivity : ComponentActivity() {
         tv = ViewModelProvider(app, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[OpenCtViewModel::class.java]
         (app.runtime).setPlaying(false)
         setContent {
-            val prefs = remember { getSharedPreferences("engine_style", MODE_PRIVATE) }
-            val choice = prefs.getString("theme", "SYSTEM")
-            val dark = choice == "DARK" || (choice != "LIGHT" && androidx.compose.foundation.isSystemInDarkTheme())
+            val appearance = remember { EngineAppearance(this) }
+            val dark = appearance.theme == ThemeChoice.DARK ||
+                (appearance.theme != ThemeChoice.LIGHT && androidx.compose.foundation.isSystemInDarkTheme())
             MaterialTheme(colorScheme = ctCinemaColors(dark), shapes = EngineShapes, typography = EngineTypography) {
-                CtPlayerPage(tv, intent, pip, playerReady = { controller = it }, finish = { controller?.pause(); finish() },
-                    pictureInPicture = ::enterPip, activity = this)
+                CompositionLocalProvider(LocalGlassEnabled provides appearance.glass,
+                    LocalCoverMistEnabled provides appearance.mist) {
+                    CtPlayerPage(tv, intent, pip, playerReady = { controller = it }, finish = { controller?.pause(); finish() },
+                        pictureInPicture = ::enterPip, activity = this)
+                }
             }
         }
     }
@@ -114,10 +117,66 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
     var favorite by remember(current?.key) {
         mutableStateOf(current?.let { tv.store?.entry("favorites", it.key) != null } == true)
     }
+    val danmakuClient = remember { OpenCtDanmakuClient() }
+    val danmakuStore = remember(state.owner) { OpenCtDanmakuStore(context, state.owner) }
+    var danmakuMatch by remember(current?.key, index, state.owner) {
+        mutableStateOf(current?.let { danmakuStore.get(it.key, index) })
+    }
+    var danmakuOn by remember { mutableStateOf(tv.setting("danmakuOn", true)) }
+    var danmakuComments by remember { mutableStateOf(emptyList<CtDanmakuItem>()) }
+    var danmakuError by remember { mutableStateOf<String?>(null) }
+    var danmakuSheet by remember { mutableStateOf(false) }
+    var adMarks by remember(current?.key, index, state.revision) {
+        mutableStateOf(current?.let { tv.adMarks(it, index) }.orEmpty())
+    }
+    var adSheet by remember { mutableStateOf(false) }
+    var positionMs by remember { mutableLongStateOf(0L) }
+    val skipAds = tv.setting("skipAds", true)
+    val adSkipped = remember(current?.key, index) { mutableSetOf<String>() }
     val isLive = current?.source == "__live__"
     val close = { if (fullscreen && !pip) fullscreen = false else finish() }
     BackHandler(onBack = close)
     LaunchedEffect(state.owner) { if (state.owner != owner || state.owner <= 0) finish() }
+    LaunchedEffect(player, current?.key, index) {
+        while (true) {
+            positionMs = player?.currentPosition ?: 0L
+            delay(500)
+        }
+    }
+    LaunchedEffect(danmakuMatch?.id, danmakuOn, current?.key, index) {
+        val match = danmakuMatch
+        if (!danmakuOn || match == null) {
+            danmakuComments = emptyList(); danmakuError = null
+            return@LaunchedEffect
+        }
+        danmakuError = null
+        danmakuComments = emptyList()
+        try { danmakuComments = danmakuClient.comments(match.id) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { danmakuError = e.message ?: "弹幕加载失败" }
+    }
+    LaunchedEffect(player, adMarks, skipAds, isLive, index, current?.key) {
+        if (isLive || !skipAds) return@LaunchedEffect
+        while (true) {
+            val p = player
+            if (p != null && p.isConnected && p.isPlaying) {
+                val position = p.currentPosition
+                for (mark in adMarks) {
+                    val start = mark.optLong("startMs")
+                    val end = mark.optLong("endMs")
+                    if (end > start && position >= start && position < end - 250) {
+                        val key = mark.value("key").ifBlank { mark.value("id") }
+                        if (adSkipped.add(key)) {
+                            val duration = p.duration.takeIf { it > 0 } ?: end
+                            p.seekTo(minOf(end, duration))
+                            android.widget.Toast.makeText(context, "已跳过广告", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            delay(500)
+        }
+    }
     LaunchedEffect(retry) {
         loading = true; error = null
         try {
@@ -197,7 +256,7 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
         activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.getInsetsController(activity.window, activity.window.decorView).show(WindowInsetsCompat.Type.systemBars())
     } }
-    OpenCtPlayerSurface(immersive = fullscreen || pip) {
+    OpenCtPlayerSurface(immersive = fullscreen || pip, cover = current?.cover.orEmpty()) {
         Column(Modifier.fillMaxSize()
             .then(if (pip || fullscreen) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing))) {
             OpenCtVideoStage(player = player, pip = pip, fullscreen = fullscreen, isLive = isLive,
@@ -213,7 +272,14 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
                     if (currentPlayer?.isConnected == true && currentPlayer.currentMediaItem != null) {
                         currentPlayer.prepare(); currentPlayer.play()
                     } else retry++
-                })
+                },
+                danmaku = danmakuComments, danmakuEnabled = danmakuOn && danmakuMatch != null,
+                danmakuOffsetMs = danmakuMatch?.offsetMs ?: 0, danmakuError = danmakuError,
+                onDanmaku = {
+                    if (danmakuMatch == null) danmakuSheet = true
+                    else { danmakuOn = !danmakuOn; tv.setSetting("danmakuOn", danmakuOn) }
+                },
+                onAdMarks = { adSheet = true })
             if (!pip && !fullscreen) Box(Modifier.fillMaxWidth().weight(1f)) {
                 CtWatchInfo(video = current, detail = detail, index = index, isLive = isLive, info = info,
                     favorite = favorite, connected = player?.isConnected == true,
@@ -224,7 +290,9 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
                             if (controller.currentMediaItemIndex != selected) controller.seekTo(selected, 0)
                             controller.play()
                         }
-                    })
+                    }, danmakuEnabled = danmakuOn && danmakuMatch != null,
+                    adMarkCount = adMarks.size, onDanmaku = { danmakuSheet = true },
+                    onAdMarks = { adSheet = true })
             }
         }
         detail?.let { data ->
@@ -241,6 +309,33 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
                     onDismiss = { episodes = false })
             }
         }
+        if (danmakuSheet) CtDanmakuSheet(
+            title = current?.title ?: "OpenCT",
+            current = danmakuMatch,
+            enabled = danmakuOn,
+            client = danmakuClient,
+            onEnabled = { danmakuOn = it; tv.setSetting("danmakuOn", it) },
+            onSave = { match ->
+                current?.let { danmakuStore.put(it.key, index, match) }
+                danmakuMatch = match
+                danmakuOn = true
+                tv.setSetting("danmakuOn", true)
+                danmakuSheet = false
+            },
+            onDismiss = { danmakuSheet = false }
+        )
+        if (adSheet) CtAdMarkSheet(
+            marks = adMarks,
+            positionMs = positionMs,
+            skipAds = skipAds,
+            synced = "adMarks" in state.syncKeys,
+            onSkipAds = { tv.setSetting("skipAds", it) },
+            onAdd = { start, end ->
+                current?.let { tv.addAdMark(it, index, start, end, detail?.episodes?.size ?: 0) }
+            },
+            onDelete = { key -> tv.removeAdMark(key) },
+            onDismiss = { adSheet = false }
+        )
     }
 }
 

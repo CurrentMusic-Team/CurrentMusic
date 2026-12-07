@@ -20,7 +20,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: User, sources: () -> Unit, history: () -> Unit) {
+internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: User, appearance: EngineAppearance,
+    sources: () -> Unit, history: () -> Unit) {
     val state by tv.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -102,6 +103,8 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
                 CtSettingsToggle("自动连播", "一集结束后继续播放下一集", tv.setting("autoplayNext", true)) { tv.setSetting("autoplayNext", it) }
                 CtSettingsToggle("打开即全屏", "进入播放器后横屏观看", tv.setting("startFullscreen", false)) { tv.setSetting("startFullscreen", it) }
                 CtSettingsToggle("过滤成人内容", "按来源与内容标记过滤搜索结果", tv.setting("filterAdult", false)) { tv.setSetting("filterAdult", it) }
+                CtSettingsToggle("自动跳过广告", "播放到手动标记的广告区间时自动跳过", tv.setting("skipAds", true)) { tv.setSetting("skipAds", it) }
+                CtSettingsToggle("B 站弹幕默认开启", "匹配到 B 站视频后自动显示弹幕", tv.setting("danmakuOn", true)) { tv.setSetting("danmakuOn", it) }
                 CtSettingsRow("播放源管理", "启用来源、检测连接与恢复搜索", R.drawable.ic_tv, onClick = sources)
                 CtSettingsRow("观看历史", "继续观看并管理播放进度", R.drawable.ic_clock, onClick = history)
             }
@@ -114,13 +117,22 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
             }
         }
         item(key = "appearance") {
-            CtSettingsGroup("外观与关于") {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("共用外观设置", style = MaterialTheme.typography.bodyLarge)
-                    Text("深浅色和玻璃效果可在 OpenCM 设置中调整", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+            CtSettingsGroup("外观") {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("主题", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ThemeChoice.entries.forEach { option ->
+                            FilterChip(appearance.theme == option, { appearance.theme(option) }, { Text(option.label) })
+                        }
+                    }
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
+                CtSettingsToggle("毛玻璃效果", "面板、弹层与播放器使用半透明背景", appearance.glass) { appearance.glass(it) }
+                CtSettingsToggle("封面雾化", "使用当前封面生成模糊背景；关闭后保持纯色", appearance.mist) { appearance.mist(it) }
+            }
+        }
+        item(key = "about") {
+            CtSettingsGroup("关于与更新") {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("OpenCT ${EngineUpdates(context).versionName}", style = MaterialTheme.typography.bodyLarge)
                     Text("OpenCT · CurrentTV · 原生视频播放", style = MaterialTheme.typography.bodySmall,
@@ -133,6 +145,7 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
             CtSettingsGroup("记录管理") {
                 CtSettingsRow("清空观看进度", "连接云同步后会同步删除", R.drawable.ic_clock, danger = true) { confirm = "watch" }
                 CtSettingsRow("清空收藏", "连接云同步后会同步删除", R.drawable.ic_heart, danger = true) { confirm = "favorites" }
+                CtSettingsRow("清空广告标记", "删除所有手动标记的广告区间", R.drawable.ic_clock, danger = true) { confirm = "adMarks" }
                 CtSettingsRow("退出 Current 账号", "同时退出影视与音乐模式", R.drawable.ic_logout, danger = true) { confirm = "logout" }
             }
         }
@@ -151,7 +164,7 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
         runCatching { tv.store?.import(text) }.onSuccess { status = "已导入 ${it ?: 0} 条记录"; tv.changed(); importText = false }
             .onFailure { status = "备份格式无效，请检查 JSON 内容" }
     }, enabled = text.isNotBlank()) { Text("合并导入") } }, dismissButton = { TextButton(onClick = { importText = false }) { Text("取消") } })
-    if (confirm.isNotBlank()) CtConfirm(when (confirm) { "logout" -> "退出 Current 账号？"; "disconnect" -> "断开云同步？"; "watch" -> "清空观看进度？"; else -> "清空收藏？" },
+    if (confirm.isNotBlank()) CtConfirm(when (confirm) { "logout" -> "退出 Current 账号？"; "disconnect" -> "断开云同步？"; "watch" -> "清空观看进度？"; "adMarks" -> "清空广告标记？"; else -> "清空收藏？" },
         when (confirm) { "logout" -> "影视与音乐模式共用账号，退出后两个模式都需重新登录。本机观影记录将保留在原账号下。"; "disconnect" -> "保留本机数据，之后可重新连接。"; else -> "删除会参与 CurrentTV 云同步。" }, { confirm = "" }) {
         when (confirm) { "logout" -> { tv.disconnect(); music.logout() }; "disconnect" -> tv.disconnect(); else -> tv.clear(confirm) }; confirm = ""
     }

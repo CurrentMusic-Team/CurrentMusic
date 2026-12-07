@@ -127,6 +127,7 @@ internal fun CtSourceResultRow(video: CtVideo, onClick: () -> Unit) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(ctSourceLabel(video.sourceName), style = MaterialTheme.typography.titleSmall)
                 CtMediaBadges(video.videoQuality, video.audioQuality)
+                CtRatingBadge(video)
                 if (video.meta.isNotBlank()) Text(video.meta, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }

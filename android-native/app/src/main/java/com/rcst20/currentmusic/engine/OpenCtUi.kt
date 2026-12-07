@@ -40,13 +40,13 @@ private enum class CtTab(val label: String, val icon: Int) {
 }
 
 @Composable
-internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: AccountState, changeMode: (AppMode) -> Unit) {
+internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: AccountState,
+    changeMode: (AppMode) -> Unit, appearance: EngineAppearance) {
     val state by tv.state.collectAsStateWithLifecycle()
     val qq by music.qq.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("engine_style", Context.MODE_PRIVATE) }
-    val theme = prefs.getString("theme", "SYSTEM")
-    val dark = theme == "DARK" || (theme != "LIGHT" && isSystemInDarkTheme())
+    val dark = appearance.theme == ThemeChoice.DARK ||
+        (appearance.theme != ThemeChoice.LIGHT && isSystemInDarkTheme())
     val window = (context as? androidx.activity.ComponentActivity)?.window
     SideEffect {
         window?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView).apply {
@@ -58,6 +58,9 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
     var route by rememberSaveable { mutableStateOf("") }
     var details by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val selected = details.lastOrNull()
+    val shellCover = remember(selected) {
+        selected?.let { runCatching { CtVideo.parse(JSONObject(it)).cover }.getOrNull() }.orEmpty()
+    }
     var screenOwner by rememberSaveable { mutableLongStateOf(state.owner) }
     var profile by rememberSaveable { mutableStateOf("") }
     var authMode by rememberSaveable { mutableStateOf(AuthMode.PASSWORD) }
@@ -89,7 +92,7 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
     }
     BackHandler(selected != null || route.isNotBlank() || profile.isNotBlank(), back)
     MaterialTheme(colorScheme = ctCinemaColors(dark), shapes = EngineShapes, typography = EngineTypography) {
-        CompositionLocalProvider(LocalGlassEnabled provides prefs.getBoolean("glass_effects", true)) {
+        CompositionLocalProvider(LocalGlassEnabled provides appearance.glass, LocalCoverMistEnabled provides appearance.mist) {
             ApiHelpHost(ApiTopic.OVERVIEW) {
                 val subpage = route.isNotBlank() || selected != null || profile.isNotBlank()
                 OpenCtScaffold(modifier = Modifier.background(MaterialTheme.colorScheme.background).imePadding(),
@@ -109,7 +112,8 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
                         }
                     }) { padding ->
                     Column(Modifier.fillMaxSize().padding(padding)) {
-                        GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                        GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                            artwork = OpenCtApi.image(shellCover)) {
                             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (subpage) IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_back), "返回") }
                                 ModePicker(AppMode.OpenCT, changeMode)
@@ -140,7 +144,7 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
                                 route == "sources" -> CtSourcesPage(tv)
                                 route == "live" -> CtLivePage(tv)
                                 route == "history" -> CtHistoryPage(tv, open)
-                                route == "settings" -> CtSettingsPage(tv, music, account.user, sources = { route = "sources" }, history = { route = "history" })
+                                route == "settings" -> CtSettingsPage(tv, music, account.user, appearance, sources = { route = "sources" }, history = { route = "history" })
                                 tab == CtTab.HOME -> saved.SaveableStateProvider("home-${state.owner}") {
                                     CtHomePage(tv, account.user, open, live = { route = "live" }, sources = { route = "sources" }, history = { route = "history" }, discover = { tab = CtTab.DISCOVER })
                                 }

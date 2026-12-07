@@ -32,14 +32,15 @@ internal fun CtDetailRatingSection(video: CtVideo, tv: OpenCtViewModel, onResolv
         loading = true; message = null
         try {
             val resolved = tv.metadata.subject(subject, force = attempt > 0)
-            film = if (video.isCatalog && video.subjectSite == "douban") resolved else ctWithSubject(video, resolved)
+            film = ctWithSubject(video, resolved)
             onResolved(film)
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { message = "豆瓣评分暂时无法更新" }
         finally { loading = false }
     }
     LaunchedEffect(video.key, video.year, video.subjectId, attempt) {
-        film = video; message = null
+        if (film.key != video.key) film = video
+        message = null
         if (video.subjectSite == "douban" && video.subjectId.isNotBlank()) load(video)
         else {
             loading = true
@@ -53,6 +54,10 @@ internal fun CtDetailRatingSection(video: CtVideo, tv: OpenCtViewModel, onResolv
             catch (_: Exception) { message = "豆瓣评分暂时不可用" }
             finally { loading = false }
         }
+    }
+    // A later detail response may carry a source-side Douban score; keep it when no score was resolved yet.
+    LaunchedEffect(video.rating, video.ratingSource, video.ratingCount) {
+        if (film.rating.isBlank() && video.rating.isNotBlank()) film = ctWithSubject(film, video)
     }
     val score = ctRatingValue(film.rating)
     Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -79,7 +84,7 @@ internal fun CtDetailRatingSection(video: CtVideo, tv: OpenCtViewModel, onResolv
             }
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            if (!loading && (message != null || film.subjectSite != "douban")) Row {
+            if (!loading && (message != null || film.subjectSite != "douban" || score.isBlank())) Row {
                 if (candidates.isNotEmpty()) TextButton(onClick = { choose = true }) { Text("选择豆瓣条目") }
                 TextButton(onClick = { attempt++ }) { Text("刷新评分") }
             }

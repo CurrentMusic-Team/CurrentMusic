@@ -15,8 +15,8 @@ internal fun CtSettingsGroup(title: String, content: @Composable ColumnScope.() 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
-        Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), content = content)
+        GlassPanel(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { content() }
         }
     }
 }
@@ -24,7 +24,7 @@ internal fun CtSettingsGroup(title: String, content: @Composable ColumnScope.() 
 @Composable
 internal fun CtSettingsRow(title: String, description: String, icon: Int, danger: Boolean = false, onClick: () -> Unit) {
     val tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    Surface(onClick = onClick, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Surface(onClick = onClick, color = androidx.compose.ui.graphics.Color.Transparent) {
         Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Surface(shape = RoundedCornerShape(12.dp), color = tint.copy(alpha = .10f)) {
@@ -42,7 +42,7 @@ internal fun CtSettingsRow(title: String, description: String, icon: Int, danger
 
 @Composable
 internal fun CtSettingsToggle(title: String, description: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
-    Surface(onClick = { change(!checked) }, enabled = enabled, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Surface(onClick = { change(!checked) }, enabled = enabled, color = androidx.compose.ui.graphics.Color.Transparent) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
