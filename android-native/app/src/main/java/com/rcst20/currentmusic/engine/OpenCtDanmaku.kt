@@ -276,14 +276,13 @@ internal fun CtDanmakuSheet(
                         OutlinedButton(onClick = { matching = true; results = emptyList() }) { Text("重新匹配") }
                     }
                 }
-                return@LazyColumn
-            }
+            } else {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(query, { if (it.length <= 100) query = it }, label = { Text("搜索 B 站视频") },
                         singleLine = true, modifier = Modifier.weight(1f))
-                    Button(onClick = ::search, enabled = !loading && query.isNotBlank()) { Text("搜索") }
+                    Button(onClick = { search() }, enabled = !loading && query.isNotBlank()) { Text("搜索") }
                 }
             }
             if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -331,6 +330,7 @@ internal fun CtDanmakuSheet(
                         }
                     }
                 }
+            }
             }
         }
     }

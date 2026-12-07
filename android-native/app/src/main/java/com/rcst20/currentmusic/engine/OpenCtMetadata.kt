@@ -102,6 +102,7 @@ internal class OpenCtMetadata {
         val info = data
         var rating = ""
         var ratingCount = 0
+        var doubanRated = false
         var title = seed.title
         var year = seed.year
         var summary = seed.summary
@@ -110,6 +111,7 @@ internal class OpenCtMetadata {
         if (info != null) {
             val score = info.optJSONObject("rating")
             rating = ctRatingValue(score?.value("value").orEmpty())
+            doubanRated = rating.isNotBlank()
             ratingCount = score?.optInt("count")?.coerceAtLeast(0) ?: 0
             title = info.value("title").ifBlank { title }
             year = info.value("year").ifBlank { year }
@@ -124,7 +126,10 @@ internal class OpenCtMetadata {
                     .addQueryParameter("subject_id", seed.subjectId).build()
                 val abstract = JSONObject(read(url)).optJSONObject("subject")
                 // This endpoint supplies a score but no voter count; never invent one.
-                if (abstract != null) rating = ctRatingValue(abstract.value("rate"))
+                if (abstract != null) {
+                    rating = ctRatingValue(abstract.value("rate"))
+                    doubanRated = rating.isNotBlank()
+                }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) {
                 if (info == null) throw IOException("豆瓣资料暂时不可用")
@@ -134,9 +139,10 @@ internal class OpenCtMetadata {
             rating = seed.rating
             if (ratingCount <= 0) ratingCount = seed.ratingCount
         }
+        val hasScore = ctRatingValue(rating).isNotBlank()
         val result = seed.copy(title = title, year = year, rating = rating,
-            ratingSource = if (ctRatingValue(rating).isNotBlank()) "豆瓣" else seed.ratingSource,
-            ratingCount = if (ctRatingValue(rating).isNotBlank()) ratingCount else seed.ratingCount,
+            ratingSource = if (doubanRated && hasScore) "豆瓣" else seed.ratingSource,
+            ratingCount = if (hasScore) ratingCount else seed.ratingCount,
             summary = summary, cover = cover, meta = meta)
         // A blank response is not a stable fact; do not pin it for a day.
         if (ctRatingValue(result.rating).isNotBlank()) synchronized(cache) { cache[seed.subjectId] = Cached(now, result) }

@@ -32,7 +32,7 @@ internal fun CtDetailRatingSection(video: CtVideo, tv: OpenCtViewModel, onResolv
         loading = true; message = null
         try {
             val resolved = tv.metadata.subject(subject, force = attempt > 0)
-            film = ctWithSubject(video, resolved)
+            film = ctWithSubject(film, resolved)
             onResolved(film)
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { message = "豆瓣评分暂时无法更新" }
