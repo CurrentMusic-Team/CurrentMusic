@@ -241,3 +241,10 @@ OpenCM 保留为音乐模式名称。包名、签名、账号数据与在线更�
 - 新增 B 站弹幕：标题搜索、手动选择视频/分 P、时间偏移与本机匹配；弹幕由 CurrentMusic 独立 B 站服务规范化后返回。
 - 新增手动广告标记与自动跳过；标记按来源/集/区间保存，并通过 CurrentTV `adMarks` 云同步。
 [范围与边界](../docs/android-native-openct-0.3.13.md)。按用户要求直接签名生产构建，不运行测试。
+
+## B 站弹幕番剧匹配（0.3.14）
+
+- 弹幕搜索同时覆盖 B 站 UGC 视频与番剧（PGC），番剧结果可继续选择分集。
+- 番剧搜索不到时可直接粘贴 `ss`/`ep` 链接、`season_id` 或番剧播放页，由后端精确解析季与分集。
+- 新增匿名 `catalog.bangumi.search`、`catalog.bangumi.episodes`、`catalog.bangumi.danmaku`，分集与弹幕短期缓存；GPL SDK 仍只在独立适配服务中运行。
+[范围与边界](../docs/android-native-openct-bangumi-danmaku-0.3.14.md)。按用户要求直接签名生产构建，不运行测试。
