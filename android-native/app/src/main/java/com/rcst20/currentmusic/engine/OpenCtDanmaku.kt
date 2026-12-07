@@ -23,6 +23,8 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -36,7 +38,8 @@ import kotlin.coroutines.resumeWithException
 
 internal data class CtBiliVideo(
     val id: String, val title: String, val uploader: String, val durationMs: Long,
-    val artwork: String = "", val url: String = ""
+    val artwork: String = "", val url: String = "", val kind: String = "video",
+    val seasonId: Int = 0, val typeName: String = "", val epSize: Int = 0
 )
 
 internal data class CtBiliPart(val id: String, val title: String, val page: Int, val durationMs: Long)
@@ -50,10 +53,11 @@ internal data class CtDanmakuMatch(
 ) {
     fun toJson(): JSONObject = json("id" to id, "title" to title, "part" to part, "page" to page, "offsetMs" to offsetMs)
     companion object {
+        private val PART = Regex("(?:BV[0-9A-Za-z]{10}:[1-9][0-9]{0,17}|ep:[1-9][0-9]{0,17})")
         fun parse(raw: String): CtDanmakuMatch? = runCatching {
             val o = JSONObject(raw)
             val id = o.value("id")
-            if (!id.matches(Regex("BV[0-9A-Za-z]{10}:[1-9][0-9]{0,17}"))) null
+            if (!PART.matches(id)) null
             else CtDanmakuMatch(id, o.value("title"), o.value("part"), o.optInt("page", 1),
                 o.optLong("offsetMs").coerceIn(-60_000L, 60_000L))
         }.getOrNull()
@@ -110,7 +114,24 @@ internal class OpenCtDanmakuClient {
         })
     }
 
-    suspend fun search(title: String): List<CtBiliVideo> {
+    private suspend fun <T> attempt(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    suspend fun search(title: String): List<CtBiliVideo> = coroutineScope {
+        val videos = async { attempt { searchVideos(title) } }
+        val bangumi = async { attempt { searchBangumi(title) } }
+        val v = videos.await()
+        val b = bangumi.await()
+        if (v == null && b == null) throw IOException("B 站搜索失败，请稍后重试")
+        b.orEmpty() + v.orEmpty()
+    }
+
+    private suspend fun searchVideos(title: String): List<CtBiliVideo> {
         val data = post("catalog.search", json("query" to title.take(100), "kind" to "mv", "limit" to 10))
         return data.optJSONArray("items")?.objects().orEmpty().mapNotNull { row ->
             val id = row.value("id")
@@ -120,7 +141,20 @@ internal class OpenCtDanmakuClient {
         }
     }
 
-    suspend fun parts(id: String): List<CtBiliPart> {
+    private suspend fun searchBangumi(title: String): List<CtBiliVideo> {
+        val data = post("catalog.bangumi.search", json("query" to title.take(100), "page" to 1))
+        return data.optJSONArray("items")?.objects().orEmpty().mapNotNull { row ->
+            val seasonId = row.optInt("seasonId")
+            if (seasonId <= 0) null
+            else CtBiliVideo("ss:$seasonId", row.value("title"), "", 0, row.value("cover"),
+                row.value("url"), "bangumi", seasonId, row.value("typeName"), row.optInt("epSize"))
+        }
+    }
+
+    suspend fun parts(video: CtBiliVideo): List<CtBiliPart> =
+        if (video.kind == "bangumi") episodes(video.seasonId) else parts(video.id)
+
+    private suspend fun parts(id: String): List<CtBiliPart> {
         val data = post("catalog.video", json("id" to id))
         return data.optJSONArray("parts")?.objects().orEmpty().mapNotNull { row ->
             val partId = row.value("id")
@@ -130,9 +164,23 @@ internal class OpenCtDanmakuClient {
         }
     }
 
+    private suspend fun episodes(seasonId: Int): List<CtBiliPart> {
+        val data = post("catalog.bangumi.episodes", json("seasonId" to seasonId))
+        return data.optJSONArray("items")?.objects().orEmpty().mapNotNull { row ->
+            val epId = row.optInt("epId")
+            if (epId <= 0) null
+            else CtBiliPart("ep:$epId", row.value("title"), row.optInt("page", 1), 0)
+        }
+    }
+
     suspend fun comments(id: String): List<CtDanmakuItem> {
         synchronized(cache) { cache[id] }?.let { return it }
-        val data = post("catalog.danmaku", json("id" to id))
+        val data = if (id.startsWith("ep:")) {
+            val epId = id.removePrefix("ep:").toLongOrNull() ?: throw IOException("番剧剧集标识无效")
+            post("catalog.bangumi.danmaku", json("epId" to epId))
+        } else {
+            post("catalog.danmaku", json("id" to id))
+        }
         if (data.optBoolean("closed")) return emptyList()
         val items = data.optJSONArray("items")?.objects().orEmpty().mapNotNull { row ->
             val time = row.optLong("timeMs").coerceAtLeast(0)
@@ -246,7 +294,7 @@ internal fun CtDanmakuSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Text("B 站弹幕", style = MaterialTheme.typography.titleLarge)
-                Text("按标题匹配，可手动选择视频与分 P；只在本机保存匹配。",
+                Text("按标题搜索视频与番剧；番剧也可粘贴 ss/ep 链接或 ID。只在本机保存匹配。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (current != null && !matching) {
@@ -280,7 +328,7 @@ internal fun CtDanmakuSheet(
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(query, { if (it.length <= 100) query = it }, label = { Text("搜索 B 站视频") },
+                    OutlinedTextField(query, { if (it.length <= 100) query = it }, label = { Text("搜索 B 站视频 / 番剧") },
                         singleLine = true, modifier = Modifier.weight(1f))
                     Button(onClick = { search() }, enabled = !loading && query.isNotBlank()) { Text("搜索") }
                 }
@@ -288,11 +336,11 @@ internal fun CtDanmakuSheet(
             if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             error?.let { message -> item { CtMessage(message, error = true) { search() } } }
             if (selected == null) {
-                items(results, key = { it.id }) { row ->
+                items(results, key = { it.kind + ":" + it.id }) { row ->
                     Surface(onClick = {
                         selected = row; loading = true; error = null
                         scope.launch {
-                            try { parts = client.parts(row.id) }
+                            try { parts = client.parts(row) }
                             catch (e: CancellationException) { throw e }
                             catch (e: Exception) { error = e.message ?: "读取分 P 失败" }
                             finally { loading = false }
@@ -300,7 +348,10 @@ internal fun CtDanmakuSheet(
                     }, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(row.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(listOf(row.uploader, ctTime(row.durationMs / 1000)).filter(String::isNotBlank).joinToString(" · "),
+                            val info = if (row.kind == "bangumi") listOf(row.typeName.ifBlank { "番剧" },
+                                if (row.epSize > 0) "${row.epSize} 集" else "番剧").distinct()
+                            else listOf(row.uploader, ctTime(row.durationMs / 1000))
+                            Text(info.filter(String::isNotBlank).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
