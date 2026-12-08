@@ -30,7 +30,7 @@ internal fun ctWithSubject(video: CtVideo, subject: CtVideo): CtVideo {
         ratingSource = if (scored) subject.ratingSource else video.ratingSource,
         ratingCount = if (scored) subject.ratingCount else video.ratingCount,
         summary = video.summary.ifBlank { subject.summary },
-        year = video.year.ifBlank { subject.year },
+        year = if (video.isCatalog) subject.year.ifBlank { video.year } else video.year.ifBlank { subject.year },
         meta = if (video.isCatalog) subject.meta.ifBlank { video.meta } else video.meta)
 }
 
