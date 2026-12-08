@@ -1,0 +1,5215 @@
+[
+  {
+    "method": "GET",
+    "path": "/cm/admin/access/me",
+    "group": "管理接口",
+    "line": 6391
+  },
+  {
+    "method": "GET",
+    "path": "/cm/admin/access/users/{uid}",
+    "group": "管理接口",
+    "line": 6396
+  },
+  {
+    "method": "PUT",
+    "path": "/cm/admin/access/users/{uid}",
+    "group": "管理接口",
+    "line": 6396
+  },
+  {
+    "method": "GET",
+    "path": "/cm/admin/ai",
+    "group": "管理接口",
+    "line": 6431
+  },
+  {
+    "method": "POST",
+    "path": "/cm/admin/ai",
+    "group": "管理接口",
+    "line": 6435
+  },
+  {
+    "method": "GET",
+    "path": "/cm/admin/ai/history",
+    "group": "管理接口",
+    "line": 6455
+  },
+  {
+    "method": "POST",
+    "path": "/cm/admin/ai/test",
+    "group": "管理接口",
+    "line": 6446
+  },
+  {
+    "method": "GET",
+    "path": "/cm/admin/announcements",
+    "group": "管理接口",
+    "line": 2935
+  },
+  {
+    "method": "POST",
+    "path": "/cm/admin/cache/clear",
+    "group": "管理接口",
+    "line": 6556
+  },
+  {
+    "method": "GET",
+    "path": "/cm/admin/clients",
+    "group": "管理接口",
+    "line": 6493
+  },
+  {
+    "method": "GET",
+    "path": "/cm/admin/donations",
+    "group": "管理接口",
+    "line": 5226
+  },
+  {
+    "method": "POST",
+    "path": "/cm/admin/donations",
+    "group": "管理接口",
+    "line": 5191
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/admin/donations/{id}",
+    "group": "管理接口",
+    "line": 5237
+  },
+  {
+    "method": "GET",
+    "path": "/cm/admin/feedback/attachments/{id}",
+    "group": "管理接口",
+    "line": 5884
+  },
+  {
+    "method": "GET",
+    "path": "/cm/admin/feedback/diagnostics/{id}",
+    "group": "管理接口",
+    "line": 5918
+  },
+  {
+    "method": "GET",
+    "path": "/cm/admin/feedback/media/{id}",
+    "group": "管理接口",
+    "line": 5884
+  },
+  {
+    "method": "GET",
+    "path": "/cm/admin/overview",
+    "group": "管理接口",
+    "line": 6475
+  },
+  {
+    "method": "GET",
+    "path": "/cm/admin/sessions",
+    "group": "管理接口",
+    "line": 6552
+  },
+  {
+    "method": "GET",
+    "path": "/cm/admin/status/events",
+    "group": "管理接口",
+    "line": 6403
+  },
+  {
+    "method": "POST",
+    "path": "/cm/admin/status/events",
+    "group": "管理接口",
+    "line": 6410
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/admin/status/events/{id}",
+    "group": "管理接口",
+    "line": 6418
+  },
+  {
+    "method": "GET",
+    "path": "/cm/admin/status/events/{id}",
+    "group": "管理接口",
+    "line": 6415
+  },
+  {
+    "method": "PUT",
+    "path": "/cm/admin/status/events/{id}",
+    "group": "管理接口",
+    "line": 6418
+  },
+  {
+    "method": "POST",
+    "path": "/cm/admin/status/events/{id}/publish",
+    "group": "管理接口",
+    "line": 6425
+  },
+  {
+    "method": "POST",
+    "path": "/cm/admin/status/events/{id}/restore",
+    "group": "管理接口",
+    "line": 6425
+  },
+  {
+    "method": "POST",
+    "path": "/cm/admin/status/events/{id}/updates",
+    "group": "管理接口",
+    "line": 6425
+  },
+  {
+    "method": "GET",
+    "path": "/cm/admin/traffic",
+    "group": "管理接口",
+    "line": 6529
+  },
+  {
+    "method": "GET",
+    "path": "/cm/admin/users",
+    "group": "管理接口",
+    "line": 6534
+  },
+  {
+    "method": "POST",
+    "path": "/cm/admin/users/{id}/admin",
+    "group": "管理接口",
+    "line": 6545
+  },
+  {
+    "method": "POST",
+    "path": "/cm/admin/users/{id}/disable",
+    "group": "管理接口",
+    "line": 6545
+  },
+  {
+    "method": "POST",
+    "path": "/cm/admin/users/{id}/kick",
+    "group": "管理接口",
+    "line": 6545
+  },
+  {
+    "method": "POST",
+    "path": "/cm/admin/users/{id}/owner",
+    "group": "管理接口",
+    "line": 6545
+  },
+  {
+    "method": "POST",
+    "path": "/cm/admin/users/{id}/password",
+    "group": "管理接口",
+    "line": 6545
+  },
+  {
+    "method": "POST",
+    "path": "/cm/admin/users/{id}/progression",
+    "group": "管理接口",
+    "line": 6545
+  },
+  {
+    "method": "POST",
+    "path": "/cm/admin/users/{id}/super",
+    "group": "管理接口",
+    "line": 6545
+  },
+  {
+    "method": "POST",
+    "path": "/cm/admin/users/{id}/title",
+    "group": "管理接口",
+    "line": 6545
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ai/live",
+    "group": "聊天与 AI",
+    "line": 5943
+  },
+  {
+    "method": "GET",
+    "path": "/cm/announcements",
+    "group": "公告",
+    "line": 2926
+  },
+  {
+    "method": "POST",
+    "path": "/cm/announcements",
+    "group": "公告",
+    "line": 2975
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/announcements/{id}",
+    "group": "公告",
+    "line": 2991
+  },
+  {
+    "method": "PATCH",
+    "path": "/cm/announcements/{id}",
+    "group": "公告",
+    "line": 2983
+  },
+  {
+    "method": "PUT",
+    "path": "/cm/announcements/{id}",
+    "group": "公告",
+    "line": 2983
+  },
+  {
+    "method": "POST",
+    "path": "/cm/announcements/{id}/pin",
+    "group": "公告",
+    "line": 3007
+  },
+  {
+    "method": "POST",
+    "path": "/cm/announcements/{id}/restore",
+    "group": "公告",
+    "line": 2999
+  },
+  {
+    "method": "GET",
+    "path": "/cm/artists/followed",
+    "group": "平台与其他接口",
+    "line": 5347
+  },
+  {
+    "method": "POST",
+    "path": "/cm/artists/{id}/follow",
+    "group": "平台与其他接口",
+    "line": 5360
+  },
+  {
+    "method": "GET",
+    "path": "/cm/audio-sources",
+    "group": "客户端与资源",
+    "line": 2730
+  },
+  {
+    "method": "GET",
+    "path": "/cm/audio-sources/currentmusic-engine/resolve",
+    "group": "客户端与资源",
+    "line": 2734
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/2fa/disable",
+    "group": "账号与认证",
+    "line": 3190
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/2fa/enable",
+    "group": "账号与认证",
+    "line": 3188
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/2fa/login",
+    "group": "账号与认证",
+    "line": 3176
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/2fa/setup",
+    "group": "账号与认证",
+    "line": 3186
+  },
+  {
+    "method": "GET",
+    "path": "/cm/auth/2fa/status",
+    "group": "账号与认证",
+    "line": 3183
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/email/code",
+    "group": "账号与认证",
+    "line": 3035
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/internal",
+    "group": "账号与认证",
+    "line": 3198
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/login",
+    "group": "账号与认证",
+    "line": 3226
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/login/email",
+    "group": "账号与认证",
+    "line": 3279
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/login/email/code",
+    "group": "账号与认证",
+    "line": 3251
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/logout",
+    "group": "账号与认证",
+    "line": 3360
+  },
+  {
+    "method": "GET",
+    "path": "/cm/auth/me",
+    "group": "账号与认证",
+    "line": 3388
+  },
+  {
+    "method": "GET",
+    "path": "/cm/auth/passkeys",
+    "group": "账号与认证",
+    "line": 3141
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/passkeys/delete",
+    "group": "账号与认证",
+    "line": 3147
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/passkeys/login/options",
+    "group": "账号与认证",
+    "line": 3133
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/passkeys/login/verify",
+    "group": "账号与认证",
+    "line": 3135
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/passkeys/register/options",
+    "group": "账号与认证",
+    "line": 3143
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/passkeys/register/verify",
+    "group": "账号与认证",
+    "line": 3145
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/password/code",
+    "group": "账号与认证",
+    "line": 3306
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/password/reset",
+    "group": "账号与认证",
+    "line": 3336
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/phone/code",
+    "group": "账号与认证",
+    "line": 3061
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/register",
+    "group": "账号与认证",
+    "line": 3090
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/auth/security-question",
+    "group": "账号与认证",
+    "line": 3166
+  },
+  {
+    "method": "GET",
+    "path": "/cm/auth/security-question",
+    "group": "账号与认证",
+    "line": 3161
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/security-question",
+    "group": "账号与认证",
+    "line": 3164
+  },
+  {
+    "method": "POST",
+    "path": "/cm/auth/security-question/login",
+    "group": "账号与认证",
+    "line": 3155
+  },
+  {
+    "method": "GET",
+    "path": "/cm/auth/sessions",
+    "group": "账号与认证",
+    "line": 3365
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/auth/sessions/others",
+    "group": "账号与认证",
+    "line": 3378
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/auth/sessions/{id}",
+    "group": "账号与认证",
+    "line": 3372
+  },
+  {
+    "method": "GET",
+    "path": "/cm/auth/sms",
+    "group": "账号与认证",
+    "line": 3057
+  },
+  {
+    "method": "GET",
+    "path": "/cm/avatar/{filename}",
+    "group": "平台与其他接口",
+    "line": 4439
+  },
+  {
+    "method": "GET",
+    "path": "/cm/badges/powered-by.svg",
+    "group": "客户端与资源",
+    "line": 2744
+  },
+  {
+    "method": "GET",
+    "path": "/cm/bilibili/capabilities",
+    "group": "哔哩哔哩",
+    "line": 2668
+  },
+  {
+    "method": "GET",
+    "path": "/cm/bilibili/lyrics",
+    "group": "哔哩哔哩",
+    "line": 2660
+  },
+  {
+    "method": "GET",
+    "path": "/cm/bilibili/media/{id}",
+    "group": "哔哩哔哩",
+    "line": 2678
+  },
+  {
+    "method": "POST",
+    "path": "/cm/bilibili/v1/{id}",
+    "group": "哔哩哔哩",
+    "line": 2672
+  },
+  {
+    "method": "GET",
+    "path": "/cm/bootstrap",
+    "group": "平台与其他接口",
+    "line": 3021
+  },
+  {
+    "method": "GET",
+    "path": "/cm/cast/{id}",
+    "group": "客户端与资源",
+    "line": 6613
+  },
+  {
+    "method": "GET",
+    "path": "/cm/cast/{id}.lrc",
+    "group": "客户端与资源",
+    "line": 6576
+  },
+  {
+    "method": "POST",
+    "path": "/cm/chat/image",
+    "group": "聊天与 AI",
+    "line": 6071
+  },
+  {
+    "method": "GET",
+    "path": "/cm/chat/image/{filename}",
+    "group": "聊天与 AI",
+    "line": 6090
+  },
+  {
+    "method": "GET",
+    "path": "/cm/chat/live",
+    "group": "聊天与 AI",
+    "line": 6104
+  },
+  {
+    "method": "GET",
+    "path": "/cm/chat/members",
+    "group": "聊天与 AI",
+    "line": 6098
+  },
+  {
+    "method": "GET",
+    "path": "/cm/chat/messages",
+    "group": "聊天与 AI",
+    "line": 6019
+  },
+  {
+    "method": "POST",
+    "path": "/cm/chat/messages",
+    "group": "聊天与 AI",
+    "line": 6023
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/chat/messages/{id}",
+    "group": "聊天与 AI",
+    "line": 6063
+  },
+  {
+    "method": "GET",
+    "path": "/cm/console",
+    "group": "平台与其他接口",
+    "line": 3469
+  },
+  {
+    "method": "GET",
+    "path": "/cm/currenttv/capabilities",
+    "group": "CurrentTV 影视",
+    "line": 2641
+  },
+  {
+    "method": "GET",
+    "path": "/cm/currenttv/media/{ticket}/{index}",
+    "group": "CurrentTV 影视",
+    "line": 2651
+  },
+  {
+    "method": "HEAD",
+    "path": "/cm/currenttv/media/{ticket}/{index}",
+    "group": "CurrentTV 影视",
+    "line": 2651
+  },
+  {
+    "method": "POST",
+    "path": "/cm/currenttv/v1/{operation}",
+    "group": "CurrentTV 影视",
+    "line": 2645
+  },
+  {
+    "method": "GET",
+    "path": "/cm/daily",
+    "group": "平台与其他接口",
+    "line": 6823
+  },
+  {
+    "method": "GET",
+    "path": "/cm/decor/{id}",
+    "group": "平台与其他接口",
+    "line": 4519
+  },
+  {
+    "method": "GET",
+    "path": "/cm/decor/{id}.apng",
+    "group": "平台与其他接口",
+    "line": 4519
+  },
+  {
+    "method": "GET",
+    "path": "/cm/decor/{id}.gif",
+    "group": "平台与其他接口",
+    "line": 4519
+  },
+  {
+    "method": "GET",
+    "path": "/cm/decor/{id}.png",
+    "group": "平台与其他接口",
+    "line": 4519
+  },
+  {
+    "method": "GET",
+    "path": "/cm/decorations",
+    "group": "头像挂件",
+    "line": 4465
+  },
+  {
+    "method": "PUT",
+    "path": "/cm/decorations/mine",
+    "group": "头像挂件",
+    "line": 4493
+  },
+  {
+    "method": "GET",
+    "path": "/cm/decorations/scales",
+    "group": "头像挂件",
+    "line": 4509
+  },
+  {
+    "method": "GET",
+    "path": "/cm/developer",
+    "group": "平台与其他接口",
+    "line": 3768
+  },
+  {
+    "method": "POST",
+    "path": "/cm/donation",
+    "group": "平台与其他接口",
+    "line": 5162
+  },
+  {
+    "method": "GET",
+    "path": "/cm/donation/info",
+    "group": "平台与其他接口",
+    "line": 5144
+  },
+  {
+    "method": "GET",
+    "path": "/cm/donation/qr",
+    "group": "平台与其他接口",
+    "line": 5137
+  },
+  {
+    "method": "GET",
+    "path": "/cm/donation/qr/{recipientId}/{paymentMethod}",
+    "group": "平台与其他接口",
+    "line": 5141
+  },
+  {
+    "method": "GET",
+    "path": "/cm/download/latest",
+    "group": "客户端与资源",
+    "line": 5714
+  },
+  {
+    "method": "GET",
+    "path": "/cm/download/{filename}",
+    "group": "客户端与资源",
+    "line": 5731
+  },
+  {
+    "method": "GET",
+    "path": "/cm/favs/mine",
+    "group": "收藏与红心",
+    "line": 4582
+  },
+  {
+    "method": "GET",
+    "path": "/cm/feedback",
+    "group": "聊天与 AI",
+    "line": 5854
+  },
+  {
+    "method": "GET",
+    "path": "/cm/feedback/capabilities",
+    "group": "聊天与 AI",
+    "line": 5862
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/feedback/{requestId}/media/{slot}",
+    "group": "聊天与 AI",
+    "line": 5865
+  },
+  {
+    "method": "PUT",
+    "path": "/cm/feedback/{requestId}/media/{slot}",
+    "group": "聊天与 AI",
+    "line": 5865
+  },
+  {
+    "method": "GET",
+    "path": "/cm/health",
+    "group": "平台与其他接口",
+    "line": 2616
+  },
+  {
+    "method": "GET",
+    "path": "/cm/img",
+    "group": "平台与其他接口",
+    "line": 6724
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/kugou/account",
+    "group": "酷狗概念版",
+    "line": 2691
+  },
+  {
+    "method": "GET",
+    "path": "/cm/kugou/account",
+    "group": "酷狗概念版",
+    "line": 2689
+  },
+  {
+    "method": "POST",
+    "path": "/cm/kugou/account/code",
+    "group": "酷狗概念版",
+    "line": 2693
+  },
+  {
+    "method": "POST",
+    "path": "/cm/kugou/account/verify",
+    "group": "酷狗概念版",
+    "line": 2695
+  },
+  {
+    "method": "GET",
+    "path": "/cm/kugou/capabilities",
+    "group": "酷狗概念版",
+    "line": 2686
+  },
+  {
+    "method": "GET",
+    "path": "/cm/kugou/media/{id}",
+    "group": "酷狗概念版",
+    "line": 2713
+  },
+  {
+    "method": "POST",
+    "path": "/cm/kugou/v1/{id}",
+    "group": "酷狗概念版",
+    "line": 2699
+  },
+  {
+    "method": "GET",
+    "path": "/cm/levels/progress",
+    "group": "用户与社交",
+    "line": 5244
+  },
+  {
+    "method": "GET",
+    "path": "/cm/levels/rules",
+    "group": "用户与社交",
+    "line": 5132
+  },
+  {
+    "method": "GET",
+    "path": "/cm/levels/trial",
+    "group": "用户与社交",
+    "line": 5251
+  },
+  {
+    "method": "POST",
+    "path": "/cm/levels/trial",
+    "group": "用户与社交",
+    "line": 5259
+  },
+  {
+    "method": "GET",
+    "path": "/cm/library/v2/aliases/{id}",
+    "group": "曲库与聚合歌单",
+    "line": 2488
+  },
+  {
+    "method": "GET",
+    "path": "/cm/library/v2/favorites",
+    "group": "曲库与聚合歌单",
+    "line": 2488
+  },
+  {
+    "method": "PUT",
+    "path": "/cm/library/v2/favorites",
+    "group": "曲库与聚合歌单",
+    "line": 2488
+  },
+  {
+    "method": "POST",
+    "path": "/cm/library/v2/favorites/status",
+    "group": "曲库与聚合歌单",
+    "line": 2488
+  },
+  {
+    "method": "GET",
+    "path": "/cm/library/v2/playlists",
+    "group": "曲库与聚合歌单",
+    "line": 2488
+  },
+  {
+    "method": "POST",
+    "path": "/cm/library/v2/playlists",
+    "group": "曲库与聚合歌单",
+    "line": 2488
+  },
+  {
+    "method": "POST",
+    "path": "/cm/library/v2/playlists/import",
+    "group": "曲库与聚合歌单",
+    "line": 2488
+  },
+  {
+    "method": "GET",
+    "path": "/cm/library/v2/playlists/import/sources",
+    "group": "曲库与聚合歌单",
+    "line": 2488
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/library/v2/playlists/{id}",
+    "group": "曲库与聚合歌单",
+    "line": 2488
+  },
+  {
+    "method": "GET",
+    "path": "/cm/library/v2/playlists/{id}",
+    "group": "曲库与聚合歌单",
+    "line": 2488
+  },
+  {
+    "method": "PUT",
+    "path": "/cm/library/v2/playlists/{id}",
+    "group": "曲库与聚合歌单",
+    "line": 2488
+  },
+  {
+    "method": "PUT",
+    "path": "/cm/library/v2/playlists/{id}/order",
+    "group": "曲库与聚合歌单",
+    "line": 2488
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/library/v2/playlists/{id}/tracks",
+    "group": "曲库与聚合歌单",
+    "line": 2488
+  },
+  {
+    "method": "POST",
+    "path": "/cm/library/v2/playlists/{id}/tracks",
+    "group": "曲库与聚合歌单",
+    "line": 2488
+  },
+  {
+    "method": "GET",
+    "path": "/cm/library/v2/preferences",
+    "group": "曲库与聚合歌单",
+    "line": 2488
+  },
+  {
+    "method": "PUT",
+    "path": "/cm/library/v2/preferences",
+    "group": "曲库与聚合歌单",
+    "line": 2488
+  },
+  {
+    "method": "GET",
+    "path": "/cm/library/v2/shared/{id}",
+    "group": "曲库与聚合歌单",
+    "line": 2488
+  },
+  {
+    "method": "GET",
+    "path": "/cm/likes/count",
+    "group": "收藏与红心",
+    "line": 4587
+  },
+  {
+    "method": "GET",
+    "path": "/cm/likes/mine",
+    "group": "收藏与红心",
+    "line": 4577
+  },
+  {
+    "method": "POST",
+    "path": "/cm/likes/{id}",
+    "group": "收藏与红心",
+    "line": 4570
+  },
+  {
+    "method": "GET",
+    "path": "/cm/lx/kugou/url",
+    "group": "客户端与资源",
+    "line": 2820
+  },
+  {
+    "method": "GET",
+    "path": "/cm/lx/shared",
+    "group": "客户端与资源",
+    "line": 2882
+  },
+  {
+    "method": "POST",
+    "path": "/cm/lx/shared",
+    "group": "客户端与资源",
+    "line": 2886
+  },
+  {
+    "method": "POST",
+    "path": "/cm/lx/shared/{id}/delete",
+    "group": "客户端与资源",
+    "line": 2908
+  },
+  {
+    "method": "POST",
+    "path": "/cm/lx/shared/{id}/revoke",
+    "group": "客户端与资源",
+    "line": 2908
+  },
+  {
+    "method": "GET",
+    "path": "/cm/lx/source.js",
+    "group": "客户端与资源",
+    "line": 2794
+  },
+  {
+    "method": "HEAD",
+    "path": "/cm/lx/source.js",
+    "group": "客户端与资源",
+    "line": 2794
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/lx/token",
+    "group": "客户端与资源",
+    "line": 2871
+  },
+  {
+    "method": "GET",
+    "path": "/cm/lx/token",
+    "group": "客户端与资源",
+    "line": 2835
+  },
+  {
+    "method": "POST",
+    "path": "/cm/lx/token",
+    "group": "客户端与资源",
+    "line": 2844
+  },
+  {
+    "method": "POST",
+    "path": "/cm/lx/token/rotate",
+    "group": "客户端与资源",
+    "line": 2860
+  },
+  {
+    "method": "POST",
+    "path": "/cm/meta",
+    "group": "平台与其他接口",
+    "line": 4559
+  },
+  {
+    "method": "GET",
+    "path": "/cm/music-service/connect",
+    "group": "外接音乐服务",
+    "line": 2657
+  },
+  {
+    "method": "GET",
+    "path": "/cm/music-service/descriptor",
+    "group": "外接音乐服务",
+    "line": 2654
+  },
+  {
+    "method": "POST",
+    "path": "/cm/music-service/v1/{operation}",
+    "group": "外接音乐服务",
+    "line": 2721
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncm/album",
+    "group": "音乐与媒体",
+    "line": 5379
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncm/artist",
+    "group": "音乐与媒体",
+    "line": 5391
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncm/artist/albums",
+    "group": "音乐与媒体",
+    "line": 5408
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncm/comment-count",
+    "group": "音乐与媒体",
+    "line": 5659
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncm/comment/floor",
+    "group": "音乐与媒体",
+    "line": 4689
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncm/comments",
+    "group": "音乐与媒体",
+    "line": 6748
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncm/comments/page",
+    "group": "音乐与媒体",
+    "line": 6744
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncm/comments/replies",
+    "group": "音乐与媒体",
+    "line": 6746
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncm/hot",
+    "group": "音乐与媒体",
+    "line": 4711
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncm/lyric",
+    "group": "音乐与媒体",
+    "line": 5607
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncm/playlist",
+    "group": "音乐与媒体",
+    "line": 5669
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncm/search",
+    "group": "音乐与媒体",
+    "line": 5297
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncm/song/detail",
+    "group": "音乐与媒体",
+    "line": 5593
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncm/song/url",
+    "group": "音乐与媒体",
+    "line": 5425
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/song/url/feedback",
+    "group": "音乐与媒体",
+    "line": 5450
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncm/song/url/health",
+    "group": "音乐与媒体",
+    "line": 5473
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/ncmbind",
+    "group": "网易云绑定与同步",
+    "line": 4765
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncmbind",
+    "group": "网易云绑定与同步",
+    "line": 4728
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncmbind/collection",
+    "group": "网易云绑定与同步",
+    "line": 4888
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncmbind/collection",
+    "group": "网易云绑定与同步",
+    "line": 4888
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncmbind/comment-like/{id}",
+    "group": "网易云绑定与同步",
+    "line": 6799
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/ncmbind/comment/{id}",
+    "group": "网易云绑定与同步",
+    "line": 6773
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncmbind/comment/{id}",
+    "group": "网易云绑定与同步",
+    "line": 6773
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncmbind/import",
+    "group": "网易云绑定与同步",
+    "line": 4720
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncmbind/like/{id}",
+    "group": "网易云绑定与同步",
+    "line": 4931
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncmbind/likelist",
+    "group": "网易云绑定与同步",
+    "line": 4917
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncmbind/live",
+    "group": "网易云绑定与同步",
+    "line": 4774
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncmbind/phone/code",
+    "group": "网易云绑定与同步",
+    "line": 4849
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncmbind/phone/login",
+    "group": "网易云绑定与同步",
+    "line": 4870
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncmbind/qr/check",
+    "group": "网易云绑定与同步",
+    "line": 4827
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncmbind/qr/img",
+    "group": "网易云绑定与同步",
+    "line": 4817
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncmbind/qr/key",
+    "group": "网易云绑定与同步",
+    "line": 4805
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncmbind/refresh",
+    "group": "网易云绑定与同步",
+    "line": 4795
+  },
+  {
+    "method": "GET",
+    "path": "/cm/ncmbind/session",
+    "group": "网易云绑定与同步",
+    "line": 4731
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncmbind/sync",
+    "group": "网易云绑定与同步",
+    "line": 4884
+  },
+  {
+    "method": "GET",
+    "path": "/cm/network/docs",
+    "group": "线路测速",
+    "line": 2614
+  },
+  {
+    "method": "GET",
+    "path": "/cm/network/lines",
+    "group": "线路测速",
+    "line": 2612
+  },
+  {
+    "method": "GET",
+    "path": "/cm/network/probe",
+    "group": "线路测速",
+    "line": 2610
+  },
+  {
+    "method": "GET",
+    "path": "/cm/passport/.well-known/openid-configuration",
+    "group": "通行证与应用授权",
+    "line": 3438
+  },
+  {
+    "method": "GET",
+    "path": "/cm/passport/.well-known/userinfo",
+    "group": "通行证与应用授权",
+    "line": 4120
+  },
+  {
+    "method": "POST",
+    "path": "/cm/passport/.well-known/userinfo",
+    "group": "通行证与应用授权",
+    "line": 4120
+  },
+  {
+    "method": "GET",
+    "path": "/cm/passport/apps",
+    "group": "通行证与应用授权",
+    "line": 3823
+  },
+  {
+    "method": "POST",
+    "path": "/cm/passport/apps",
+    "group": "通行证与应用授权",
+    "line": 3786
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/passport/apps/{client_id}",
+    "group": "通行证与应用授权",
+    "line": 3892
+  },
+  {
+    "method": "PATCH",
+    "path": "/cm/passport/apps/{client_id}",
+    "group": "通行证与应用授权",
+    "line": 3845
+  },
+  {
+    "method": "PUT",
+    "path": "/cm/passport/apps/{client_id}",
+    "group": "通行证与应用授权",
+    "line": 3845
+  },
+  {
+    "method": "POST",
+    "path": "/cm/passport/apps/{client_id}/secret",
+    "group": "通行证与应用授权",
+    "line": 3902
+  },
+  {
+    "method": "GET",
+    "path": "/cm/passport/authorize",
+    "group": "通行证与应用授权",
+    "line": 3938
+  },
+  {
+    "method": "POST",
+    "path": "/cm/passport/authorize",
+    "group": "通行证与应用授权",
+    "line": 3962
+  },
+  {
+    "method": "GET",
+    "path": "/cm/passport/docs",
+    "group": "通行证与应用授权",
+    "line": 3782
+  },
+  {
+    "method": "GET",
+    "path": "/cm/passport/events",
+    "group": "通行证与应用授权",
+    "line": 4240
+  },
+  {
+    "method": "GET",
+    "path": "/cm/passport/grants",
+    "group": "通行证与应用授权",
+    "line": 4214
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/passport/grants/{grant_id}",
+    "group": "通行证与应用授权",
+    "line": 4230
+  },
+  {
+    "method": "POST",
+    "path": "/cm/passport/introspect",
+    "group": "通行证与应用授权",
+    "line": 4144
+  },
+  {
+    "method": "GET",
+    "path": "/cm/passport/meta",
+    "group": "通行证与应用授权",
+    "line": 3438
+  },
+  {
+    "method": "POST",
+    "path": "/cm/passport/revoke",
+    "group": "通行证与应用授权",
+    "line": 4179
+  },
+  {
+    "method": "POST",
+    "path": "/cm/passport/token",
+    "group": "通行证与应用授权",
+    "line": 3986
+  },
+  {
+    "method": "GET",
+    "path": "/cm/passport/userinfo",
+    "group": "通行证与应用授权",
+    "line": 4120
+  },
+  {
+    "method": "POST",
+    "path": "/cm/passport/userinfo",
+    "group": "通行证与应用授权",
+    "line": 4120
+  },
+  {
+    "method": "GET",
+    "path": "/cm/playlists",
+    "group": "歌单",
+    "line": 4627
+  },
+  {
+    "method": "POST",
+    "path": "/cm/playlists",
+    "group": "歌单",
+    "line": 4631
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/playlists/{id}",
+    "group": "歌单",
+    "line": 4662
+  },
+  {
+    "method": "GET",
+    "path": "/cm/playlists/{id}",
+    "group": "歌单",
+    "line": 4645
+  },
+  {
+    "method": "PUT",
+    "path": "/cm/playlists/{id}",
+    "group": "歌单",
+    "line": 4659
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/playlists/{id}/tracks",
+    "group": "歌单",
+    "line": 4685
+  },
+  {
+    "method": "POST",
+    "path": "/cm/playlists/{id}/tracks",
+    "group": "歌单",
+    "line": 4683
+  },
+  {
+    "method": "GET",
+    "path": "/cm/plays/recent",
+    "group": "播放历史",
+    "line": 5021
+  },
+  {
+    "method": "POST",
+    "path": "/cm/plays/{id}",
+    "group": "播放历史",
+    "line": 4969
+  },
+  {
+    "method": "GET",
+    "path": "/cm/posts",
+    "group": "动态",
+    "line": 5027
+  },
+  {
+    "method": "POST",
+    "path": "/cm/posts",
+    "group": "动态",
+    "line": 5046
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/posts/comments/{id}",
+    "group": "动态",
+    "line": 5126
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/posts/{id}",
+    "group": "动态",
+    "line": 5064
+  },
+  {
+    "method": "GET",
+    "path": "/cm/posts/{id}",
+    "group": "动态",
+    "line": 5057
+  },
+  {
+    "method": "GET",
+    "path": "/cm/posts/{id}/comments",
+    "group": "动态",
+    "line": 5094
+  },
+  {
+    "method": "POST",
+    "path": "/cm/posts/{id}/comments",
+    "group": "动态",
+    "line": 5116
+  },
+  {
+    "method": "POST",
+    "path": "/cm/posts/{id}/like",
+    "group": "动态",
+    "line": 5071
+  },
+  {
+    "method": "GET",
+    "path": "/cm/profile",
+    "group": "个人资料",
+    "line": 4247
+  },
+  {
+    "method": "PUT",
+    "path": "/cm/profile",
+    "group": "个人资料",
+    "line": 4254
+  },
+  {
+    "method": "PUT",
+    "path": "/cm/profile/avatar",
+    "group": "个人资料",
+    "line": 4407
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/profile/banner",
+    "group": "个人资料",
+    "line": 4291
+  },
+  {
+    "method": "PUT",
+    "path": "/cm/profile/banner",
+    "group": "个人资料",
+    "line": 4261
+  },
+  {
+    "method": "GET",
+    "path": "/cm/profile/comment-blocks",
+    "group": "个人资料",
+    "line": 5079
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/profile/comment-blocks/{id}",
+    "group": "个人资料",
+    "line": 5084
+  },
+  {
+    "method": "PUT",
+    "path": "/cm/profile/comment-blocks/{id}",
+    "group": "个人资料",
+    "line": 5084
+  },
+  {
+    "method": "PUT",
+    "path": "/cm/profile/email",
+    "group": "个人资料",
+    "line": 4393
+  },
+  {
+    "method": "POST",
+    "path": "/cm/profile/email/code",
+    "group": "个人资料",
+    "line": 4362
+  },
+  {
+    "method": "PUT",
+    "path": "/cm/profile/password",
+    "group": "个人资料",
+    "line": 4333
+  },
+  {
+    "method": "POST",
+    "path": "/cm/profile/password/code",
+    "group": "个人资料",
+    "line": 4308
+  },
+  {
+    "method": "GET",
+    "path": "/cm/profile/{id}",
+    "group": "个人资料",
+    "line": 4455
+  },
+  {
+    "method": "POST",
+    "path": "/cm/qqmusic/login/qr/key",
+    "group": "平台与其他接口",
+    "line": 2604
+  },
+  {
+    "method": "GET",
+    "path": "/cm/roaming/catalog",
+    "group": "私人漫游",
+    "line": 5534
+  },
+  {
+    "method": "POST",
+    "path": "/cm/roaming/songs",
+    "group": "私人漫游",
+    "line": 5542
+  },
+  {
+    "method": "POST",
+    "path": "/cm/roaming/trash",
+    "group": "私人漫游",
+    "line": 5573
+  },
+  {
+    "method": "GET",
+    "path": "/cm/rooms",
+    "group": "一起听房间",
+    "line": 6161
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms",
+    "group": "一起听房间",
+    "line": 6152
+  },
+  {
+    "method": "GET",
+    "path": "/cm/rooms/search",
+    "group": "一起听房间",
+    "line": 6172
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/rooms/{id}",
+    "group": "一起听房间",
+    "line": 6201
+  },
+  {
+    "method": "GET",
+    "path": "/cm/rooms/{id}",
+    "group": "一起听房间",
+    "line": 6182
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/admins",
+    "group": "一起听房间",
+    "line": 6252
+  },
+  {
+    "method": "GET",
+    "path": "/cm/rooms/{id}/bans",
+    "group": "一起听房间",
+    "line": 6264
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/rooms/{id}/bans/{id2}",
+    "group": "一起听房间",
+    "line": 6272
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/close",
+    "group": "一起听房间",
+    "line": 6239
+  },
+  {
+    "method": "GET",
+    "path": "/cm/rooms/{id}/events",
+    "group": "一起听房间",
+    "line": 6364
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/heartbeat",
+    "group": "一起听房间",
+    "line": 6382
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/join",
+    "group": "一起听房间",
+    "line": 6209
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/kick",
+    "group": "一起听房间",
+    "line": 6252
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/leave",
+    "group": "一起听房间",
+    "line": 6230
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/next",
+    "group": "一起听房间",
+    "line": 6294
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/pause",
+    "group": "一起听房间",
+    "line": 6294
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/play",
+    "group": "一起听房间",
+    "line": 6294
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/prev",
+    "group": "一起听房间",
+    "line": 6294
+  },
+  {
+    "method": "GET",
+    "path": "/cm/rooms/{id}/queue",
+    "group": "一起听房间",
+    "line": 6309
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/queue",
+    "group": "一起听房间",
+    "line": 6316
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/queue/reorder",
+    "group": "一起听房间",
+    "line": 6336
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/rooms/{id}/queue/{id2}",
+    "group": "一起听房间",
+    "line": 6355
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/queue/{id2}/approve",
+    "group": "一起听房间",
+    "line": 6346
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/queue/{id2}/reject",
+    "group": "一起听房间",
+    "line": 6346
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/reopen",
+    "group": "一起听房间",
+    "line": 6239
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/seek",
+    "group": "一起听房间",
+    "line": 6294
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/settings",
+    "group": "一起听房间",
+    "line": 6281
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/stream/member",
+    "group": "一起听房间",
+    "line": 6299
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/stream/renew",
+    "group": "一起听房间",
+    "line": 6304
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/sync",
+    "group": "一起听房间",
+    "line": 6374
+  },
+  {
+    "method": "POST",
+    "path": "/cm/rooms/{id}/transfer",
+    "group": "一起听房间",
+    "line": 6252
+  },
+  {
+    "method": "DELETE",
+    "path": "/cm/search/history",
+    "group": "搜索历史",
+    "line": 4538
+  },
+  {
+    "method": "GET",
+    "path": "/cm/search/history",
+    "group": "搜索历史",
+    "line": 4535
+  },
+  {
+    "method": "POST",
+    "path": "/cm/search/history",
+    "group": "搜索历史",
+    "line": 4538
+  },
+  {
+    "method": "POST",
+    "path": "/cm/search/history/import",
+    "group": "搜索历史",
+    "line": 4548
+  },
+  {
+    "method": "GET",
+    "path": "/cm/share/aggregate/playlist/{id}",
+    "group": "分享",
+    "line": 5498
+  },
+  {
+    "method": "GET",
+    "path": "/cm/share/aggregate/playlist/{id}/image",
+    "group": "分享",
+    "line": 5498
+  },
+  {
+    "method": "GET",
+    "path": "/cm/share/album/{id}",
+    "group": "分享",
+    "line": 5516
+  },
+  {
+    "method": "GET",
+    "path": "/cm/share/album/{id}/image",
+    "group": "分享",
+    "line": 5516
+  },
+  {
+    "method": "GET",
+    "path": "/cm/share/artist/{id}",
+    "group": "分享",
+    "line": 5516
+  },
+  {
+    "method": "GET",
+    "path": "/cm/share/artist/{id}/image",
+    "group": "分享",
+    "line": 5516
+  },
+  {
+    "method": "GET",
+    "path": "/cm/share/kugou/album/{id}",
+    "group": "分享",
+    "line": 5498
+  },
+  {
+    "method": "GET",
+    "path": "/cm/share/kugou/album/{id}/image",
+    "group": "分享",
+    "line": 5498
+  },
+  {
+    "method": "GET",
+    "path": "/cm/share/kugou/artist/{id}",
+    "group": "分享",
+    "line": 5498
+  },
+  {
+    "method": "GET",
+    "path": "/cm/share/kugou/artist/{id}/image",
+    "group": "分享",
+    "line": 5498
+  },
+  {
+    "method": "GET",
+    "path": "/cm/share/kugou/playlist/{id}",
+    "group": "分享",
+    "line": 5498
+  },
+  {
+    "method": "GET",
+    "path": "/cm/share/kugou/playlist/{id}/image",
+    "group": "分享",
+    "line": 5498
+  },
+  {
+    "method": "GET",
+    "path": "/cm/share/kugou/song/{id}",
+    "group": "分享",
+    "line": 5498
+  },
+  {
+    "method": "GET",
+    "path": "/cm/share/kugou/song/{id}/image",
+    "group": "分享",
+    "line": 5498
+  },
+  {
+    "method": "GET",
+    "path": "/cm/share/local-playlist/{id}",
+    "group": "分享",
+    "line": 5516
+  },
+  {
+    "method": "GET",
+    "path": "/cm/share/local-playlist/{id}/image",
+    "group": "分享",
+    "line": 5516
+  },
+  {
+    "method": "GET",
+    "path": "/cm/share/playlist/{id}",
+    "group": "分享",
+    "line": 5516
+  },
+  {
+    "method": "GET",
+    "path": "/cm/share/playlist/{id}/image",
+    "group": "分享",
+    "line": 5516
+  },
+  {
+    "method": "GET",
+    "path": "/cm/share/song/{id}",
+    "group": "分享",
+    "line": 5516
+  },
+  {
+    "method": "GET",
+    "path": "/cm/share/song/{id}/image",
+    "group": "分享",
+    "line": 5516
+  },
+  {
+    "method": "GET",
+    "path": "/cm/social/conversations",
+    "group": "用户与社交",
+    "line": 5999
+  },
+  {
+    "method": "GET",
+    "path": "/cm/social/conversations/1",
+    "group": "用户与社交",
+    "line": 5999
+  },
+  {
+    "method": "GET",
+    "path": "/cm/song/chorus",
+    "group": "平台与其他接口",
+    "line": 5621
+  },
+  {
+    "method": "GET",
+    "path": "/cm/song/qualities",
+    "group": "平台与其他接口",
+    "line": 5621
+  },
+  {
+    "method": "GET",
+    "path": "/cm/song/versions",
+    "group": "平台与其他接口",
+    "line": 5621
+  },
+  {
+    "method": "GET",
+    "path": "/cm/song/wiki",
+    "group": "平台与其他接口",
+    "line": 5647
+  },
+  {
+    "method": "GET",
+    "path": "/cm/songs/status",
+    "group": "音乐与媒体",
+    "line": 4598
+  },
+  {
+    "method": "GET",
+    "path": "/cm/station",
+    "group": "平台与其他接口",
+    "line": 3469
+  },
+  {
+    "method": "GET",
+    "path": "/cm/station/api-catalog",
+    "group": "平台与其他接口",
+    "line": 3478
+  },
+  {
+    "method": "GET",
+    "path": "/cm/status/email/unsubscribe",
+    "group": "服务状态邮件",
+    "line": 2619
+  },
+  {
+    "method": "POST",
+    "path": "/cm/status/email/unsubscribe",
+    "group": "服务状态邮件",
+    "line": 2619
+  },
+  {
+    "method": "GET",
+    "path": "/cm/usage",
+    "group": "服务用量",
+    "line": 2628
+  },
+  {
+    "method": "POST",
+    "path": "/cm/usage/audio",
+    "group": "服务用量",
+    "line": 2630
+  },
+  {
+    "method": "GET",
+    "path": "/cm/users/square",
+    "group": "用户与社交",
+    "line": 5273
+  },
+  {
+    "method": "GET",
+    "path": "/cm/users/{id}/banner",
+    "group": "用户与社交",
+    "line": 4297
+  },
+  {
+    "method": "HEAD",
+    "path": "/cm/users/{id}/banner",
+    "group": "用户与社交",
+    "line": 4297
+  },
+  {
+    "method": "GET",
+    "path": "/cm/users/{id}/profile",
+    "group": "用户与社交",
+    "line": 5284
+  },
+  {
+    "method": "GET",
+    "path": "/cm/version/latest",
+    "group": "平台与其他接口",
+    "line": 5692
+  },
+  {
+    "method": "GET",
+    "path": "/cm/x/download/latest",
+    "group": "客户端与资源",
+    "line": 5757
+  },
+  {
+    "method": "GET",
+    "path": "/cm/x/download/{filename}",
+    "group": "客户端与资源",
+    "line": 5822
+  },
+  {
+    "method": "GET",
+    "path": "/cm/x/releases",
+    "group": "客户端与资源",
+    "line": 5741
+  },
+  {
+    "method": "GET",
+    "path": "/cm/x/version/latest",
+    "group": "客户端与资源",
+    "line": 5792
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/activate/init/profile",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/ad/get",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/ad/listening/rights",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/ad/listening/rights/gain",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/aidj/content/rcmd",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/album",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/album/detail",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/album/detail/dynamic",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/album/list",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/album/list/style",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/album/new",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/album/newest",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/album/privilege",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/album/songsaleboard",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/album/sub",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/album/sublist",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/artist/album",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/artist/desc",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/artist/detail",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/artist/detail/dynamic",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/artist/fans",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/artist/follow/count",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/artist/list",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/artist/mv",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/artist/new/mv",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/artist/new/song",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/artist/new/song/mv/list/v2",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/artist/new/song/playall",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/artist/songs",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/artist/sub",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/artist/sublist",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/artist/top/song",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/artist/video",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/artists",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/audio/match",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/avatar/upload",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/banner",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/batch",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/broadcast/category/region/get",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/broadcast/channel/collect/list",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/broadcast/channel/currentinfo",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/broadcast/channel/list",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/broadcast/sub",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/calendar",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "BLOCKED",
+    "path": "/cm/ncm/captcha/safe/sent",
+    "tier": 3,
+    "group": "netease"
+  },
+  {
+    "method": "BLOCKED",
+    "path": "/cm/ncm/captcha/sent",
+    "tier": 3,
+    "group": "netease"
+  },
+  {
+    "method": "BLOCKED",
+    "path": "/cm/ncm/captcha/sent/v1",
+    "tier": 3,
+    "group": "netease"
+  },
+  {
+    "method": "BLOCKED",
+    "path": "/cm/ncm/captcha/verify",
+    "tier": 3,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/cellphone/existence/check",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/check/music",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/cloud",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/cloud/import",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/cloud/lyric/get",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/cloud/match",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/cloud/upload/complete",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/cloud/upload/token",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/cloudsearch",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/comment",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/comment/add",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/comment/album",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/comment/delete",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/comment/dj",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/comment/event",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/comment/floor",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/comment/hot",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/comment/hug/list",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/comment/info/list",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/comment/like",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/comment/music",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/comment/mv",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/comment/new",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/comment/playlist",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/comment/reply",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/comment/report",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/comment/video",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/countries/code/list",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/creator/authinfo/get",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/daily_signin",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/device/kickoff",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/device/list",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/deviceinfo/center/upload",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/digitalAlbum/detail",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/digitalAlbum/ordering",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/digitalAlbum/purchased",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/digitalAlbum/sales",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/banner",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/category/excludehot",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/category/recommend",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/catelist",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/detail",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/difm/all/style/channel",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/dj/difm/channel/subscribe",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/dj/difm/channel/unsubscribe",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/difm/playing/tracks/list",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/difm/subscribe/channels/get",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/hot",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/paygift",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/personalize/recommend",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/program",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/program/detail",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/program/toplist",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/program/toplist/hours",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/radio/hot",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/recommend",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/recommend/type",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/dj/sub",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/sublist",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/subscriber",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/today/perfered",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/toplist",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/toplist/hours",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/toplist/newcomer",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/toplist/pay",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/dj/toplist/popular",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/djRadio/top",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/event",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/event/del",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/event/forward",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/event/privacy",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/fanscenter/basicinfo/age/get",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/fanscenter/basicinfo/gender/get",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/fanscenter/basicinfo/province/get",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/fanscenter/overview/get",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/fanscenter/trend/list",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/fm_trash",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/follow",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/get/userids",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/history/recommend/songs",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/history/recommend/songs/detail",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/homepage/block/page",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/homepage/dragon/ball",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/hot/topic",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/hug/comment",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/inner/version",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/lbs/city/code",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/like",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/like/v1",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/likelist",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/listen/data/realtime/report",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/listen/data/report",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/listen/data/song/play/rank",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/listen/data/today/song",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/listen/data/total",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/listen/data/year/report",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "BLOCKED",
+    "path": "/cm/ncm/login",
+    "tier": 3,
+    "group": "netease"
+  },
+  {
+    "method": "BLOCKED",
+    "path": "/cm/ncm/login/cellphone",
+    "tier": 3,
+    "group": "netease"
+  },
+  {
+    "method": "BLOCKED",
+    "path": "/cm/ncm/login/qr/check",
+    "tier": 3,
+    "group": "netease"
+  },
+  {
+    "method": "BLOCKED",
+    "path": "/cm/ncm/login/qr/create",
+    "tier": 3,
+    "group": "netease"
+  },
+  {
+    "method": "BLOCKED",
+    "path": "/cm/ncm/login/qr/key",
+    "tier": 3,
+    "group": "netease"
+  },
+  {
+    "method": "BLOCKED",
+    "path": "/cm/ncm/login/refresh",
+    "tier": 3,
+    "group": "netease"
+  },
+  {
+    "method": "BLOCKED",
+    "path": "/cm/ncm/login/status",
+    "tier": 3,
+    "group": "netease"
+  },
+  {
+    "method": "BLOCKED",
+    "path": "/cm/ncm/logout",
+    "tier": 3,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/lyric",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/lyric/new",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/middle/play/do/lottery",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/middle/play/lottery/remain/chance",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/mlog/music/rcmd",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/mlog/to/video",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/mlog/url",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/msg/comments",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/msg/forwards",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/msg/notices",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/msg/private",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/msg/private/history",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/msg/recentcontact",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/music/first/listen/info",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/musician/cloudbean",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/musician/cloudbean/obtain",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/musician/data/overview",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/musician/play/trend",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/musician/sign",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/musician/tasks",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/musician/tasks/new",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/musician/vip/tasks",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/mv/all",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/mv/detail",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/mv/detail/info",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/mv/exclusive/rcmd",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/mv/first",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/mv/sub",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/mv/sublist",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/mv/url",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/nickname/check",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/personal/fm/mode",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/personal_fm",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/personalized",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/personalized/djprogram",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/personalized/mv",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/personalized/newsong",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/personalized/privatecontent",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/personalized/privatecontent/list",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/pl/count",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/playlist/category/list",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/playlist/catlist",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/playlist/cover/update",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/playlist/create",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/playlist/delete",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/playlist/desc/update",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/playlist/detail",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/playlist/detail/dynamic",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/playlist/detail/rcmd/get",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/playlist/highquality/tags",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/playlist/hot",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/playlist/import/name/task/create",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/playlist/import/task/status",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/playlist/mylike",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/playlist/name/update",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/playlist/order/update",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/playlist/privacy",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/playlist/subscribe",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/playlist/subscribers",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/playlist/tags/update",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/playlist/track/add",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/playlist/track/all",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/playlist/track/delete",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/playlist/tracks",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/playlist/update",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/playlist/update/playcount",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/playlist/video/recent",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/playmode/intelligence/list",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/playmode/song/vector",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/program/recommend",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/radio/sport/get",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "BLOCKED",
+    "path": "/cm/ncm/rebind",
+    "tier": 3,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/recent/listen/list",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/recommend/resource",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/recommend/songs",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/recommend/songs/dislike",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/record/recent/album",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/record/recent/dj",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/record/recent/playlist",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/record/recent/song",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/record/recent/video",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/record/recent/voice",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "BLOCKED",
+    "path": "/cm/ncm/register/anonimous",
+    "tier": 3,
+    "group": "netease"
+  },
+  {
+    "method": "BLOCKED",
+    "path": "/cm/ncm/register/cellphone",
+    "tier": 3,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/related/allvideo",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/related/playlist",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/relay/play/state/submit",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/rep/ugc/activity/collect",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/rep/ugc/activity/get",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/rep/ugc/exam/info/get",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/rep/ugc/exam/question/single/get",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/rep/ugc/exam/result/get",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/rep/ugc/exam/start",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/rep/ugc/exam/submit",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/rep/ugc/user/collect-vip",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/rep/ugc/user/get",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/rep/ugc/user/sign",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/rep/ugc/user/vip",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/resource/like",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/sati/resource/list",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/sati/resource/list/more",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/sati/resource/sub",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/sati/resource/sub/list",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/sati/tag/list",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/sati/timescene/resources/get",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/scrobble",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/scrobble/v1",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/search",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/search/default",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/search/hot",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/search/hot/detail",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/search/match",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/search/multimatch",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/search/suggest",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/search/suggest/pc",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/send/album",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/send/playlist",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/send/song",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/send/text",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "BLOCKED",
+    "path": "/cm/ncm/setting",
+    "tier": 3,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/share/resource",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/sheet/list",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/sheet/preview",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/sign/happy/info",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/signin/progress",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/simi/artist",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/simi/mv",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/simi/playlist",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/simi/song",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/simi/user",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/chorus",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/cloud/download",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/copyright/rcmd",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/creators",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/detail",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/downlist",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/download/url",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/download/url/v1",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/dynamic/cover",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/song/like",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/like/check",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/lyrics/mark",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/song/lyrics/mark/add",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/song/lyrics/mark/del",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/lyrics/mark/user/page",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/monthdownlist",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/music/detail",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/song/order/update",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/purchased",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/red/count",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/simi/get",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/singledownlist",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/url",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/url/match",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/url/v1",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/url/v1/302",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/wiki/info",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/song/wiki/summary",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/starpick/comments/summary",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/style/album",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/style/artist",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/style/detail",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/style/list",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/style/playlist",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/style/preference",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/style/song",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/summary/annual",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/thinktank/audit/resource/detail",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/thinktank/audit/resource/update",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/threshold/detail/get",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/top/album",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/top/artists",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/top/list",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/top/mv",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/top/playlist",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/top/playlist/highquality",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/top/song",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/topic/detail",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/topic/detail/event/hot",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/topic/sublist",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/toplist",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/toplist/artist",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/toplist/detail",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/toplist/detail/v2",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/ugc/album/get",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/ugc/artist/get",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/ugc/artist/search",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/ugc/detail",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/ugc/mv/get",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/ugc/song/get",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/ugc/user/devote",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/account",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/audio",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/user/binding",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "BLOCKED",
+    "path": "/cm/ncm/user/bindingcellphone",
+    "tier": 3,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/cloud",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/user/cloud/del",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/cloud/detail",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/comment/history",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/detail",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/detail/new",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/dj",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/event",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/event/all",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/follow/mixed",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/followeds",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/follows",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/level",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/medal",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/mutualfollow/get",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/playlist",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/playlist/collect",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/playlist/create",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/record",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "BLOCKED",
+    "path": "/cm/ncm/user/replacephone",
+    "tier": 3,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/social/status",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/user/social/status/edit",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/social/status/rcmd",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/user/social/status/support",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/user/subcount",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/user/update",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/verify/getQr",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/verify/qrcodestatus",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/video/category/list",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/video/detail",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/video/detail/info",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/video/group",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/video/group/list",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/video/sub",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/video/timeline/all",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/video/timeline/recommend",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/video/url",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/vip/growthpoint",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/vip/growthpoint/details",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/vip/growthpoint/get",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/vip/growthpoint/getall",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/vip/info",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/vip/info/v2",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/vip/sign",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/vip/sign/detail",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/vip/sign/history",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/vip/sign/info",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/vip/tasks",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/vip/tasks/v1",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/vip/timemachine",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/voice/delete",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/voice/detail",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/voice/lyric",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/voice/upload",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/voicelist/detail",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/voicelist/list",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/voicelist/list/search",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/voicelist/my/created",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/voicelist/search",
+    "tier": 0,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/voicelist/trans",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/yunbei",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/yunbei/expense",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/yunbei/info",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/yunbei/rcmd/song",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/yunbei/rcmd/song/history",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/yunbei/receipt",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/yunbei/sign",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/yunbei/task/finish",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/ncm/yunbei/task/finish/v1",
+    "tier": 2,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/yunbei/task/list/v1",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/yunbei/task/recommend/song",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/yunbei/tasks",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/yunbei/tasks/todo",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET/POST",
+    "path": "/cm/ncm/yunbei/today",
+    "tier": 1,
+    "group": "netease"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/search",
+    "auth": "公开 / 可选 Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "compat"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/song/detail",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "compat"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/lyric",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "compat"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/album",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "compat"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/artist",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "compat"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/artist/albums",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "compat"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/playlist",
+    "auth": "公开 / 可选 Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "compat"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/song/url",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "compat"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/login/channels",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "session"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/qqmusic/login/qr/key",
+    "auth": "Bearer",
+    "group": "qqmusic",
+    "kind": "session"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/qqmusic/login/qr/create",
+    "auth": "Bearer",
+    "group": "qqmusic",
+    "kind": "session"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/qqmusic/login/qr/check",
+    "auth": "Bearer",
+    "group": "qqmusic",
+    "kind": "session"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/qqmusic/login/qr/cancel",
+    "auth": "Bearer",
+    "group": "qqmusic",
+    "kind": "session"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/login/status",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "session"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/qqmusic/login/refresh",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "session"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/qqmusic/logout",
+    "auth": "Bearer + QQ 会话 + confirm=1",
+    "group": "qqmusic",
+    "kind": "session"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/comment/count",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/comment/hot",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/comment/list",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/comment/new",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/getAlbumInfo/{albummid?}",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/getLyric/{songmid?}/{isFormat?}",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/getMusicPlay/{songmid?}",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/getSingerAlbum/{singermid?}/{limit?}/{page?}",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/getSingerHotsong/{singermid?}/{limit?}/{page?}",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/getSongInfo/{songmid?}/{songid?}",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/getSongListDetail/{disstid?}",
+    "auth": "公开 / 可选 Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/mv/detail",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/mv/list",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/mv/url",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/radio/categories",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/radio/list",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/radio/recommendation-modes",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/radio/recommendation-tracks",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/radio/tracks",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/recommend/categories",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/recommend/categories/all",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/recommend/category-playlists",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/recommend/category-playlists/sorted",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/recommend/feed",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/recommend/new-albums",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/recommend/new-songs",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/recommend/playlists",
+    "auth": "公开 / 可选 Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/recommend/radar",
+    "auth": "公开 / 可选 Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/recommend/toplist",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/recommend/toplists",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/search",
+    "auth": "公开 / 可选 Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/search/hot",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/search/match",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/search/suggest",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/search/users",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/singer/detail",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/singer/homepage",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/singer/list",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/singer/mvs",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/singer/similar",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/singer/songs",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/qqmusic/native/song/batch",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/song/fav-count",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/song/labels",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/song/mvs",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/song/related-playlists",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/song/replacement",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/song/similar",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/song/versions",
+    "auth": "公开",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/qqmusic/native/user/album/subscribe",
+    "auth": "Bearer + QQ 会话 + confirm=1",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/user/albums",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/user/blacklist",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/qqmusic/native/user/blacklist/add",
+    "auth": "Bearer + QQ 会话 + confirm=1",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/qqmusic/native/user/blacklist/remove",
+    "auth": "Bearer + QQ 会话 + confirm=1",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/user/blacklist/style-options",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/user/cloud",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/user/daily-songs",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/user/daily-songs/history",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/user/daily-songs/history/dates",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/user/detail",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/user/guess-you-like",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/user/guess-you-like/modes",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/user/guess-you-like/tracks",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/user/liked-songs",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/user/listening-rank",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/user/music-gene",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/user/personal-fm",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/user/playlist",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/user/playlist-detail",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/qqmusic/native/user/playlist/create",
+    "auth": "Bearer + QQ 会话 + confirm=1",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/qqmusic/native/user/playlist/delete",
+    "auth": "Bearer + QQ 会话 + confirm=1",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/qqmusic/native/user/playlist/rename",
+    "auth": "Bearer + QQ 会话 + confirm=1",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/qqmusic/native/user/playlist/subscribe",
+    "auth": "Bearer + QQ 会话 + confirm=1",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/qqmusic/native/user/playlist/tracks",
+    "auth": "Bearer + QQ 会话 + confirm=1",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/user/recommendation-preferences",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/qqmusic/native/user/recommendation-preferences/update",
+    "auth": "Bearer + QQ 会话 + confirm=1",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "POST",
+    "path": "/cm/qqmusic/native/user/song/like",
+    "auth": "Bearer + QQ 会话 + confirm=1",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/user/subscription-status",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  },
+  {
+    "method": "GET",
+    "path": "/cm/qqmusic/native/user/vip",
+    "auth": "Bearer + QQ 会话",
+    "group": "qqmusic",
+    "kind": "native"
+  }
+]

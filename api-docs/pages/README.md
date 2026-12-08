@@ -15,6 +15,10 @@
 - 酷狗的调用示例、逐字歌词、播放音质和短信绑定见[酷狗概念版 API](guide-kugou-concept-api.md)。
 - 两个平台的请求格式、通行证和错误约定见[外接音乐服务协议](guide-music-service-api.md)。
 
+## YouTube Music 独立服务
+
+独立部署的 YouTube Music 搜索与取流服务见 [YouTube Music 独立 API](guide-ytmusic-api.md)，该服务目前仅监听服务器本机。
+
 ## CurrentTV 影视平台
 
 [CurrentTV 影视 API](guide-currenttv-api.md)提供片源目录、影视搜索、分集详情和限时播放地址，通过本站部署的 LibreTV 获取资源。
@@ -42,6 +46,7 @@
 - 外接播放器：[外接音乐服务协议及流声引擎连接](guide-music-service-api.md)。
 - 落雪音乐：[导入流声引擎 JS 音源，了解搜索扩展和匹配降级](guide-lx-music-source.md)。
 - 账号接入：注册/登录 → Bearer 会话 → 资料与设备管理。
+- 导入歌单：[把网易云、酷狗概念版和 QQ 音乐歌单复制到流声曲库](guide-aggregate-library-api.md#导入歌单)。
 - 同步网易云：CurrentMusic 登录 → 手机/二维码绑定 → 同步歌单或调用 T1/T2 接口。
 - 接入 QQ 音乐：[扫码、个人会话与能力对照](guide-qq-music-api.md) · [QQ 音乐接口清单](qqmusic.md)。
 - 第三方产品登录：[通行证接入](guide-passport-api.md)，使用授权码 + PKCE。

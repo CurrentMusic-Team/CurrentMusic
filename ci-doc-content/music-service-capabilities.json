@@ -1,0 +1,512 @@
+{
+  "version": 1,
+  "operations": {
+    "playback.bangumi.qualities": {
+      "label": "番剧清晰度",
+      "providers": [
+        "bilibili"
+      ],
+      "scope": "music.play",
+      "write": false,
+      "media": "playback"
+    },
+    "playback.bangumi.resolve": {
+      "label": "番剧分集播放",
+      "providers": [
+        "bilibili"
+      ],
+      "scope": "music.play",
+      "write": false,
+      "media": "playback"
+    },
+    "catalog.danmaku": {
+      "label": "视频弹幕",
+      "providers": [
+        "bilibili"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "catalog.bangumi.search": {
+      "label": "番剧目录搜索",
+      "providers": [
+        "bilibili"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "catalog.bangumi.episodes": {
+      "label": "番剧分集目录",
+      "providers": [
+        "bilibili"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "catalog.bangumi.danmaku": {
+      "label": "番剧弹幕",
+      "providers": [
+        "bilibili"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "catalog.search": {
+      "label": "搜索",
+      "providers": [
+        "netease",
+        "qqmusic",
+        "kugou",
+        "bilibili",
+        "currenttv"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null,
+      "kugouSearchKinds": [
+        "song",
+        "artist",
+        "album",
+        "playlist",
+        "lyric",
+        "mv"
+      ],
+      "bilibiliSearchKinds": [
+        "song",
+        "mv"
+      ],
+      "currenttvSearchKinds": [
+        "video"
+      ]
+    },
+    "catalog.sources": {
+      "label": "影视片源",
+      "providers": [
+        "currenttv"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "catalog.track": {
+      "label": "歌曲详情",
+      "providers": [
+        "netease",
+        "qqmusic",
+        "kugou",
+        "bilibili"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "catalog.podcast": {
+      "label": "有声节目详情",
+      "providers": [
+        "kugou"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "discover.podcasts": {
+      "label": "发现有声节目",
+      "providers": [
+        "kugou"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "catalog.video": {
+      "label": "视频详情",
+      "providers": [
+        "kugou",
+        "bilibili",
+        "currenttv"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "catalog.album": {
+      "label": "专辑",
+      "providers": [
+        "netease",
+        "qqmusic",
+        "kugou"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "catalog.artist": {
+      "label": "歌手",
+      "providers": [
+        "netease",
+        "qqmusic",
+        "kugou"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "catalog.playlist": {
+      "label": "公开歌单",
+      "providers": [
+        "netease",
+        "qqmusic",
+        "kugou"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "discover.hot": {
+      "label": "热搜",
+      "providers": [
+        "netease",
+        "kugou"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "discover.suggest": {
+      "label": "搜索联想",
+      "providers": [
+        "netease",
+        "kugou"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "discover.charts": {
+      "label": "榜单",
+      "providers": [
+        "netease",
+        "kugou"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "discover.recommendations": {
+      "label": "每日推荐",
+      "providers": [
+        "netease",
+        "kugou"
+      ],
+      "scope": "music.library.read",
+      "write": false,
+      "media": null
+    },
+    "discover.playlists": {
+      "label": "推荐歌单",
+      "providers": [
+        "kugou"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "discover.playlist.categories": {
+      "label": "歌单分类",
+      "providers": [
+        "kugou"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "discover.playlist.directory": {
+      "label": "歌单广场",
+      "providers": [
+        "kugou"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "discover.new.songs": {
+      "label": "推荐新歌",
+      "providers": [
+        "kugou"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "discover.artists": {
+      "label": "歌手分类",
+      "providers": [
+        "kugou"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "track.insights": {
+      "label": "歌曲与音质资料",
+      "providers": [
+        "kugou"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "track.lyrics": {
+      "label": "歌词",
+      "providers": [
+        "netease",
+        "qqmusic",
+        "kugou"
+      ],
+      "scope": null,
+      "write": false,
+      "media": "lyrics"
+    },
+    "track.comments": {
+      "label": "歌曲评论",
+      "providers": [
+        "netease",
+        "kugou"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "track.comment.replies": {
+      "label": "歌曲评论楼层",
+      "providers": [
+        "kugou"
+      ],
+      "scope": null,
+      "write": false,
+      "media": null
+    },
+    "track.comment.add": {
+      "label": "发表评论",
+      "providers": [
+        "netease",
+        "kugou"
+      ],
+      "scope": "music.comment.write",
+      "write": true,
+      "media": null
+    },
+    "playback.qualities": {
+      "label": "音质档位",
+      "providers": [
+        "netease",
+        "kugou",
+        "bilibili"
+      ],
+      "scope": "music.play",
+      "write": false,
+      "media": "playback"
+    },
+    "playback.resolve": {
+      "label": "播放取址",
+      "providers": [
+        "netease",
+        "kugou",
+        "bilibili",
+        "currenttv"
+      ],
+      "scope": "music.play",
+      "write": false,
+      "media": "playback"
+    },
+    "playback.video": {
+      "label": "影视分集播放",
+      "providers": [
+        "currenttv"
+      ],
+      "scope": "music.play",
+      "write": false,
+      "media": "playback"
+    },
+    "playback.mv": {
+      "label": "MV 取址",
+      "providers": [
+        "netease",
+        "kugou",
+        "bilibili"
+      ],
+      "scope": "music.play",
+      "write": false,
+      "media": "mv"
+    },
+    "playback.download": {
+      "label": "下载取址",
+      "providers": [
+        "netease"
+      ],
+      "scope": "music.download",
+      "write": false,
+      "media": "download"
+    },
+    "library.favorites": {
+      "label": "收藏",
+      "providers": [
+        "netease",
+        "kugou"
+      ],
+      "scope": "music.library.read",
+      "write": false,
+      "media": null
+    },
+    "library.favorite.status": {
+      "label": "查询收藏状态",
+      "providers": [
+        "kugou"
+      ],
+      "scope": "music.library.read",
+      "write": false,
+      "media": null
+    },
+    "library.favorite.set": {
+      "label": "修改收藏",
+      "providers": [
+        "netease",
+        "kugou"
+      ],
+      "scope": "music.library.write",
+      "write": true,
+      "media": null
+    },
+    "library.playlists": {
+      "label": "个人歌单",
+      "providers": [
+        "netease",
+        "kugou"
+      ],
+      "scope": "music.library.read",
+      "write": false,
+      "media": null
+    },
+    "library.playlist": {
+      "label": "个人歌单详情",
+      "providers": [
+        "netease",
+        "kugou"
+      ],
+      "scope": "music.library.read",
+      "write": false,
+      "media": null
+    },
+    "library.playlist.create": {
+      "label": "新建歌单",
+      "providers": [
+        "netease",
+        "kugou"
+      ],
+      "scope": "music.library.write",
+      "write": true,
+      "media": null
+    },
+    "library.playlist.edit": {
+      "label": "编辑歌单",
+      "providers": [
+        "netease",
+        "kugou"
+      ],
+      "scope": "music.library.write",
+      "write": true,
+      "media": null
+    },
+    "library.playlist.delete": {
+      "label": "删除歌单",
+      "providers": [
+        "netease",
+        "kugou"
+      ],
+      "scope": "music.library.write",
+      "write": true,
+      "media": null
+    },
+    "library.playlist.tracks": {
+      "label": "修改歌单曲目",
+      "providers": [
+        "netease",
+        "kugou"
+      ],
+      "scope": "music.library.write",
+      "write": true,
+      "media": null
+    },
+    "library.cloud": {
+      "label": "云盘曲库",
+      "providers": [
+        "netease",
+        "kugou"
+      ],
+      "scope": "music.cloud.read",
+      "write": false,
+      "media": "cloud"
+    },
+    "history.summary": {
+      "label": "听歌足迹",
+      "providers": [
+        "kugou"
+      ],
+      "scope": "music.history.read",
+      "write": false,
+      "media": null
+    },
+    "history.recent": {
+      "label": "最近播放",
+      "providers": [
+        "netease",
+        "kugou"
+      ],
+      "scope": "music.history.read",
+      "write": false,
+      "media": null
+    },
+    "history.record": {
+      "label": "记录播放进度",
+      "providers": [
+        "netease",
+        "kugou"
+      ],
+      "scope": "music.history.write",
+      "write": true,
+      "media": null
+    },
+    "roaming.songs": {
+      "label": "私人漫游",
+      "providers": [
+        "netease",
+        "kugou"
+      ],
+      "scope": "music.library.read",
+      "write": false,
+      "media": null
+    },
+    "roaming.stations": {
+      "label": "漫游电台",
+      "providers": [
+        "kugou"
+      ],
+      "scope": "music.library.read",
+      "write": false,
+      "media": null
+    },
+    "roaming.skip": {
+      "label": "隐藏漫游曲目",
+      "providers": [
+        "kugou"
+      ],
+      "scope": "music.library.write",
+      "write": true,
+      "media": null
+    }
+  }
+}

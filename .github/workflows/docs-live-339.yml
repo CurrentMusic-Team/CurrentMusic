@@ -1,0 +1,29 @@
+name: Build deployed API documentation
+on:
+  push:
+    branches: [ci/comment-blocks-docs-339]
+permissions:
+  contents: read
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: api-docs/package-lock.json
+      - run: python3 tools/check-open-source.py
+      - run: npm --prefix api-docs ci
+      - run: npm --prefix api-docs run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api-docs-live-337
+          path: api-docs/build/
+          retention-days: 3

@@ -1,0 +1,16 @@
+{
+  "contentFormat": "markdown",
+  "backendOperations": 337,
+  "upstreamPaths": 421,
+  "qqMusicOperations": 95,
+  "qqMusicApiVersion": "v3.3.6",
+  "sourceHashes": {
+    "backend/cm_server.py": "c4b2001ae2f4aa7b69c0bc9e38767046c0ba18ffacaae7d1b37d6d4628c6b41e",
+    "backend/cm_currenttv.py": "a52c8076a794026cd042005bbd7dcb7e26160a7e136b2c53c92e1214c813ee0d",
+    "backend/cm_ncm_registry.py": "bb0534c0d351a6bac0e6ec579342924ae1b95368c70d425af7fa7ec57be11886",
+    "backend/cm_qq_registry.py": "11bdc4e44ae38968efc820b866086e4d040c356ca363fceeb938e663b01ecfca",
+    "docs/api-endpoint-phase-map.csv": "b6bec3cbd48f6e2f037f7532f1f9c5dcf09dce9797380b138e5d63f86b7ae4cf"
+  },
+  "upstreamDocsSha256": "b50dfeec597d6d90f59a8e4cae4329925f27486225e8bc866e6e9ebe91ab2308",
+  "upstreamDocumentationIncluded": true
+}

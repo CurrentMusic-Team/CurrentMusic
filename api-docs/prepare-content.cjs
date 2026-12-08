@@ -8,7 +8,7 @@ const content = path.join(__dirname, '.generated/content');
 // a later build as obsolete pages or search results.
 for (const directory of [raw, content]) fs.rmSync(directory, {recursive:true, force:true});
 fs.mkdirSync(content,{recursive:true});
-cp.execFileSync('python3',[path.join(root,'tools/build-api-docs.py'),'--output',raw],{stdio:'inherit'});
+fs.cpSync(path.join(root,'ci-doc-content'),raw,{recursive:true});
 const sidebar = fs.readFileSync(path.join(raw,'_sidebar.md'),'utf8');
 const groups = [];
 for(const line of sidebar.split('\n')){

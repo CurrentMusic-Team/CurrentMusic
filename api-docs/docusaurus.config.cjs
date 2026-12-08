@@ -14,7 +14,7 @@ module.exports = {
     blog: false, theme: {customCss: require.resolve('./src/css/custom.css')},
   }]],
   themes: [['@easyops-cn/docusaurus-search-local', {
-    hashed: true, language: ['en','zh'], indexDocs: true, indexBlog: false, indexPages: true,
+    hashed: 'filename', language: ['en','zh'], indexDocs: true, indexBlog: false, indexPages: true,
     docsDir: '.generated/content', docsRouteBasePath: '/reference', highlightSearchTermsOnTargetPage: true,
   }]],
   themeConfig: {

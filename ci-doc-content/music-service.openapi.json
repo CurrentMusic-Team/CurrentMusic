@@ -1,0 +1,367 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "CurrentMusic Music Service",
+    "version": "1.0"
+  },
+  "paths": {
+    "/cm/music-service/descriptor": {
+      "get": {
+        "summary": "Service descriptor",
+        "responses": {
+          "200": {
+            "description": "JSON response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cm/music-service/connect": {
+      "get": {
+        "summary": "Service-operated connection page",
+        "responses": {
+          "200": {
+            "description": "Connection page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cm/music-service/v1/{operation}": {
+      "post": {
+        "summary": "Execute a registered music operation",
+        "description": "Use the provider, scope and confirmation rules in music-service-capabilities.json.",
+        "parameters": [
+          {
+            "name": "operation",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "playback.bangumi.qualities",
+                "playback.bangumi.resolve",
+                "catalog.danmaku",
+                "catalog.bangumi.search",
+                "catalog.bangumi.episodes",
+                "catalog.bangumi.danmaku",
+                "catalog.search",
+                "catalog.sources",
+                "catalog.track",
+                "catalog.podcast",
+                "discover.podcasts",
+                "catalog.video",
+                "catalog.album",
+                "catalog.artist",
+                "catalog.playlist",
+                "discover.hot",
+                "discover.suggest",
+                "discover.charts",
+                "discover.recommendations",
+                "discover.playlists",
+                "discover.playlist.categories",
+                "discover.playlist.directory",
+                "discover.new.songs",
+                "discover.artists",
+                "track.insights",
+                "track.lyrics",
+                "track.comments",
+                "track.comment.replies",
+                "track.comment.add",
+                "playback.qualities",
+                "playback.resolve",
+                "playback.video",
+                "playback.mv",
+                "playback.download",
+                "library.favorites",
+                "library.favorite.status",
+                "library.favorite.set",
+                "library.playlists",
+                "library.playlist",
+                "library.playlist.create",
+                "library.playlist.edit",
+                "library.playlist.delete",
+                "library.playlist.tracks",
+                "library.cloud",
+                "history.summary",
+                "history.recent",
+                "history.record",
+                "roaming.songs",
+                "roaming.stations",
+                "roaming.skip"
+              ]
+            }
+          }
+        ],
+        "security": [
+          {},
+          {
+            "passport": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "provider"
+                ],
+                "properties": {
+                  "provider": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "confirm": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "JSON response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unavailable or rejected operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "error"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cm/currenttv/capabilities": {
+      "get": {
+        "summary": "CurrentTV video platform capabilities",
+        "responses": {
+          "200": {
+            "description": "JSON response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cm/currenttv/v1/{operation}": {
+      "post": {
+        "summary": "Execute a CurrentTV catalogue or playback operation",
+        "description": "Catalogue calls are public. Playback requires a CurrentMusic session Bearer.",
+        "parameters": [
+          {
+            "name": "operation",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "catalog.sources",
+                "catalog.search",
+                "catalog.video",
+                "playback.video",
+                "playback.resolve"
+              ]
+            }
+          }
+        ],
+        "security": [
+          {},
+          {
+            "passport": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "JSON response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unavailable or rejected operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "error"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cm/currenttv/media/{ticket}/{index}": {
+      "get": {
+        "summary": "Read CurrentTV HLS media with an expiring resource ticket",
+        "parameters": [
+          {
+            "name": "ticket",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{32}$"
+            }
+          },
+          {
+            "name": "index",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4095
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Single byte range only"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HLS manifest or media"
+          },
+          "206": {
+            "description": "Partial media content"
+          },
+          "410": {
+            "description": "Expired ticket"
+          },
+          "416": {
+            "description": "Invalid range"
+          }
+        }
+      },
+      "head": {
+        "summary": "Read CurrentTV HLS media with an expiring resource ticket",
+        "parameters": [
+          {
+            "name": "ticket",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{32}$"
+            }
+          },
+          {
+            "name": "index",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4095
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Single byte range only"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HLS manifest or media"
+          },
+          "206": {
+            "description": "Partial media content"
+          },
+          "410": {
+            "description": "Expired ticket"
+          },
+          "416": {
+            "description": "Invalid range"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "passport": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  }
+}
