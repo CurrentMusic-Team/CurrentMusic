@@ -14,23 +14,37 @@ internal class OpenCtStore(context: Context, owner: Long) {
     }
     fun entry(kind: String, key: String): JSONObject? = state.optJSONObject(kind)?.optJSONObject(key)?.let { JSONObject(it.toString()) }
     fun list(kind: String): List<String> = (state.optJSONArray(kind) ?: JSONArray()).let { a -> (0 until a.length()).map(a::optString) }
+    // Parse once per preference change, rather than once for every streaming result or player event.
+    private var doubanCacheRaw: String? = null
+    private var doubanCache = JSONObject()
+    private fun doubanSubjects(): JSONObject {
+        val raw = prefs.getString("doubanSubjects", "{}").orEmpty()
+        if (raw != doubanCacheRaw) {
+            doubanCache = runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
+            doubanCacheRaw = raw
+        }
+        return doubanCache
+    }
     // Account-local metadata cache; source identities and viewing/sync records keep their existing format.
+    @Synchronized
     fun doubanSubject(key: String): CtVideo? = runCatching {
-        val cache = JSONObject(prefs.getString("doubanSubjects", "{}").orEmpty())
-        cache.optJSONObject(key)?.let(CtVideo::parse)
+        doubanSubjects().optJSONObject(key)?.let(CtVideo::parse)
     }.getOrNull()
+    @Synchronized
     fun rememberDoubanSubject(video: CtVideo): Boolean {
         if (video.source == "__live__" || video.source == CT_BILI_SOURCE) return false
         if (!(video.subjectSite == "douban" && video.subjectId.matches(Regex("[0-9]{1,12}"))) &&
             !(video.ratingSource == "豆瓣" && ctRatingValue(video.rating).isNotBlank())) return false
-        val cache = runCatching { JSONObject(prefs.getString("doubanSubjects", "{}").orEmpty()) }.getOrDefault(JSONObject())
+        val cache = doubanSubjects()
         val previous = cache.optJSONObject(video.key)?.let { JSONObject(it.toString()).apply { remove("at") } }
         val data = video.toJson()
         if (previous?.toString() == data.toString()) return false
         cache.put(video.key, data.put("at", System.currentTimeMillis()))
         cache.keys().asSequence().toList().sortedByDescending { cache.optJSONObject(it)?.optLong("at") ?: 0 }
             .drop(100).forEach(cache::remove)
-        prefs.edit().putString("doubanSubjects", cache.toString()).apply()
+        val raw = cache.toString()
+        prefs.edit().putString("doubanSubjects", raw).apply()
+        doubanCacheRaw = raw
         return true
     }
     fun setting(key: String, default: Boolean): Boolean = prefs.getBoolean(key, default)
