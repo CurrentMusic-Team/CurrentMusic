@@ -14,6 +14,25 @@ internal class OpenCtStore(context: Context, owner: Long) {
     }
     fun entry(kind: String, key: String): JSONObject? = state.optJSONObject(kind)?.optJSONObject(key)?.let { JSONObject(it.toString()) }
     fun list(kind: String): List<String> = (state.optJSONArray(kind) ?: JSONArray()).let { a -> (0 until a.length()).map(a::optString) }
+    // Account-local metadata cache; source identities and viewing/sync records keep their existing format.
+    fun doubanSubject(key: String): CtVideo? = runCatching {
+        val cache = JSONObject(prefs.getString("doubanSubjects", "{}").orEmpty())
+        cache.optJSONObject(key)?.let(CtVideo::parse)
+    }.getOrNull()
+    fun rememberDoubanSubject(video: CtVideo): Boolean {
+        if (video.source == "__live__" || video.source == CT_BILI_SOURCE) return false
+        if (!(video.subjectSite == "douban" && video.subjectId.matches(Regex("[0-9]{1,12}"))) &&
+            !(video.ratingSource == "豆瓣" && ctRatingValue(video.rating).isNotBlank())) return false
+        val cache = runCatching { JSONObject(prefs.getString("doubanSubjects", "{}").orEmpty()) }.getOrDefault(JSONObject())
+        val previous = cache.optJSONObject(video.key)?.let { JSONObject(it.toString()).apply { remove("at") } }
+        val data = video.toJson()
+        if (previous?.toString() == data.toString()) return false
+        cache.put(video.key, data.put("at", System.currentTimeMillis()))
+        cache.keys().asSequence().toList().sortedByDescending { cache.optJSONObject(it)?.optLong("at") ?: 0 }
+            .drop(100).forEach(cache::remove)
+        prefs.edit().putString("doubanSubjects", cache.toString()).apply()
+        return true
+    }
     fun setting(key: String, default: Boolean): Boolean = prefs.getBoolean(key, default)
     fun setSetting(key: String, value: Boolean) { prefs.edit().putBoolean(key, value).apply() }
     fun put(kind: String, key: String, data: JSONObject?) {

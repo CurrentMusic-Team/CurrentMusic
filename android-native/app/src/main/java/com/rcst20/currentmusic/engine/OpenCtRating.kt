@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 /** A separate score block: value first, source and voters alongside, no fabricated distribution. */
 @Composable
 internal fun CtDetailRatingSection(video: CtVideo, tv: OpenCtViewModel, onResolved: (CtVideo) -> Unit) {
-    var film by remember(video.key) { mutableStateOf(video) }
+    var film by remember(video.key) { mutableStateOf(tv.restoreSubject(video)) }
     var candidates by remember(video.key) { mutableStateOf(emptyList<CtVideo>()) }
     var loading by remember(video.key) { mutableStateOf(false) }
     var message by remember(video.key) { mutableStateOf<String?>(null) }
@@ -33,15 +33,17 @@ internal fun CtDetailRatingSection(video: CtVideo, tv: OpenCtViewModel, onResolv
         try {
             val resolved = tv.metadata.subject(subject, force = attempt > 0)
             film = ctWithSubject(film, resolved)
+            tv.rememberSubject(film)
             onResolved(film)
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { message = "豆瓣评分暂时无法更新" }
         finally { loading = false }
     }
     LaunchedEffect(video.key, video.year, video.subjectId, attempt) {
-        if (film.key != video.key) film = video
+        film = tv.restoreSubject(ctWithDoubanSubject(video, film))
+        onResolved(film)
         message = null
-        if (video.subjectSite == "douban" && video.subjectId.isNotBlank()) load(video)
+        if (film.subjectSite == "douban" && film.subjectId.isNotBlank()) load(film)
         else {
             loading = true
             try {
@@ -57,7 +59,12 @@ internal fun CtDetailRatingSection(video: CtVideo, tv: OpenCtViewModel, onResolv
     }
     // A later detail response may carry a source-side Douban score; keep it when no score was resolved yet.
     LaunchedEffect(video.rating, video.ratingSource, video.ratingCount) {
-        if (film.rating.isBlank() && video.rating.isNotBlank()) film = ctWithSubject(film, video)
+        if (video.rating.isNotBlank() && (film.rating.isBlank() ||
+                film.ratingSource != "豆瓣" && video.ratingSource == "豆瓣")) {
+            film = ctWithSubject(film, video)
+            tv.rememberSubject(film)
+            onResolved(film)
+        }
     }
     val score = ctRatingValue(film.rating)
     Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {

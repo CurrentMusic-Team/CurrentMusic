@@ -30,8 +30,21 @@ internal fun ctWithSubject(video: CtVideo, subject: CtVideo): CtVideo {
         ratingSource = if (scored) subject.ratingSource else video.ratingSource,
         ratingCount = if (scored) subject.ratingCount else video.ratingCount,
         summary = video.summary.ifBlank { subject.summary },
-        year = if (video.isCatalog) subject.year.ifBlank { video.year } else video.year,
+        year = video.year.ifBlank { subject.year },
         meta = if (video.isCatalog) subject.meta.ifBlank { video.meta } else video.meta)
+}
+
+/** Carry an already confirmed Douban identity across an explicit source choice, never across remakes. */
+internal fun ctWithDoubanSubject(video: CtVideo, subject: CtVideo?): CtVideo {
+    if (subject == null || video.source == CT_BILI_SOURCE || video.source == "__live__") return video
+    val identified = subject.subjectSite == "douban" && subject.subjectId.matches(Regex("[0-9]{1,12}"))
+    val scored = subject.ratingSource == "豆瓣" && ctRatingValue(subject.rating).isNotBlank()
+    if (!identified && !scored) return video
+    if (video.year.isNotBlank() && subject.year.isNotBlank() && video.year != subject.year) return video
+    if (video.key != subject.key && video.subjectSite == "douban" && subject.subjectSite == "douban" &&
+        video.subjectId.isNotBlank() && subject.subjectId.isNotBlank() && video.subjectId != subject.subjectId) return video
+    if (video.key != subject.key && !ctSameWork(subject, video)) return video
+    return ctWithSubject(video, if (scored) subject else subject.copy(rating = "", ratingCount = 0))
 }
 
 internal class OpenCtMetadata {

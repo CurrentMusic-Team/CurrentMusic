@@ -213,16 +213,17 @@ internal class OpenCtApi(private val root: HttpUrl = ROOT, transport: OkHttpClie
         val episodes = (0 until array.length()).map { array.optString(it) }.filter { it.toHttpUrlOrNull()?.let { u -> u.username.isEmpty() && u.password.isEmpty() } == true }
         val parsed = CtVideo.parse(info.put("sourceKey", video.source).put("vodId", video.id)
             .put("sourceName", source.value("name")).put("total", episodes.size))
-        val keepDouban = video.ratingSource == "豆瓣" && video.rating.isNotBlank()
-        val film = parsed.copy(
+        val compatible = (video.year.isBlank() || parsed.year.isBlank() || video.year == parsed.year)
+        val fallbackScore = parsed.rating.isBlank() && video.ratingSource != "豆瓣" && compatible
+        val inherited = ctWithDoubanSubject(parsed.copy(
+            rating = if (fallbackScore) video.rating else parsed.rating,
+            ratingSource = if (fallbackScore) video.ratingSource else parsed.ratingSource,
+            ratingCount = if (fallbackScore) video.ratingCount else parsed.ratingCount), video)
+        val film = inherited.copy(
             videoQuality = ctKnownLabel(parsed.videoQuality).ifBlank { video.videoQuality },
             audioQuality = ctKnownLabel(parsed.audioQuality).ifBlank { video.audioQuality },
-            rating = if (keepDouban) video.rating else parsed.rating.ifBlank { video.rating },
-            ratingSource = if (keepDouban) "豆瓣" else if (parsed.rating.isNotBlank()) parsed.ratingSource else video.ratingSource,
-            subjectId = video.subjectId.ifBlank { parsed.subjectId }, subjectSite = video.subjectSite.ifBlank { parsed.subjectSite },
-            year = parsed.year.ifBlank { video.year }, typeName = parsed.typeName.ifBlank { video.typeName },
-            ratingCount = if (keepDouban) video.ratingCount else if (parsed.ratingCount > 0) parsed.ratingCount else video.ratingCount,
-            summary = parsed.summary.ifBlank { video.summary })
+            year = inherited.year.ifBlank { video.year }, typeName = parsed.typeName.ifBlank { video.typeName },
+            summary = inherited.summary.ifBlank { video.summary })
         return CtDetail(film, episodes,
             android.text.Html.fromHtml(info.value("desc"), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim())
     }

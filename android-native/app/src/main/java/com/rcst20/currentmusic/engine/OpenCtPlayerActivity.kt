@@ -195,13 +195,16 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
             val currentVideo = existing?.getString("video")?.let { CtVideo.parse(JSONObject(it)) }
             if (currentVideo?.key != video.key || (selected >= 0 && connected.currentMediaItemIndex != selected) || retry > 0) {
                 val data = if (video.source == "__live__") CtDetail(video, listOf(launch.getStringExtra("live") ?: video.id), "") else tv.detail(video)
-                detail = data
+                detail = data; current = data.video
                 require(data.episodes.isNotEmpty()) { "该影片没有播放地址，请更换来源" }
                 val start = selected.coerceIn(0, data.episodes.lastIndex)
                 val items = data.episodes.mapIndexed { i, url -> ctMediaItem(data.video, url, i, owner) }
                 connected.setMediaItems(items, start, launch.getLongExtra("position", 0).coerceAtLeast(0)); connected.prepare(); connected.play()
             } else {
-                if (video.source != "__live__") detail = tv.detail(video)
+                if (video.source != "__live__") {
+                    val data = tv.detail(video)
+                    detail = data; current = data.video
+                }
                 connected.play()
             }
         } catch (e: CancellationException) { throw e }
@@ -214,7 +217,7 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
             override fun onEvents(player: Player, events: Player.Events) {
                 index = player.currentMediaItemIndex.coerceAtLeast(0); playing = player.isPlaying
                 loading = player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_IDLE && player.playerError == null
-                player.currentMediaItem?.mediaMetadata?.extras?.getString("video")?.let { raw -> current = runCatching { CtVideo.parse(JSONObject(raw)) }.getOrNull() }
+                player.currentMediaItem?.mediaMetadata?.extras?.getString("video")?.let { raw -> current = runCatching { tv.restoreSubject(CtVideo.parse(JSONObject(raw))) }.getOrNull() }
                 if (player.playbackState == Player.STATE_READY) error = null
                 info = ctPlaybackInfo(player)
             }
@@ -266,7 +269,7 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
                 title = current?.title ?: "OpenCT 播放", onBack = close,
                 modifier = Modifier.fillMaxWidth().then(if (fullscreen || pip) Modifier.weight(1f) else Modifier.aspectRatio(16f / 9)),
                 onFullscreen = { fullscreen = !fullscreen }, onPip = pictureInPicture, onEpisodes = { episodes = true },
-                onSwitchSource = { tv.switchIndex = index; tv.switchQuery = current?.title.orEmpty(); finish() },
+                onSwitchSource = { (detail?.video ?: current)?.let { tv.beginSourceSwitch(it, index); finish() } },
                 onRetry = {
                     val currentPlayer = player
                     if (currentPlayer?.isConnected == true && currentPlayer.currentMediaItem != null) {
@@ -284,7 +287,7 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
                 CtWatchInfo(video = current, detail = detail, index = index, isLive = isLive, info = info,
                     favorite = favorite, connected = player?.isConnected == true,
                     onFavorite = { current?.let { favorite = !favorite; tv.toggleFavorite(it) } },
-                    onSource = { current?.let { tv.switchIndex = index; tv.switchQuery = it.title; finish() } },
+                    onSource = { (detail?.video ?: current)?.let { tv.beginSourceSwitch(it, index); finish() } },
                     onEpisodes = { episodes = true }, onEpisode = { selected ->
                         player?.takeIf { it.isConnected }?.let { controller ->
                             if (controller.currentMediaItemIndex != selected) controller.seekTo(selected, 0)

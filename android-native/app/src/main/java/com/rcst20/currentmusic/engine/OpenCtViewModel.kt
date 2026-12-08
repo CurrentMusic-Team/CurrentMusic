@@ -61,6 +61,32 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
     var videoAutoplay: ((Boolean) -> Unit)? = null
     var switchQuery by androidx.compose.runtime.mutableStateOf("")
     var switchIndex = -1
+    var switchSubject: CtVideo? = null; private set
+    fun beginSourceSwitch(video: CtVideo, index: Int) {
+        val film = restoreSubject(video)
+        rememberSubject(film)
+        switchSubject = film; switchIndex = index; switchQuery = film.title
+    }
+    fun clearSourceSwitch() { switchSubject = null; switchIndex = -1; switchQuery = "" }
+    fun restoreSubject(video: CtVideo, selected: CtVideo? = null): CtVideo =
+        ctWithDoubanSubject(ctWithDoubanSubject(video, store?.doubanSubject(video.key)), selected)
+    fun rememberSubject(video: CtVideo) {
+        val s = store ?: return
+        val film = video
+        if (!(film.subjectSite == "douban" && film.subjectId.matches(Regex("[0-9]{1,12}"))) &&
+            !(film.ratingSource == "豆瓣" && ctRatingValue(film.rating).isNotBlank())) return
+        val cached = s.rememberDoubanSubject(film)
+        var updated = false
+        for (kind in listOf("favorites", "watch")) {
+            val row = s.entry(kind, film.key) ?: continue
+            val enriched = ctWithDoubanSubject(CtVideo.parse(row), film).toJson()
+            if (enriched.keys().asSequence().any { row.opt(it) != enriched.opt(it) }) {
+                enriched.keys().forEach { key -> row.put(key, enriched.opt(key)) }
+                s.put(kind, film.key, row); updated = true
+            }
+        }
+        if (updated) changed() else if (cached) _state.update { it.copy(revision = it.revision + 1) }
+    }
     fun pauseVideo() { videoPause?.invoke() }
     private var mutation = 0L
 
@@ -73,7 +99,7 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
         vault = if (owner > 0) SessionVault(getApplication(), "openct_session_$owner") else null
         session = vault?.read()
         pending = null; verifier = ""; mutation = 0
-        misses.clear(); quarantine.clear()
+        misses.clear(); quarantine.clear(); clearSourceSwitch()
         _state.value = CtState(owner = owner, connected = session != null,
             sync = if (session != null) "等待同步" else "尚未连接云同步")
     }
@@ -84,7 +110,7 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
     fun setSetting(name: String, value: Boolean) { store?.setSetting(name, value); if (name == "autoplayNext") videoAutoplay?.invoke(value); changed() }
     fun toggleFavorite(video: CtVideo) {
         val s = store ?: return
-        s.put("favorites", video.key, if (s.entry("favorites", video.key) == null) video.toJson() else null)
+        s.put("favorites", video.key, if (s.entry("favorites", video.key) == null) restoreSubject(video).toJson() else null)
         changed()
     }
     fun remove(kind: String, key: String) { store?.put(kind, key, null); changed() }
@@ -105,7 +131,7 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
     fun removeAdMark(key: String) { if (key.isNotBlank()) remove("adMarks", key) }
     fun record(video: CtVideo, index: Int, position: Long, duration: Long) {
         if (video.source == "__live__" || position < 0) return
-        store?.put("watch", video.key, video.toJson().put("index", index)
+        store?.put("watch", video.key, restoreSubject(video).toJson().put("index", index)
             .put("position", position / 1000).put("duration", duration.coerceAtLeast(0) / 1000))
         changed()
     }
@@ -316,7 +342,10 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
         val gen = generation
         val src = sources().firstOrNull { it.value("key") == video.source } ?: throw IOException("这个点播源已不可用，可按片名搜索其它来源")
         require(video.source != CT_BILI_SOURCE) { "B 站目录请在官方页面打开" }
-        return api.detail(video, src).also { ensureCurrent(gen) }
+        val detail = api.detail(restoreSubject(video), src)
+        ensureCurrent(gen)
+        rememberSubject(detail.video)
+        return detail
     }
     suspend fun biliEpisodes(seasonId: Int): List<CtBiliPart> = bili.episodes(seasonId)
     fun testSources(sources: List<JSONObject>) {

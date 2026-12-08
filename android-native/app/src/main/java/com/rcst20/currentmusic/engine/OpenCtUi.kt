@@ -56,6 +56,11 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
     }
     var tab by rememberSaveable { mutableStateOf(CtTab.HOME) }
     var route by rememberSaveable { mutableStateOf("") }
+    var searchSubjectRaw by rememberSaveable { mutableStateOf("") }
+    val searchSubject = remember(searchSubjectRaw) {
+        runCatching { CtVideo.parse(JSONObject(searchSubjectRaw)) }.getOrNull()
+    }
+    val clearSearchSubject = { searchSubjectRaw = ""; tv.clearSourceSwitch() }
     var details by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val selected = details.lastOrNull()
     val shellCover = remember(selected) {
@@ -66,15 +71,17 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
     var authMode by rememberSaveable { mutableStateOf(AuthMode.PASSWORD) }
     val saved = rememberSaveableStateHolder()
     val scope = rememberCoroutineScope()
-    val search: (String) -> Unit = { word -> route = "search"; details = emptyList(); if (word.isNotBlank()) tv.search(word) }
+    val search: (String) -> Unit = { word -> clearSearchSubject(); route = "search"; details = emptyList(); if (word.isNotBlank()) tv.search(word) }
     val open: (CtVideo) -> Unit = { video ->
-        val raw = video.toJson().toString()
+        val film = tv.restoreSubject(video, searchSubject.takeIf { route == "search" })
+        tv.rememberSubject(film)
+        val raw = film.toJson().toString()
         if (details.lastOrNull() != raw) details = details + raw
         profile = ""
     }
     val back: () -> Unit = { when { selected != null -> details = details.dropLast(1); profile.isNotBlank() -> profile = ""; else -> route = "" } }
     LaunchedEffect(state.owner) {
-        if (screenOwner != state.owner) { details = emptyList(); profile = ""; route = ""; screenOwner = state.owner }
+        if (screenOwner != state.owner) { details = emptyList(); profile = ""; route = ""; searchSubjectRaw = ""; screenOwner = state.owner }
         if (state.owner > 0) { runCatching { tv.sources() }.onFailure { tv.message(it.message) }; tv.syncNow() }
     }
     // Login and registration share the Current account. Offer CurrentTV cloud sync once per account,
@@ -88,7 +95,12 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
         tv.connect()
     }
     LaunchedEffect(tv.switchQuery) {
-        if (tv.switchQuery.isNotBlank()) { search(tv.switchQuery); tv.switchQuery = "" }
+        if (tv.switchQuery.isNotBlank()) {
+            val query = tv.switchQuery
+            searchSubjectRaw = tv.switchSubject?.toJson()?.toString().orEmpty()
+            route = "search"; details = emptyList(); profile = ""
+            tv.search(query); tv.switchQuery = ""
+        }
     }
     BackHandler(selected != null || route.isNotBlank() || profile.isNotBlank(), back)
     MaterialTheme(colorScheme = ctCinemaColors(dark), shapes = EngineShapes, typography = EngineTypography) {
@@ -134,14 +146,14 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
                         } else key(state.owner) {
                             when {
                                 selected != null -> {
-                                    val video = CtVideo.parse(JSONObject(selected))
+                                    val video = tv.restoreSubject(CtVideo.parse(JSONObject(selected)))
                                     if (video.source == CT_BILI_SOURCE) CtBiliBangumiPage(video, tv)
                                     else if (video.isCatalog) CtCatalogDetailPage(video, tv, open,
                                         onSources = { details = emptyList(); route = "sources" }, onSearch = search)
-                                    else CtDetailPage(video, tv, search)
+                                    else CtDetailPage(video, tv)
                                 }
                                 profile.isNotBlank() -> CtUserPage(profile, tv, open)
-                                route == "search" -> CtSearchPage(tv, open, sources = { route = "sources" })
+                                route == "search" -> CtSearchPage(tv, open, sources = { route = "sources" }, subject = searchSubject, clearSubject = clearSearchSubject)
                                 route == "sources" -> CtSourcesPage(tv)
                                 route == "live" -> CtLivePage(tv)
                                 route == "history" -> CtHistoryPage(tv, open)

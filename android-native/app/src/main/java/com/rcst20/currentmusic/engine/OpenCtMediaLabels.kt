@@ -53,11 +53,22 @@ internal data class CtSearchGroup(val id: String, val sources: List<CtVideo>, va
     val latencyMs get() = sources.mapNotNull { timings[it.source]?.takeIf { t -> t.ok }?.firstMs?.takeIf { ms -> ms > 0 } }.minOrNull()
     val video get() = sources.first()
     val sourceCount get() = sources.map { it.source }.distinct().size
-    // Keep the best source for playback, but surface a rating carried by any merged source.
-    val displayVideo get() = sources.firstOrNull { it.rating.isNotBlank() }
-        ?.takeIf { video.rating.isBlank() }
-        ?.let { rated -> video.copy(rating = rated.rating, ratingSource = rated.ratingSource, ratingCount = rated.ratingCount) }
-        ?: video
+    fun withDoubanSubject(selected: CtVideo): CtVideo {
+        val matches = sources.map { ctWithDoubanSubject(selected, it) }.filter { it != selected }
+        // An exact-title group can contain different editions; require one unambiguous identity.
+        if (matches.map { it.subjectId }.filter(String::isNotBlank).distinct().size > 1) return selected
+        return matches.firstOrNull { it.ratingSource == "豆瓣" && ctRatingValue(it.rating).isNotBlank() }
+            ?: matches.firstOrNull() ?: selected
+    }
+    // Selection and presentation carry the same confirmed identity, score and voter count.
+    val displayVideo get(): CtVideo {
+        val enriched = withDoubanSubject(video)
+        if (enriched != video || video.source == CT_BILI_SOURCE) return enriched
+        return sources.firstOrNull { it.rating.isNotBlank() && it.ratingSource != "豆瓣" }
+            ?.takeIf { video.rating.isBlank() }
+            ?.let { rated -> video.copy(rating = rated.rating, ratingSource = rated.ratingSource, ratingCount = rated.ratingCount) }
+            ?: video
+    }
 }
 
 /** Match the Web view: filter first, merge only identical trimmed titles, select one real source. */

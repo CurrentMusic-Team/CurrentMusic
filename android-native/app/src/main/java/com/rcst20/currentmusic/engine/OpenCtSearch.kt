@@ -26,7 +26,8 @@ import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun CtSearchPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit, sources: () -> Unit) {
+internal fun CtSearchPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit, sources: () -> Unit,
+    subject: CtVideo? = null, clearSubject: () -> Unit = {}) {
     val state by tv.state.collectAsStateWithLifecycle()
     var word by rememberSaveable { mutableStateOf(state.query) }
     val prefs = LocalContext.current.getSharedPreferences("engine_style", Context.MODE_PRIVATE)
@@ -62,12 +63,13 @@ internal fun CtSearchPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit, sources:
         }
     }
     val submit: (String) -> Unit = { query ->
+        clearSubject()
         word = query; source = ""; pickedId = null; candidates = emptyList()
         if (query.isNotBlank()) focus.clearFocus()
         tv.search(query)
     }
-    val rawResults = remember(state.videos, state.query, source, merge, sort, state.searching, state.timings) {
-        ctSearchGroups(state.videos, state.query, source, merge, sort, stableOrder = state.searching, timings = state.timings)
+    val rawResults = remember(state.videos, state.query, source, merge, sort, state.searching, state.timings, state.revision, subject) {
+        ctSearchGroups(state.videos.map { tv.restoreSubject(it, subject) }, state.query, source, merge, sort, stableOrder = state.searching, timings = state.timings)
     }
     // Append new groups during streaming; response arrivals never reshuffle existing cards.
     val streamingOrder = remember(state.query, source, merge) { linkedMapOf<String, Int>() }
@@ -77,14 +79,14 @@ internal fun CtSearchPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit, sources:
     } else rawResults
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(word, { value ->
-            word = value
+            clearSubject(); word = value
             if (value.isBlank()) { tv.resetSearch(); source = ""; pickedId = null }
         }, label = { Text("搜索影视") }, modifier = Modifier.fillMaxWidth().padding(horizontal = CtDimens.Page).focusRequester(focusRequester),
             singleLine = true, shape = RoundedCornerShape(18.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { submit(word) }),
             trailingIcon = { Row {
                 if (word.isNotEmpty()) IconButton(onClick = {
-                    word = ""; tv.resetSearch(); source = ""; pickedId = null; focusRequester.requestFocus()
+                    clearSubject(); word = ""; tv.resetSearch(); source = ""; pickedId = null; focusRequester.requestFocus()
                 }) { Icon(painterResource(R.drawable.ic_clear), "清空搜索") }
                 IconButton(onClick = { submit(word) }) { Icon(painterResource(R.drawable.ic_search), "搜索") }
             } })
@@ -143,7 +145,7 @@ internal fun CtSearchPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit, sources:
                         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         items(results, key = { it.id }) { group ->
                             CtPosterCard(group.displayVideo, {
-                                if (group.sources.size == 1) open(group.video) else pickedId = group.id
+                                if (group.sources.size == 1) open(group.withDoubanSubject(group.video)) else pickedId = group.id
                             }, Modifier.fillMaxWidth(), showSource = false, sourceCount = group.sourceCount,
                                 showQualities = group.video.source != CT_BILI_SOURCE)
                         }
@@ -171,7 +173,7 @@ internal fun CtSearchSourceSheet(group: CtSearchGroup, onSelect: (CtVideo) -> Un
                 Text("选择播放来源 · ${group.sourceCount} 个来源", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            items(group.sources, key = { it.key }) { video ->
+            items(group.sources.map(group::withDoubanSubject), key = { it.key }) { video ->
                 Card(onClick = { onSelect(video) }, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(ctSourceLabel(video.sourceName), style = MaterialTheme.typography.titleMedium)

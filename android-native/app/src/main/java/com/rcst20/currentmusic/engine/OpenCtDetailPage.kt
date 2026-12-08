@@ -23,7 +23,7 @@ import kotlinx.coroutines.CancellationException
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel, search: (String) -> Unit) {
+internal fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel) {
     val state by tv.state.collectAsStateWithLifecycle()
     var detail by remember(video.key) { mutableStateOf<CtDetail?>(null) }
     var error by remember(video.key) { mutableStateOf<String?>(null) }
@@ -49,7 +49,7 @@ internal fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel, search: (String) 
     val play: (Int, Long) -> Unit = { index, position ->
         if (count > 0) OpenCtPlayerActivity.open(context, film, index, position, state.owner)
     }
-    val changeSource = { tv.switchIndex = resume.first; search(film.title) }
+    val changeSource = { tv.beginSourceSwitch(film, resume.first) }
     val bottomSpace = with(LocalDensity.current) { footerHeight.toDp() + 24.dp }.coerceAtLeast(100.dp)
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomSpace),
