@@ -1,4 +1,5 @@
 """CurrentMusic 后端数据库层（sqlite3 标准库，WAL，按请求建连接）。"""
+from contextlib import closing
 import hashlib
 import hmac
 import json
@@ -18,6 +19,10 @@ DATA_DIR = os.environ.get("CM_DATA_DIR", os.path.join(ROOT, "data"))
 DB_PATH = os.environ.get("CM_DB", os.path.join(DATA_DIR, "cm.db"))
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS comment_blocks (
+  user_id INTEGER NOT NULL, blocked_id INTEGER NOT NULL,
+  created_at INTEGER NOT NULL, PRIMARY KEY(user_id, blocked_id)
+);
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   username TEXT UNIQUE NOT NULL,
@@ -2036,7 +2041,7 @@ def post_set_like(user_id, post_id, on):
         c.close()
 
 
-def post_comments_list(post_id, limit=100, *, after=0):
+def post_comments_list(post_id, limit=100, *, after=0, viewer_id=0):
     """帖子评论（时间升序）。回复带 replyTo（被回复评论 id + 作者昵称）；
     被回复的评论已被删除时 replyTo 为 null，该条按普通评论展示。"""
     c = connect()
@@ -2049,10 +2054,13 @@ def post_comments_list(post_id, limit=100, *, after=0):
             "FROM post_comments pc JOIN users u ON u.id = pc.user_id "
             "LEFT JOIN post_comments r ON r.id = pc.reply_to "
             "LEFT JOIN users ru ON ru.id = r.user_id "
-            "WHERE pc.post_id = ? AND pc.id > ? ORDER BY pc.id ASC LIMIT ?",
-            (int(post_id), int(after), int(limit))).fetchall()
+            "WHERE pc.post_id = ? AND pc.id > ? AND NOT EXISTS "
+            "(SELECT 1 FROM comment_blocks b WHERE b.user_id=? AND b.blocked_id=pc.user_id) "
+            "ORDER BY pc.id ASC LIMIT ?",
+            (int(post_id), int(after), int(viewer_id), int(limit))).fetchall()
     finally:
         c.close()
+    blocked = {row["id"] for row in comment_blocks_list(viewer_id)} if viewer_id else set()
     return [{
         "id": r["id"], "postId": r["post_id"], "content": r["content"], "createdAt": r["created_at"],
         "author": {"id": r["user_id"], "nickname": r["nickname"], "avatar": r["avatar"],
@@ -2061,7 +2069,7 @@ def post_comments_list(post_id, limit=100, *, after=0):
                    "isOwner": bool(r["is_owner"]),
                    "title": r["title"] or ""},
         "replyTo": ({"id": r["_rid"], "userId": r["_ruid"], "nickname": r["_rnick"] or ""}
-                    if r["_rid"] else None),
+                    if r["_rid"] and r["_ruid"] not in blocked else None),
     } for r in rows]
 
 
@@ -3378,3 +3386,26 @@ def ann_update(aid, **fields):
         return cur.rowcount > 0
     finally:
         conn.close()
+
+
+def comment_blocks_list(user_id):
+    with closing(connect()) as conn:
+        rows = conn.execute(
+            f"SELECT u.id, {PUBLIC_NICKNAME} AS nickname, u.avatar FROM comment_blocks b "
+            "JOIN users u ON u.id=b.blocked_id WHERE b.user_id=? ORDER BY b.created_at DESC, u.id",
+            (int(user_id),)).fetchall()
+    return [dict(row) for row in rows]
+
+
+def comment_block_set(user_id, blocked_id, blocked):
+    if user_id == blocked_id:
+        raise ValueError("不能拉黑自己")
+    with closing(connect()) as conn:
+        if blocked:
+            if not conn.execute("SELECT 1 FROM users WHERE id=?", (blocked_id,)).fetchone():
+                raise ValueError("用户不存在")
+            conn.execute("INSERT OR IGNORE INTO comment_blocks VALUES (?,?,?)",
+                         (user_id, blocked_id, int(time.time())))
+        else:
+            conn.execute("DELETE FROM comment_blocks WHERE user_id=? AND blocked_id=?", (user_id, blocked_id))
+        conn.commit()

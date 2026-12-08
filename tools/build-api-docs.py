@@ -39,6 +39,7 @@ MUSIC_PLATFORM_GUIDES = {
     'currenttv': ('currenttv-api', 'CurrentTV 影视 API'),
 }
 GUIDES = {
+    'comment-blocks-api': '帖子评论黑名单',
     'community-api': '个人主页、横幅与帖子',
     'user-levels-api': '用户等级、试炼与发现排序',
     'admin-overview-api': '管理台用户来源统计',
