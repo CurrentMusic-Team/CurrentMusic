@@ -70,6 +70,12 @@ jobs:
         run: npm --prefix api-docs run build
         env:
           NCM_API_DIR: /tmp/currentmusic-no-upstream
+      - name: 保存文档部署产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-docs-site
+          path: api-docs/build/
+          retention-days: 3
   secrets:
     name: 敏感信息扫描
     runs-on: ubuntu-latest

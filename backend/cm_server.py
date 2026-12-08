@@ -3567,6 +3567,9 @@ def route(handler, method):
             ("GET", "/posts/{id}", "可选登录", "单条帖子详情，返回与列表一致的帖子结构"),
             ("DELETE", "/posts/{id}", "Bearer", "删除帖子（作者或管理员）"),
             ("POST", "/posts/{id}/like", "Bearer", "点赞动态"),
+            ("GET", "/profile/comment-blocks", "Bearer", "读取当前账号的帖子评论黑名单。"),
+            ("PUT", "/profile/comment-blocks/{id}", "Bearer", "幂等拉黑评论作者，不通知对方。"),
+            ("DELETE", "/profile/comment-blocks/{id}", "Bearer", "幂等移出评论黑名单。"),
             ("GET", "/posts/{id}/comments", "公开", "升序读取帖子评论，after 与 limit 启用游标分页，评论含 author 和 replyTo"),
             ("POST", "/posts/{id}/comments", "Bearer", "发评论 {content≤500字, replyTo?: 被回复评论id（须属同一帖子）}；DELETE /posts/comments/{id} 删除（本人或管理员）"),
             ("GET", "/plays/recent", "Bearer", "最近播放"),
@@ -4941,13 +4944,29 @@ def route(handler, method):
             raise ApiError(404, "帖子不存在")
         return jresp(handler, 200, {"likeCount": n})
 
+    if path == "/profile/comment-blocks" and method == "GET":
+        u = require_user(handler, allow_query=False)
+        return jresp(handler, 200, {"users": cm_db.comment_blocks_list(u["id"])}, cache_control="no-store")
+
+    block_match = re.fullmatch(r"/profile/comment-blocks/([1-9]\d*)", path)
+    if block_match and method in ("PUT", "DELETE"):
+        u = require_user(handler, allow_query=False)
+        target = _community_id(block_match.group(1))
+        try:
+            cm_db.comment_block_set(u["id"], target, method == "PUT")
+        except ValueError as error:
+            raise ApiError(400, str(error))
+        return jresp(handler, 200, {"ok": True}, cache_control="no-store")
+
     m = re.fullmatch(r"/posts/(\d+)/comments", path)
     if m and method == "GET":
         pid = _community_id(m.group(1))
+        viewer = optional_user(handler)
+        viewer_id = viewer["id"] if viewer else 0
         after = q.get("after")
         limit = q.get("limit")
         if after is None and limit is None:
-            return jresp(handler, 200, {"comments": cm_db.post_comments_list(pid)})
+            return jresp(handler, 200, {"comments": cm_db.post_comments_list(pid, viewer_id=viewer_id)}, cache_control="no-store")
         try:
             cursor = int(after or 0)
             size = int(limit or 30)
@@ -4955,7 +4974,7 @@ def route(handler, method):
                 raise ValueError
         except ValueError:
             raise ApiError(400, "评论分页参数无效")
-        comments = cm_db.post_comments_list(pid, limit=size + 1, after=cursor)
+        comments = cm_db.post_comments_list(pid, limit=size + 1, after=cursor, viewer_id=viewer_id)
         return jresp(handler, 200, {
             "comments": comments[:size],
             "nextAfter": comments[size - 1]["id"] if len(comments) > size else None,
