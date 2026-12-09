@@ -141,8 +141,17 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
     val epId = detail?.episodes?.getOrNull(index)?.biliEpId ?: 0
     val biliInfo = biliRows[epId]
     var chooseQuality by remember { mutableStateOf(false) }
+    var showBiliAccount by remember { mutableStateOf(false) }
+    var directBeforeSheet by remember { mutableStateOf(state.biliLocalConnected && state.biliDirectPreferred) }
     var selectedQuality by remember(current?.key) { mutableStateOf(tv.biliQuality) }
     LaunchedEffect(chooseQuality) { if (chooseQuality) selectedQuality = tv.biliQuality }
+    val reloadBiliStream = {
+        error = null
+        val currentPlayer = player
+        if (currentPlayer?.isConnected == true && currentPlayer.currentMediaItem != null) {
+            tv.selectBiliQuality(tv.biliQuality)
+        } else retry++
+    }
     val close = { if (fullscreen && !pip) fullscreen = false else finish() }
     BackHandler(onBack = close)
     LaunchedEffect(state.owner) { if (state.owner != owner || state.owner <= 0) finish() }
@@ -304,7 +313,14 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
                 qualityLabel = if (isBili) biliInfo?.label?.ifBlank { "清晰度" } ?: "清晰度" else null,
                 onQuality = { chooseQuality = true },
                 onOfficial = if (isBili) ({ ctOpenBili(context, epId = epId.takeIf { it > 0 },
-                    seasonId = current?.id?.removePrefix("ss:")?.toLongOrNull()) }) else null)
+                    seasonId = current?.id?.removePrefix("ss:")?.toLongOrNull()) }) else null,
+                biliAccountLabel = if (isBili) {
+                    if (!state.biliLocalConnected || biliInfo?.errorCode == "bilibili_session_expired") "本机 B 站登录" else "切换通道"
+                } else null,
+                onBiliAccount = if (isBili) ({
+                    directBeforeSheet = state.biliLocalConnected && state.biliDirectPreferred
+                    showBiliAccount = true
+                }) else null)
             if (!pip && !fullscreen) Column(Modifier.fillMaxWidth().weight(1f)) {
                 CtWatchInfo(
                     video = current, detail = detail, index = index, isLive = isLive, info = info,
@@ -347,15 +363,22 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
             }
         }
         if (chooseQuality) GlassSheet(onDismissRequest = { chooseQuality = false }) {
+            val channelLabel = when (biliInfo?.transport) {
+                "direct" -> "本机直连"
+                "engine" -> "流声引擎"
+                else -> if (state.biliLocalConnected && state.biliDirectPreferred) "本机直连" else "流声引擎"
+            }
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(CtDimens.Page),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Column(Modifier.padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("选择清晰度", style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-                    biliInfo?.label?.takeIf(String::isNotBlank)?.let {
-                        Text("当前播放：$it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    val detailLine = listOfNotNull(
+                        "通道：$channelLabel",
+                        biliInfo?.label?.takeIf(String::isNotBlank)?.let { "当前：$it" }
+                    ).joinToString(" · ")
+                    Text(detailLine, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 CtRadioOptionRow(
                     title = "自动 · 最高可播",
@@ -375,8 +398,31 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
                 if (biliInfo?.levels.isNullOrEmpty()) {
                     CtMessage(biliInfo?.error ?: "读取播放信息后会显示可用清晰度。")
                 }
+                FilledTonalButton(
+                    onClick = {
+                        chooseQuality = false
+                        directBeforeSheet = state.biliLocalConnected && state.biliDirectPreferred
+                        showBiliAccount = true
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+                ) {
+                    Text(if (state.biliLocalConnected) "管理本机 B 站直连通道" else "绑定本机 B 站直连（解决地区限制）")
+                }
             }
         }
+        if (showBiliAccount) CtBiliAccountSheet(
+            tv = tv,
+            onDismiss = {
+                showBiliAccount = false
+                val directAfter = tv.state.value.biliLocalConnected && tv.state.value.biliDirectPreferred
+                if (directAfter != directBeforeSheet) reloadBiliStream()
+            },
+            onConnected = {
+                showBiliAccount = false
+                reloadBiliStream()
+            }
+        )
         if (danmakuSheet) CtDanmakuSheet(
             title = current?.title ?: "OpenCT",
             current = danmakuMatch,

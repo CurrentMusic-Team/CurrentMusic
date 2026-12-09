@@ -29,22 +29,86 @@ internal data class CtState(
     val busy: Boolean = false, val message: String? = null,
     val sync: String = "尚未连接云同步", val connected: Boolean = false,
     val consent: JSONObject? = null, val bangumiPlayback: Boolean = false, val biliNotice: String? = null, val sourceHealth: Map<String, String> = emptyMap(),
-    val syncKeys: List<String> = emptyList(), val timings: Map<String, CtSourceTiming> = emptyMap()
+    val syncKeys: List<String> = emptyList(), val timings: Map<String, CtSourceTiming> = emptyMap(),
+    val biliLocalConnected: Boolean = false, val biliLocalName: String = "",
+    val biliLocalVip: Boolean = false, val biliLocalVipLabel: String = "",
+    val biliDirectPreferred: Boolean = true
 )
 
 internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
     val api = OpenCtApi()
     val bili = OpenCtBiliApi.shared
     val metadata = OpenCtMetadata()
+    private val stylePrefs by lazy {
+        getApplication<Application>().getSharedPreferences("engine_style", android.content.Context.MODE_PRIVATE)
+    }
     private val _biliPlayback = MutableStateFlow<Map<Long, CtBiliPlayInfo>>(emptyMap())
     val biliPlayback = _biliPlayback.asStateFlow()
     @Volatile var biliQuality = "auto"; private set
     private val biliFailed = java.util.concurrent.ConcurrentHashMap<Long, Set<Int>>()
+    private val directTracks = java.util.concurrent.ConcurrentHashMap<String, CtBiliDirectTrack>()
+    private var biliAccountStore: OpenCtBiliAccountStore? = null
+    @Volatile private var biliAccount: CtBiliLocalAccount? = null
     var videoQuality: ((String) -> Unit)? = null
     fun resetBiliQuality() { biliQuality = "auto"; biliFailed.clear() }
     fun selectBiliQuality(value: String) {
         if (value != "auto" && value.toIntOrNull()?.takeIf { it > 0 } == null) return
         biliQuality = value; biliFailed.clear(); videoQuality?.invoke(value)
+    }
+    fun registerDirectTrack(token: String, track: CtBiliDirectTrack) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        directTracks.entries.removeIf { it.value.expiresAtMs <= now }
+        if (directTracks.size > 48) directTracks.clear()
+        directTracks[token] = track
+    }
+    fun directTrack(token: String): CtBiliDirectTrack? = directTracks[token]
+    fun shouldUseLocalBiliDirect(): Boolean = biliAccount != null && _state.value.biliDirectPreferred
+    fun canPlayBiliInApp(): Boolean = _state.value.bangumiPlayback || shouldUseLocalBiliDirect()
+    fun saveLocalBiliAccount(account: CtBiliLocalAccount) {
+        biliAccountStore?.save(account)
+        biliAccount = account
+        _biliPlayback.value = emptyMap()
+        _state.update {
+            it.copy(
+                biliLocalConnected = true,
+                biliLocalName = account.nickname,
+                biliLocalVip = account.isVip,
+                biliLocalVipLabel = account.vipLabel
+            )
+        }
+    }
+    fun reloadLocalBiliAccountFromVault() {
+        val loaded = biliAccountStore?.read()
+        biliAccount = loaded
+        _biliPlayback.value = emptyMap()
+        _state.update {
+            it.copy(
+                biliLocalConnected = loaded != null,
+                biliLocalName = loaded?.nickname.orEmpty(),
+                biliLocalVip = loaded?.isVip == true,
+                biliLocalVipLabel = loaded?.vipLabel.orEmpty()
+            )
+        }
+    }
+    suspend fun refreshLocalBiliAccount(): CtBiliLocalAccount {
+        val current = biliAccount ?: throw IOException("尚未绑定本机 B 站账号")
+        val refreshed = OpenCtBiliPassportClient.shared.refreshAccount(current)
+        saveLocalBiliAccount(refreshed)
+        return refreshed
+    }
+    fun clearLocalBiliAccount() {
+        biliAccountStore?.clear()
+        biliAccount = null
+        directTracks.clear()
+        _biliPlayback.value = emptyMap()
+        _state.update {
+            it.copy(biliLocalConnected = false, biliLocalName = "", biliLocalVip = false, biliLocalVipLabel = "")
+        }
+    }
+    fun setBiliDirectPreferred(enabled: Boolean) {
+        if (owner > 0) stylePrefs.edit().putBoolean("openct_bili_direct_preferred_$owner", enabled).apply()
+        _biliPlayback.value = emptyMap()
+        _state.update { it.copy(biliDirectPreferred = enabled) }
     }
     fun failBiliQuality(epId: Long): Boolean {
         if (biliQuality != "auto") return false
@@ -53,9 +117,41 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
         biliFailed[epId] = failed
         return current.levels.any { it.quality !in failed }
     }
-    suspend fun resolveBili(epId: Long, requested: String, expectedOwner: Long): String {
+    suspend fun resolveBili(epId: Long, requested: String, expectedOwner: Long): CtBiliResolved {
         if (expectedOwner <= 0 || owner != expectedOwner) throw IOException("账号已变化，请重新打开影片")
         val gen = generation
+        val local = biliAccount
+        if (local != null && _state.value.biliDirectPreferred) {
+            try {
+                val out = OpenCtBiliDirectResolver.shared.resolve(
+                    context = getApplication(),
+                    account = local,
+                    epId = epId,
+                    requested = requested,
+                    failedQualities = biliFailed[epId].orEmpty(),
+                    registerTrack = ::registerDirectTrack
+                )
+                ensureCurrent(gen)
+                _biliPlayback.update {
+                    it + (epId to CtBiliPlayInfo(out.levels, out.actualQuality, out.qualityLabel, transport = "direct"))
+                }
+                return CtBiliResolved.DirectManifest(out.xmlBytes)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val errCode = (e as? CtBiliDirectException)?.code.orEmpty()
+                if (gen == generation) {
+                    _biliPlayback.update { rows ->
+                        rows + (epId to (rows[epId] ?: CtBiliPlayInfo()).copy(
+                            error = e.message ?: "本机直连 B 站播放暂不可用",
+                            transport = "direct",
+                            errorCode = errCode
+                        ))
+                    }
+                }
+                throw e
+            }
+        }
         val account = client ?: throw IOException("请先登录流声账号")
         try {
             val caps = ctBiliCapabilities(getApplication()).put("epId", epId)
@@ -75,12 +171,17 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
             if (url == null || !url.isHttps || url.host != "music.20110208.xyz" || url.port != 443 ||
                 url.username.isNotBlank() || url.password.isNotBlank() || url.query != null || url.fragment != null ||
                 !Regex("/cm/bilibili/media/[A-Za-z0-9_-]{32}").matches(url.encodedPath)) throw IOException("番剧播放地址无效")
-            _biliPlayback.update { it + (epId to CtBiliPlayInfo(levels, media.optInt("quality"), media.value("qualityLabel"))) }
-            return url.toString()
+            _biliPlayback.update {
+                it + (epId to CtBiliPlayInfo(levels, media.optInt("quality"), media.value("qualityLabel"), transport = "engine"))
+            }
+            return CtBiliResolved.RemoteUrl(url.toString())
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
-            if (gen == generation) _biliPlayback.update { rows -> rows + (epId to
-                (rows[epId] ?: CtBiliPlayInfo()).copy(error = e.message ?: "B 站播放暂不可用")) }
+            val msg = e.message ?: "B 站播放暂不可用"
+            val errCode = if (msg.contains("地区")) "bilibili_region_restricted" else ""
+            if (gen == generation) _biliPlayback.update { rows ->
+                rows + (epId to (rows[epId] ?: CtBiliPlayInfo()).copy(error = msg, transport = "engine", errorCode = errCode))
+            }
             throw e
         }
     }
@@ -146,10 +247,21 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
         store = if (owner > 0) OpenCtStore(getApplication(), owner) else null
         vault = if (owner > 0) SessionVault(getApplication(), "openct_session_$owner") else null
         session = vault?.read()
+        biliAccountStore = if (owner > 0) OpenCtBiliAccountStore(getApplication(), owner) else null
+        biliAccount = biliAccountStore?.read()
+        val directPref = if (owner > 0) stylePrefs.getBoolean("openct_bili_direct_preferred_$owner", true) else true
         pending = null; verifier = ""; mutation = 0
-        misses.clear(); quarantine.clear(); clearSourceSwitch(); resetBiliQuality(); _biliPlayback.value = emptyMap()
-        _state.value = CtState(owner = owner, connected = session != null,
-            sync = if (session != null) "等待同步" else "尚未连接云同步")
+        misses.clear(); quarantine.clear(); directTracks.clear(); clearSourceSwitch(); resetBiliQuality(); _biliPlayback.value = emptyMap()
+        _state.value = CtState(
+            owner = owner,
+            connected = session != null,
+            sync = if (session != null) "等待同步" else "尚未连接云同步",
+            biliLocalConnected = biliAccount != null,
+            biliLocalName = biliAccount?.nickname.orEmpty(),
+            biliLocalVip = biliAccount?.isVip == true,
+            biliLocalVipLabel = biliAccount?.vipLabel.orEmpty(),
+            biliDirectPreferred = directPref
+        )
     }
     fun changed() { mutation++; _state.update { it.copy(revision = it.revision + 1) }; scheduleSync() }
     fun syncToken(): String = session ?: throw IOException("请先连接 CurrentTV 云同步")

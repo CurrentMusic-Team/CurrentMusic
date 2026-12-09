@@ -1,7 +1,8 @@
 @file:OptIn(
     androidx.media3.common.util.UnstableApi::class,
     androidx.media3.common.util.ExperimentalApi::class,
-    androidx.compose.foundation.ExperimentalFoundationApi::class
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class
 )
 package com.rcst20.currentmusic.engine
 
@@ -49,7 +50,8 @@ internal fun OpenCtVideoStage(
     danmaku: List<CtDanmakuItem> = emptyList(), danmakuEnabled: Boolean = false,
     danmakuOffsetMs: Long = 0, danmakuError: String? = null,
     onDanmaku: () -> Unit = {}, onAdMarks: () -> Unit = {},
-    qualityLabel: String? = null, onQuality: () -> Unit = {}, onOfficial: (() -> Unit)? = null
+    qualityLabel: String? = null, onQuality: () -> Unit = {}, onOfficial: (() -> Unit)? = null,
+    biliAccountLabel: String? = null, onBiliAccount: (() -> Unit)? = null
 ) {
     var controls by remember { mutableStateOf(true) }
     var activity by remember { mutableIntStateOf(0) }
@@ -181,9 +183,12 @@ internal fun OpenCtVideoStage(
                     if (error != null) OpenCtVideoOverlay(Modifier.align(Alignment.Center).padding(16.dp)) {
                         Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(error, color = Color.White)
-                            Row {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
                                 TextButton(onClick = onRetry) { Text("重试") }
                                 if (!isLive) TextButton(onClick = onSwitchSource) { Text("换源") }
+                                if (biliAccountLabel != null && onBiliAccount != null) {
+                                    TextButton(onClick = onBiliAccount) { Text(biliAccountLabel) }
+                                }
                                 onOfficial?.let { action -> TextButton(onClick = action) { Text("官方打开") } }
                             }
                         }

@@ -5,10 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.media.MediaCodecList
 import android.net.Uri
+import android.os.SystemClock
 import android.view.Display
 import android.view.WindowManager
+import androidx.media3.datasource.ByteArrayDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import java.io.IOException
 import kotlinx.coroutines.*
@@ -16,8 +19,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class CtBiliQuality(val quality: Int, val label: String)
-internal data class CtBiliPlayInfo(val levels: List<CtBiliQuality> = emptyList(), val actual: Int = 0,
-    val label: String = "", val error: String? = null)
+internal data class CtBiliPlayInfo(
+    val levels: List<CtBiliQuality> = emptyList(),
+    val actual: Int = 0,
+    val label: String = "",
+    val error: String? = null,
+    val transport: String = "",
+    val errorCode: String = ""
+)
 
 @Suppress("DEPRECATION")
 internal fun ctBiliCapabilities(context: Context): JSONObject {
@@ -54,33 +63,103 @@ internal fun ctOpenBili(context: Context, seasonId: Long? = null, epId: Long? = 
         .onFailure { android.widget.Toast.makeText(context, "没有可打开 B 站链接的应用", android.widget.Toast.LENGTH_SHORT).show() }
 }
 
-/** Only the opaque engine ticket reaches Media3; account credentials stay in AccountClient. */
-internal class CtBiliDataSource(private val upstream: DataSource, private val tv: OpenCtViewModel) : DataSource {
+/**
+ * Bridges openct-bili:// (episode resolution) and openct-bili-media:// (direct CDN tracks without cookies).
+ * Account credentials stay in AccountClient / SessionVault and are never sent to media CDNs.
+ */
+internal class CtBiliDataSource(
+    private val upstream: DataSource,
+    private val biliMediaUpstream: DataSource,
+    private val tv: OpenCtViewModel
+) : DataSource {
     @Volatile private var resolving: Job? = null
-    override fun addTransferListener(listener: TransferListener) = upstream.addTransferListener(listener)
+    private var active: DataSource? = null
+    private val listeners = mutableListOf<TransferListener>()
+
+    override fun addTransferListener(listener: TransferListener) {
+        listeners.add(listener)
+        upstream.addTransferListener(listener)
+        biliMediaUpstream.addTransferListener(listener)
+    }
+
     override fun open(dataSpec: DataSpec): Long {
         val uri = dataSpec.uri
-        val selected = if (uri.scheme == "openct-bili") {
-            val ep = uri.path?.removePrefix("/")?.toLongOrNull()
-            val owner = uri.getQueryParameter("owner")?.toLongOrNull()
-            val quality = uri.getQueryParameter("quality") ?: "auto"
-            if (uri.host != "episode" || ep == null || ep <= 0 || owner == null) throw IOException("番剧播放引用无效")
-            try {
-                val url = runBlocking(Dispatchers.IO) {
-                    resolving = coroutineContext[Job]
-                    withTimeout(35_000) { tv.resolveBili(ep, quality, owner) }
+        return when (uri.scheme) {
+            "openct-bili" -> {
+                val ep = uri.path?.removePrefix("/")?.toLongOrNull()
+                val owner = uri.getQueryParameter("owner")?.toLongOrNull()
+                val quality = uri.getQueryParameter("quality") ?: "auto"
+                if (uri.host != "episode" || ep == null || ep <= 0 || owner == null) throw IOException("番剧播放引用无效")
+                val resolved = try {
+                    runBlocking(Dispatchers.IO) {
+                        resolving = coroutineContext[Job]
+                        withTimeout(35_000) { tv.resolveBili(ep, quality, owner) }
+                    }
+                } catch (e: Exception) {
+                    throw IOException(e.message ?: "番剧播放未完成，请查看播放提示", e)
+                } finally {
+                    resolving = null
                 }
-                dataSpec.withUri(Uri.parse(url))
-            } catch (e: Exception) { throw IOException("番剧播放未完成，请查看播放提示", e) }
-            finally { resolving = null }
-        } else dataSpec
-        return upstream.open(selected)
+                when (resolved) {
+                    is CtBiliResolved.RemoteUrl -> {
+                        active = upstream
+                        upstream.open(dataSpec.withUri(Uri.parse(resolved.url)))
+                    }
+                    is CtBiliResolved.DirectManifest -> {
+                        val mem = ByteArrayDataSource(resolved.xmlBytes)
+                        listeners.forEach(mem::addTransferListener)
+                        active = mem
+                        mem.open(dataSpec)
+                    }
+                }
+            }
+            "openct-bili-media" -> {
+                val token = uri.path?.removePrefix("/").orEmpty()
+                val track = tv.directTrack(token)
+                if (track == null || SystemClock.elapsedRealtime() >= track.expiresAtMs) {
+                    throw HttpDataSource.InvalidResponseCodeException(410, "Expired", null, emptyMap(), dataSpec, ByteArray(0))
+                }
+                var lastError: IOException? = null
+                for (candidate in track.urls) {
+                    if (!OpenCtBiliDirectResolver.isAllowedBiliMediaUrl(candidate)) continue
+                    try {
+                        active = biliMediaUpstream
+                        return biliMediaUpstream.open(dataSpec.withUri(Uri.parse(candidate)))
+                    } catch (e: IOException) {
+                        runCatching { biliMediaUpstream.close() }
+                        active = null
+                        lastError = e
+                    }
+                }
+                throw lastError ?: IOException("B 站媒体流连接失败")
+            }
+            else -> {
+                active = upstream
+                upstream.open(dataSpec)
+            }
+        }
     }
-    override fun read(buffer: ByteArray, offset: Int, length: Int) = upstream.read(buffer, offset, length)
-    override fun getUri(): Uri? = upstream.uri
-    override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
-    override fun close() { resolving?.cancel(); upstream.close() }
-    class Factory(private val upstream: DataSource.Factory, private val tv: OpenCtViewModel) : DataSource.Factory {
-        override fun createDataSource(): DataSource = CtBiliDataSource(upstream.createDataSource(), tv)
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+        (active ?: upstream).read(buffer, offset, length)
+
+    override fun getUri(): Uri? = active?.uri
+
+    override fun getResponseHeaders(): Map<String, List<String>> = active?.responseHeaders ?: emptyMap()
+
+    override fun close() {
+        resolving?.cancel()
+        val current = active
+        active = null
+        current?.close()
+    }
+
+    class Factory(
+        private val upstream: DataSource.Factory,
+        private val biliMediaUpstream: DataSource.Factory,
+        private val tv: OpenCtViewModel
+    ) : DataSource.Factory {
+        override fun createDataSource(): DataSource =
+            CtBiliDataSource(upstream.createDataSource(), biliMediaUpstream.createDataSource(), tv)
     }
 }

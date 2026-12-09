@@ -29,6 +29,7 @@
             <intent-filter><action android:name="androidx.media3.session.MediaSessionService" /></intent-filter>
         </service>
         <activity android:name=".DocumentationActivity" android:exported="false" />
+        <activity android:name=".OpenCtBiliLoginActivity" android:exported="false" />
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.updates" android:exported="false"
             android:grantUriPermissions="true">

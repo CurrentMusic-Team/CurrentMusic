@@ -37,7 +37,11 @@ class OpenCtPlaybackService : MediaSessionService() {
         tv = ViewModelProvider(app, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[OpenCtViewModel::class.java]
         val http = DefaultHttpDataSource.Factory().setUserAgent("OpenCT/1 Android")
             .setConnectTimeoutMs(15_000).setReadTimeoutMs(25_000).setAllowCrossProtocolRedirects(false)
-        val player = ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, CtBiliDataSource.Factory(http, tv))))
+        val biliMediaHttp = DefaultHttpDataSource.Factory().setUserAgent(CT_BILI_WEB_UA)
+            .setDefaultRequestProperties(mapOf("Referer" to "https://www.bilibili.com/", "Origin" to "https://www.bilibili.com"))
+            .setConnectTimeoutMs(15_000).setReadTimeoutMs(25_000).setAllowCrossProtocolRedirects(false)
+        val player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, CtBiliDataSource.Factory(http, biliMediaHttp, tv))))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL).build()
         fun reloadBili(quality: String? = null) {
@@ -74,8 +78,10 @@ class OpenCtPlaybackService : MediaSessionService() {
                 if (ep <= 0) return
                 var cause: Throwable? = error
                 var expired = false
+                val isDirect = tv.biliPlayback.value[ep]?.transport == "direct"
                 while (cause != null) {
-                    if (cause is HttpDataSource.InvalidResponseCodeException && cause.responseCode == 410) expired = true
+                    if (cause is HttpDataSource.InvalidResponseCodeException &&
+                        (cause.responseCode == 410 || (cause.responseCode == 403 && isDirect))) expired = true
                     cause = cause.cause
                 }
                 val decoding = error.errorCode in setOf(PlaybackException.ERROR_CODE_DECODING_FAILED,

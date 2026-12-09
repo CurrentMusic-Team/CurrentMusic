@@ -31,6 +31,7 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
     var confirm by rememberSaveable { mutableStateOf("") }
     var public by remember { mutableStateOf<Boolean?>(null) }
     var privacyBusy by remember { mutableStateOf(false) }
+    var showBiliAccount by remember { mutableStateOf(false) }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
             val raw = tv.store?.export().orEmpty()
@@ -99,6 +100,13 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
                     CtSettingsDivider()
                     CtSettingsRow("断开云同步", "保留此账号的本机数据", R.drawable.ic_link) { confirm = "disconnect" }
                 }
+                CtSettingsDivider()
+                val biliDesc = if (state.biliLocalConnected) {
+                    val vip = state.biliLocalVipLabel.ifBlank { if (state.biliLocalVip) "大会员" else "普通账号" }
+                    val mode = if (state.biliDirectPreferred) "本机直连优先" else "流声引擎优先"
+                    "已绑定 ${state.biliLocalName}（$vip）· $mode"
+                } else "扫码或网页登录自己的 B 站账号，用手机本地网络直连播番"
+                CtSettingsRow("哔哩哔哩本机直连", biliDesc, R.drawable.ic_qr) { showBiliAccount = true }
             }
         }
         if (state.message != null || status != null) item(key = "status") {
@@ -168,11 +176,12 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
             }
         }
         item(key = "notice") {
-            Text("B 站目录和播放由流声引擎提供；地区、会员或 DRM 限制会提示并提供官方入口。内容由已配置的第三方来源提供，可用性与清晰度取决于实际片源。请遵守来源许可与当地法律。",
+            Text("B 站目录由流声引擎提供；播放可走流声引擎或使用已绑定的本机 B 站账号直连（凭据仅加密保存在本机，不上传服务器）。地区、会员或 DRM 限制会提示并提供官方入口。内容由已配置的第三方来源提供，请遵守来源许可与当地法律。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
         }
     }
+    if (showBiliAccount) CtBiliAccountSheet(tv, onDismiss = { showBiliAccount = false })
     if (importText) AlertDialog(onDismissRequest = { importText = false }, title = { Text("导入 CurrentTV / OpenCT 数据") }, text = {
         Column { Text("与当前账号的数据合并，同一条记录以导入内容为准。")
             OutlinedTextField(text, { if (it.length <= 4_000_000) text = it }, label = { Text("备份 JSON") }, minLines = 4, maxLines = 8)
