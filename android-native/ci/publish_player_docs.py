@@ -23,8 +23,10 @@ def atomic_copy(source, target):
         Path(name).unlink(missing_ok=True)
 
 
-def publish(source, target):
-    chapters = ('guide-bilibili-lyrics-api', 'guide-lyrics-api')
+def publish(source, target, chapters=('guide-bilibili-lyrics-api', 'guide-lyrics-api')):
+    allowed = {'guide-bilibili-lyrics-api', 'guide-lyrics-api', 'guide-bilibili-api'}
+    if not chapters or any(chapter not in allowed for chapter in chapters):
+        raise ValueError('Unsupported documentation chapter')
     pages = [source / 'reference' / chapter / 'index.html' for chapter in chapters]
     if not all(page.is_file() and not page.is_symlink() for page in pages):
         raise ValueError('CI build does not contain all player chapters')
@@ -43,12 +45,13 @@ def publish(source, target):
                 atomic_copy(resource, existing)
     for page in pages:
         atomic_copy(page, target / page.relative_to(source))
-    print('Published player lyric chapters and immutable assets; other live indexes/pages preserved')
+    print('Published selected chapters and immutable assets; other live indexes/pages preserved')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('source', type=Path)
     parser.add_argument('--target', required=True, type=Path)
+    parser.add_argument('--chapter', action='append', choices=['guide-bilibili-lyrics-api', 'guide-lyrics-api', 'guide-bilibili-api'])
     args = parser.parse_args()
-    publish(args.source, args.target)
+    publish(args.source, args.target, tuple(args.chapter) if args.chapter else ('guide-bilibili-lyrics-api', 'guide-lyrics-api'))

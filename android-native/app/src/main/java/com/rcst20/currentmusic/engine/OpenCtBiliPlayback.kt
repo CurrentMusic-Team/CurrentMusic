@@ -30,7 +30,7 @@ internal fun ctBiliCapabilities(context: Context): JSONObject {
             if (info.supportedTypes.any { it.equals("video/dolby-vision", true) }) dolbyVisionDecoder = true
             info.supportedTypes.forEach { type -> types[type]?.let { family ->
                 runCatching {
-                    val video = info.getCapabilitiesForType(type).videoCapabilities
+                    val video = info.getCapabilitiesForType(type).videoCapabilities ?: return@runCatching
                     codecs.add(family)
                     maxWidth = maxOf(maxWidth, video.supportedWidths.upper)
                     maxHeight = maxOf(maxHeight, video.supportedHeights.upper)
@@ -40,7 +40,7 @@ internal fun ctBiliCapabilities(context: Context): JSONObject {
     }
     if (codecs.isEmpty()) codecs.add("avc")
     val hdr = runCatching {
-        (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.hdrCapabilities.supportedHdrTypes.toList()
+        (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.hdrCapabilities?.supportedHdrTypes?.toList().orEmpty()
     }.getOrDefault(emptyList())
     return json("codecs" to JSONArray(codecs.toList()), "maxWidth" to maxWidth.coerceIn(1920, 16384),
         "maxHeight" to maxHeight.coerceIn(1080, 16384),
