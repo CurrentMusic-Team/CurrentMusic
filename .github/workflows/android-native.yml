@@ -52,7 +52,7 @@ jobs:
           printf '%s' "$ENGINE_KEYSTORE_B64" | base64 --decode > "$signing_dir/release.p12"
           unset ENGINE_KEYSTORE_B64
           export ENGINE_KEYSTORE_FILE="$signing_dir/release.p12"
-          ./gradlew --no-daemon :app:assembleRelease
+          ./gradlew --no-daemon --info :app:assembleRelease
       - name: 准备 APK 产物
         run: |
           apk=app/build/outputs/apk/release/app-release.apk
