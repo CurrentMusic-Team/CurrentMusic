@@ -99,6 +99,9 @@ internal class EngineApi(
         .followSslRedirects(false)
         .callTimeout(32, TimeUnit.SECONDS)
         .build()
+    private val bangumiHttp = http.newBuilder()
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
     private val importHttp = http.newBuilder()
         .readTimeout(65, TimeUnit.SECONDS)
         .callTimeout(75, TimeUnit.SECONDS)
@@ -134,7 +137,11 @@ internal class EngineApi(
         }.build()
 
         return suspendCancellableCoroutine { continuation ->
-            val client = if (path == "/library/v2/playlists/import") importHttp else http
+            val client = when (path) {
+                "/library/v2/playlists/import" -> importHttp
+                "/bilibili/v1/playback.bangumi.qualities", "/bilibili/v1/playback.bangumi.resolve" -> bangumiHttp
+                else -> http
+            }
             val call = client.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
