@@ -49,56 +49,100 @@ internal fun ctPlaybackInfo(player: Player): CtPlaybackFormat {
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-internal fun CtWatchInfo(video: CtVideo?, detail: CtDetail?, index: Int, isLive: Boolean,
+internal fun CtWatchInfo(
+    video: CtVideo?, detail: CtDetail?, index: Int, isLive: Boolean,
     info: CtPlaybackFormat, favorite: Boolean, connected: Boolean, onFavorite: () -> Unit,
     onSource: () -> Unit, onEpisodes: () -> Unit, onEpisode: (Int) -> Unit,
     danmakuEnabled: Boolean = false, adMarkCount: Int = 0,
-    onDanmaku: () -> Unit = {}, onAdMarks: () -> Unit = {}) {
+    onDanmaku: () -> Unit = {}, onAdMarks: () -> Unit = {},
+    qualityLabel: String? = null, onQuality: () -> Unit = {}, onOfficial: (() -> Unit)? = null
+) {
     val count = detail?.episodes?.size ?: 0
     val film = detail?.video ?: video
     Box(Modifier.fillMaxWidth().fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp)) {
+        LazyColumn(
+            Modifier.widthIn(max = 760.dp).fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
             item(key = "title") {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(film?.title ?: "OpenCT 播放", style = MaterialTheme.typography.headlineSmall.copy(fontSize = 23.sp, lineHeight = 31.sp),
-                            fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        Text(if (isLive) "电视直播" else if (count > 0) "第 ${index + 1} 集 / 共 $count 集" else "正在读取影片资料",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            film?.title ?: "OpenCT 播放",
+                            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 23.sp, lineHeight = 31.sp),
+                            fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            if (isLive) "电视直播" else if (count > 0) "第 ${index + 1} 集 / 共 $count 集" else "正在读取影片资料",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         film?.let { CtRatingBadge(it) }
                     }
-                    if (!isLive && video != null) FilledTonalIconButton(onClick = onFavorite, modifier = Modifier.size(48.dp),
-                        shape = RoundedCornerShape(15.dp)) {
-                        Icon(painterResource(R.drawable.ic_heart), if (favorite) "取消追剧" else "收藏追剧",
-                            tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!isLive && video != null) {
+                        FilledTonalIconButton(
+                            onClick = onFavorite,
+                            modifier = Modifier.size(48.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = if (favorite) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        ) {
+                            Icon(painterResource(R.drawable.ic_heart), if (favorite) "取消追剧" else "收藏追剧")
+                        }
                     }
                 }
             }
             if (!isLive && video != null) item(key = "tools") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AssistChip(onClick = onDanmaku,
-                        label = { Text(if (danmakuEnabled) "弹幕已开" else "B站弹幕") },
-                        leadingIcon = { Icon(painterResource(R.drawable.ic_messages), null, Modifier.size(18.dp)) })
-                    AssistChip(onClick = onAdMarks,
-                        label = { Text(if (adMarkCount > 0) "广告标记 $adMarkCount" else "广告标记") },
-                        leadingIcon = { Icon(painterResource(R.drawable.ic_clock), null, Modifier.size(18.dp)) })
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (qualityLabel != null) {
+                        CtFilterPill(
+                            label = "清晰度 · $qualityLabel",
+                            selected = true,
+                            expand = true,
+                            leadingIcon = R.drawable.ic_quality,
+                            onClick = onQuality
+                        )
+                    }
+                    CtFilterPill(
+                        label = if (danmakuEnabled) "弹幕已开" else "B 站弹幕",
+                        selected = danmakuEnabled,
+                        leadingIcon = R.drawable.ic_messages,
+                        onClick = onDanmaku
+                    )
+                    CtFilterPill(
+                        label = if (adMarkCount > 0) "广告标记 $adMarkCount" else "广告标记",
+                        selected = adMarkCount > 0,
+                        leadingIcon = R.drawable.ic_clock,
+                        onClick = onAdMarks
+                    )
+                    onOfficial?.let { action ->
+                        CtFilterPill(label = "B 站打开 ↗", onClick = action)
+                    }
                 }
             }
             if (info.summary.isNotBlank()) item(key = "format") {
                 CtMediaBadges(info.video, info.audio, actual = true)
             }
             if (!isLive && video != null) item(key = "source") {
-                Surface(onClick = onSource, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CtSurfaceCard(onClick = onSource, shape = RoundedCornerShape(16.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         Icon(painterResource(R.drawable.ic_tv), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text("播放来源", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(ctSourceLabel(video.sourceName), style = MaterialTheme.typography.titleSmall)
+                            Text(ctSourceLabel(video.sourceName), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
                         }
                         Text("切换", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         Icon(painterResource(R.drawable.ic_refresh), null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
@@ -106,7 +150,7 @@ internal fun CtWatchInfo(video: CtVideo?, detail: CtDetail?, index: Int, isLive:
                 }
             }
             if (!isLive && count > 1) item(key = "episodes") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     CtSectionHeader("选集") {
                         Text("$count 集", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = onEpisodes, enabled = connected) { Text("全部") }
@@ -120,13 +164,14 @@ internal fun CtWatchInfo(video: CtVideo?, detail: CtDetail?, index: Int, isLive:
                     }
                 }
             }
-            detail?.description?.takeIf(String::isNotBlank)?.let { synopsis -> item(key = "synopsis") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CtSectionHeader("简介")
-                    CtExpandableText(synopsis, collapsedLines = 4)
+            detail?.description?.takeIf(String::isNotBlank)?.let { synopsis ->
+                item(key = "synopsis") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CtSectionHeader("简介")
+                        CtExpandableText(synopsis, collapsedLines = 4)
+                    }
                 }
-            } }
-
+            }
         }
     }
 }

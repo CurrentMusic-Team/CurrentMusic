@@ -63,15 +63,17 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp)) {
         item(key = "account") {
-            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text("设置", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
-                    Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                CtSurfaceCard(shape = RoundedCornerShape(22.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         CtAvatar(json("nickname" to user.name, "avatar" to user.avatar, "avatarDecoration" to user.avatarDecoration), 52)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(user.name, style = MaterialTheme.typography.titleLarge)
-                            Text(if (state.connected) "CurrentTV 云同步已连接" else "本机观影记录", style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer)
+                            Text(user.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                            CtStatusBadge(
+                                if (state.connected) "CurrentTV 云同步已连接" else "本机观影记录",
+                                if (state.connected) CtStatusTone.OK else CtStatusTone.NEUTRAL
+                            )
                         }
                     }
                 }
@@ -83,14 +85,18 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
                     if (state.connected) scope.launch { tv.syncNow() } else if (!state.busy) tv.connect()
                 }
                 if (state.connected) {
-                    if (public != null) CtSettingsToggle("公开观影主页", "展示收藏与进度；搜索记录、直播源保持私有", public!!, !privacyBusy) { value ->
-                        scope.launch {
-                            privacyBusy = true
-                            try { tv.api.call("/users/me/privacy", body = json("public" to value), token = tv.syncToken()); public = value }
-                            catch (e: CancellationException) { throw e } catch (e: Exception) { status = e.message }
-                            finally { privacyBusy = false }
+                    if (public != null) {
+                        CtSettingsDivider()
+                        CtSettingsToggle("公开观影主页", "展示收藏与进度；搜索记录、直播源保持私有", public!!, !privacyBusy) { value ->
+                            scope.launch {
+                                privacyBusy = true
+                                try { tv.api.call("/users/me/privacy", body = json("public" to value), token = tv.syncToken()); public = value }
+                                catch (e: CancellationException) { throw e } catch (e: Exception) { status = e.message }
+                                finally { privacyBusy = false }
+                            }
                         }
                     }
+                    CtSettingsDivider()
                     CtSettingsRow("断开云同步", "保留此账号的本机数据", R.drawable.ic_link) { confirm = "disconnect" }
                 }
             }
@@ -101,40 +107,49 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
         item(key = "playback") {
             CtSettingsGroup("播放与内容") {
                 CtSettingsToggle("自动连播", "一集结束后继续播放下一集", tv.setting("autoplayNext", true)) { tv.setSetting("autoplayNext", it) }
+                CtSettingsDivider()
                 CtSettingsToggle("打开即全屏", "进入播放器后横屏观看", tv.setting("startFullscreen", false)) { tv.setSetting("startFullscreen", it) }
+                CtSettingsDivider()
                 CtSettingsToggle("过滤成人内容", "按来源与内容标记过滤搜索结果", tv.setting("filterAdult", false)) { tv.setSetting("filterAdult", it) }
+                CtSettingsDivider()
                 CtSettingsToggle("自动跳过广告", "播放到手动标记的广告区间时自动跳过", tv.setting("skipAds", true)) { tv.setSetting("skipAds", it) }
+                CtSettingsDivider()
                 CtSettingsToggle("B 站弹幕默认开启", "匹配到 B 站视频后自动显示弹幕", tv.setting("danmakuOn", true)) { tv.setSetting("danmakuOn", it) }
+                CtSettingsDivider()
                 CtSettingsRow("播放源管理", "启用来源、检测连接与恢复搜索", R.drawable.ic_tv, onClick = sources)
+                CtSettingsDivider()
                 CtSettingsRow("观看历史", "继续观看并管理播放进度", R.drawable.ic_clock, onClick = history)
             }
         }
         item(key = "data") {
             CtSettingsGroup("数据与备份") {
                 CtSettingsRow("导出备份", "收藏、进度与设置；不包含登录凭据", R.drawable.ic_download) { export.launch("OpenCT-backup.json") }
+                CtSettingsDivider()
                 CtSettingsRow("导入备份文件", "合并 CurrentTV / OpenCT JSON 备份", R.drawable.ic_import) { importFile.launch(arrayOf("application/json", "text/plain")) }
+                CtSettingsDivider()
                 CtSettingsRow("粘贴备份导入", "从文本恢复本机观影数据", R.drawable.ic_book) { text = ""; importText = true }
             }
         }
         item(key = "appearance") {
             CtSettingsGroup("外观") {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("主题", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ThemeChoice.entries.forEach { option ->
-                            FilterChip(appearance.theme == option, { appearance.theme(option) }, { Text(option.label) })
+                            CtFilterPill(option.label, selected = appearance.theme == option) { appearance.theme(option) }
                         }
                     }
                 }
-                HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
+                CtSettingsDivider()
                 CtSettingsToggle("毛玻璃效果", "面板、弹层与播放器使用半透明背景", appearance.glass) { appearance.glass(it) }
+                CtSettingsDivider()
                 CtSettingsToggle("封面雾化", "使用当前封面生成模糊背景；关闭后保持纯色", appearance.mist) { appearance.mist(it) }
             }
         }
         item(key = "about") {
             CtSettingsGroup("关于与更新") {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("OpenCT ${EngineUpdates(context).versionName}", style = MaterialTheme.typography.bodyLarge)
+                    Text("OpenCT ${EngineUpdates(context).versionName}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                     Text("OpenCT · CurrentTV · 原生视频播放", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     UpdateEntry()
@@ -144,8 +159,11 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
         item(key = "cleanup") {
             CtSettingsGroup("记录管理") {
                 CtSettingsRow("清空观看进度", "连接云同步后会同步删除", R.drawable.ic_clock, danger = true) { confirm = "watch" }
+                CtSettingsDivider()
                 CtSettingsRow("清空收藏", "连接云同步后会同步删除", R.drawable.ic_heart, danger = true) { confirm = "favorites" }
+                CtSettingsDivider()
                 CtSettingsRow("清空广告标记", "删除所有手动标记的广告区间", R.drawable.ic_clock, danger = true) { confirm = "adMarks" }
+                CtSettingsDivider()
                 CtSettingsRow("退出 Current 账号", "同时退出影视与音乐模式", R.drawable.ic_logout, danger = true) { confirm = "logout" }
             }
         }

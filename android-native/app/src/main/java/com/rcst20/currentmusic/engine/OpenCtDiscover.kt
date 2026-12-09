@@ -1,41 +1,47 @@
 package com.rcst20.currentmusic.engine
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
-internal val ctHotLists = linkedMapOf("douban_movie_weekly" to "电影周榜", "douban_tv_chinese" to "国产剧周榜",
-    "douban_tv_global" to "海外剧周榜", "douban_show_chinese" to "国内综艺", "douban_show_global" to "海外综艺", "baidu_teleplay" to "百度热播剧")
+internal val ctHotLists = linkedMapOf(
+    "douban_movie_weekly" to "电影周榜", "douban_tv_chinese" to "国产剧周榜",
+    "douban_tv_global" to "海外剧周榜", "douban_show_chinese" to "国内综艺",
+    "douban_show_global" to "海外综艺", "baidu_teleplay" to "百度热播剧"
+)
 
 private val ctDiscoverSections = listOf("热榜", "豆瓣", "番剧", "用户")
 private val ctDoubanTypes = linkedMapOf("movie" to "电影", "tv" to "剧集", "show" to "综艺")
-private val ctDoubanTags = listOf("热门", "最新", "经典", "豆瓣高分", "冷门佳片", "华语", "欧美", "韩国", "日本",
-    "动作", "喜剧", "爱情", "科幻", "悬疑").associateWith { it }
+private val ctDoubanTags = listOf(
+    "热门", "最新", "经典", "豆瓣高分", "冷门佳片", "华语", "欧美", "韩国", "日本",
+    "动作", "喜剧", "爱情", "科幻", "悬疑"
+).associateWith { it }
 private val ctWeekdays = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
     .mapIndexed { index, label -> index.toString() to label }.toMap()
 private val ctBangumiFilters: Map<String, String> = linkedMapOf("all" to "全部", "today" to "今日").apply {
     ctWeekdays.forEach { (id, label) -> put("day:$id", label) }
     put("top", "高分")
 }
-private val ctUserSorts = linkedMapOf("active" to "最近活跃", "favorites" to "收藏最多",
-    "watch" to "看过最多", "name" to "昵称")
+private val ctUserSorts = linkedMapOf(
+    "active" to "最近活跃", "favorites" to "收藏最多",
+    "watch" to "看过最多", "name" to "昵称"
+)
 
 @Composable
 internal fun CtChartPreview(tv: OpenCtViewModel, open: (CtVideo) -> Unit) {
@@ -44,18 +50,34 @@ internal fun CtChartPreview(tv: OpenCtViewModel, open: (CtVideo) -> Unit) {
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(retry) {
         error = null
-        try { data = tv.api.call("/api/hot-list", mapOf("id" to "douban_movie_weekly")).optJSONArray("items")?.objects().orEmpty().take(10) }
-        catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message }
+        try {
+            data = tv.api.call("/api/hot-list", mapOf("id" to "douban_movie_weekly"))
+                .optJSONArray("items")?.objects().orEmpty().take(10)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { error = e.message }
     }
-    error?.let { CtMessage(it, error = true) { retry++ } }
-    if (data == null && error == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+    error?.let {
+        Box(Modifier.padding(horizontal = CtDimens.Page)) { CtMessage(it, error = true) { retry++ } }
+    }
+    if (data == null && error == null) {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(CtDimens.Gap),
+            contentPadding = PaddingValues(horizontal = CtDimens.Page)
+        ) {
+            items(4) { CtPosterSkeleton(Modifier.width(CtDimens.PosterWidth)) }
+        }
+    }
     data?.let { rows ->
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(end = 16.dp)) {
-            items(rows, key = { it.value("id") + it.value("title") }) { item ->
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(CtDimens.Gap),
+            contentPadding = PaddingValues(horizontal = CtDimens.Page)
+        ) {
+            itemsIndexed(rows, key = { _, it -> it.value("id") + it.value("title") }) { index, item ->
                 val video = ctChart(item, "豆瓣")
-                CtPosterCard(video, { open(video) },
-                    Modifier.width(CtDimens.PosterWidth), showSource = false)
+                CtPosterCard(
+                    video, { open(video) },
+                    Modifier.width(CtDimens.PosterWidth), showSource = false, rank = index + 1
+                )
             }
         }
     }
@@ -77,21 +99,20 @@ internal fun CtDiscoverPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit, user: 
     Column(Modifier.fillMaxSize()) {
         CtTabs(ctDiscoverSections, section) { section = it }
         when (section) {
-            "热榜" -> Row(Modifier.padding(horizontal = CtDimens.Page, vertical = 4.dp)) { CtChoiceMenu("选择榜单", ctHotLists, chart) { chart = it } }
+            "热榜" -> CtChipStrip(ctHotLists, chart, change = { chart = it })
             "豆瓣" -> CtChipStrip(ctDoubanTypes, type, change = { type = it }, trailing = {
                 CtChoiceMenu("选择标签", ctDoubanTags, tag) { tag = it }
             })
             "番剧" -> CtChipStrip(ctBangumiFilters, bangumi, change = { bangumi = it })
             "用户" -> {
-                OutlinedTextField(userQuery, { userQuery = it }, label = { Text("搜索昵称与简介") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); submitted = userQuery }),
-                    trailingIcon = {
-                        IconButton(onClick = { focus.clearFocus(); submitted = userQuery }) {
-                            Icon(painterResource(R.drawable.ic_search), "搜索用户")
-                        }
-                    })
+                CtSearchBar(
+                    value = userQuery,
+                    onValueChange = { userQuery = it },
+                    placeholder = "搜索昵称与简介",
+                    onSubmit = { focus.clearFocus(); submitted = userQuery },
+                    onClear = { userQuery = ""; submitted = "" },
+                    modifier = Modifier.padding(horizontal = CtDimens.Page, vertical = 4.dp)
+                )
                 CtChipStrip(ctUserSorts, sort, change = { sort = it })
             }
         }
@@ -120,8 +141,12 @@ private fun CtDiscoverResults(
         busy = true; error = null
         try {
             val data = when (section) {
-                "豆瓣" -> tv.api.call("/api/douban", mapOf("type" to type, "tag" to tag,
-                    "pageStart" to (page * 20).toString(), "pageSize" to "20"))
+                "豆瓣" -> tv.api.call(
+                    "/api/douban", mapOf(
+                        "type" to type, "tag" to tag,
+                        "pageStart" to (page * 20).toString(), "pageSize" to "20"
+                    )
+                )
                 "番剧" -> tv.api.call("/api/bangumi/calendar")
                 else -> tv.api.call("/api/hot-list", mapOf("id" to chart))
             }
@@ -142,40 +167,60 @@ private fun CtDiscoverResults(
         } finally { busy = false }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val cells = GridCells.Fixed(ctPosterColumns(maxWidth))
+        val columns = ctPosterColumns(maxWidth)
+        val cells = GridCells.Fixed(columns)
         Column(Modifier.fillMaxSize()) {
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (busy && rows.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
             error?.let {
-                Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { CtMessage(it, error = true) { reload() } }
+                Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 8.dp)) { CtMessage(it, error = true) { reload() } }
             }
             when {
-                rows.isEmpty() && busy -> LazyVerticalGrid(cells,
-                    contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    items(6) { CtPosterSkeleton(Modifier.fillMaxWidth()) }
+                rows.isEmpty() && busy -> LazyVerticalGrid(
+                    cells,
+                    contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(CtDimens.Gap),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    items(columns * 2) { CtPosterSkeleton(Modifier.fillMaxWidth()) }
                 }
-                rows.isEmpty() && error == null -> Box(Modifier.padding(16.dp)) { CtMessage("暂无内容") }
-                else -> LazyVerticalGrid(cells,
-                    contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    itemsIndexed(rows.distinctBy { it.value("id") + it.value("title") },
-                        key = { _, item -> item.value("id") + item.value("title") }) { position, item ->
+                rows.isEmpty() && error == null -> Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 14.dp)) {
+                    CtEmptyState(R.drawable.ic_explore, "暂无内容", "当前分区暂无可展示影片，可尝试刷新或切换其他分类。", actionLabel = "刷新") { reload() }
+                }
+                else -> LazyVerticalGrid(
+                    cells,
+                    contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(CtDimens.Gap),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    itemsIndexed(
+                        rows.distinctBy { it.value("id") + it.value("title") },
+                        key = { _, item -> item.value("id") + item.value("title") }
+                    ) { position, item ->
                         val video = ctChart(item, if (section == "豆瓣" || section == "热榜" && chart.startsWith("douban_")) "豆瓣" else "评分")
-                        CtPosterCard(video, { open(video) }, Modifier.fillMaxWidth(),
+                        CtPosterCard(
+                            video, { open(video) }, Modifier.fillMaxWidth(),
                             showSource = false, rank = when {
                                 section == "热榜" -> position + 1
                                 section == "番剧" && bangumi == "top" -> position + 1
                                 else -> null
-                            })
-                    }
-                    if (more && error == null) item(span = { GridItemSpan(maxLineSpan) }) {
-                        FilledTonalButton(onClick = { page++ }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                            Text("加载更多")
-                        }
+                            }
+                        )
                     }
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        TextButton(onClick = { reload() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                            Text("刷新")
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+                        ) {
+                            if (more && error == null) {
+                                FilledTonalButton(
+                                    onClick = { page++ }, enabled = !busy,
+                                    modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
+                                ) { Text("加载更多") }
+                            }
+                            OutlinedButton(
+                                onClick = { reload() }, enabled = !busy,
+                                shape = RoundedCornerShape(14.dp)
+                            ) { Text("刷新") }
                         }
                     }
                 }
@@ -216,8 +261,12 @@ private fun CtDiscoverUsers(tv: OpenCtViewModel, submitted: String, sort: String
     LaunchedEffect(page, attempt) {
         busy = true; error = null
         try {
-            val data = tv.api.call("/users/square", mapOf("query" to submitted, "sort" to sort,
-                "offset" to (page * 30).toString(), "limit" to "30"))
+            val data = tv.api.call(
+                "/users/square", mapOf(
+                    "query" to submitted, "sort" to sort,
+                    "offset" to (page * 30).toString(), "limit" to "30"
+                )
+            )
             val loaded = data.optJSONArray("users")?.objects().orEmpty()
             rows = if (page == 0) loaded else rows + loaded
             total = data.optInt("total")
@@ -229,36 +278,69 @@ private fun CtDiscoverUsers(tv: OpenCtViewModel, submitted: String, sort: String
     Column(Modifier.fillMaxSize()) {
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let {
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { CtMessage(it, error = true) { reload() } }
+            Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 8.dp)) { CtMessage(it, error = true) { reload() } }
         }
         if (!busy && rows.isEmpty() && error == null) {
-            Box(Modifier.padding(16.dp)) { CtMessage("暂无用户") }
+            Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 14.dp)) {
+                CtEmptyState(R.drawable.ic_user, "暂无公开用户", "试试更换关键词，或切换排序浏览活跃观影主页。")
+            }
         }
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(
+            contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             items(rows.distinctBy { it.value("sub") }, key = { it.value("sub") }) { u ->
-                Surface(onClick = { user(u.value("sub")) }, shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer) {
-                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CtSurfaceCard(onClick = { user(u.value("sub")) }) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
                         CtAvatar(u, 52)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(u.value("nickname").ifBlank { u.value("username") }.ifBlank { "Current 用户" },
-                                style = MaterialTheme.typography.titleMedium)
-                            if (u.value("title").isNotBlank()) Text(u.value("title"),
-                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                            if (u.value("bio").isNotBlank()) Text(u.value("bio"), maxLines = 2,
-                                style = MaterialTheme.typography.bodySmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    u.value("nickname").ifBlank { u.value("username") }.ifBlank { "Current 用户" },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (u.value("title").isNotBlank()) {
+                                    Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                                        Text(
+                                            u.value("title"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                            if (u.value("bio").isNotBlank()) {
+                                Text(
+                                    u.value("bio"), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             val stats = u.optJSONObject("stats") ?: JSONObject()
-                            Text("收藏 ${stats.optInt("favorites")} · 看过 ${stats.optInt("watch")} · ${u.value("ipRegion")}",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val meta = listOfNotNull(
+                                "收藏 ${stats.optInt("favorites")}",
+                                "看过 ${stats.optInt("watch")}",
+                                u.value("ipRegion").takeIf(String::isNotBlank)
+                            ).joinToString(" · ")
+                            Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             }
             if (more && error == null) item {
-                FilledTonalButton(onClick = { page++ }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text("加载更多（${rows.size}/$total）")
-                }
+                FilledTonalButton(
+                    onClick = { page++ }, enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
+                ) { Text("加载更多（${rows.size}/$total）") }
             }
         }
     }
@@ -279,34 +361,86 @@ internal fun CtUserPage(sub: String, tv: OpenCtViewModel, open: (CtVideo) -> Uni
         try { data = tv.api.call("/users/${UriSegment(sub)}/profile") }
         catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message }
     }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
         if (error != null) item { CtMessage(error!!, error = true) { retry++ } }
-        if (data == null && error == null) item { CircularProgressIndicator() }
+        if (data == null && error == null) item {
+            Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        }
         data?.let { d ->
             val user = d.optJSONObject("user") ?: JSONObject()
             val stats = d.optJSONObject("stats") ?: JSONObject()
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CtAvatar(user, 80)
-                    Text(user.value("nickname").ifBlank { "Current 用户" }, style = MaterialTheme.typography.headlineMedium)
-                    if (user.value("title").isNotBlank()) Text(user.value("title"), color = MaterialTheme.colorScheme.primary)
-                    Text(user.value("bio")); Text(user.value("ipRegion"))
-                    Text("${stats.optInt("favorites")} 部收藏 · ${stats.optInt("watch")} 部看过 · 累计进度 ${ctTime(stats.optLong("watchSeconds"))}")
+            val bio = user.value("bio")
+            val region = user.value("ipRegion")
+            item(key = "user-card") {
+                CtSurfaceCard(shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CtAvatar(user, 72)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(user.value("nickname").ifBlank { "Current 用户" }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                                if (user.value("title").isNotBlank()) {
+                                    Text(user.value("title"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                }
+                                if (region.isNotBlank()) {
+                                    Text(region, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        if (bio.isNotBlank()) {
+                            Text(bio, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(stats.optInt("favorites").toString(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("收藏", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Box(Modifier.width(1.dp).height(24.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f)))
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(stats.optInt("watch").toString(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("看过", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Box(Modifier.width(1.dp).height(24.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f)))
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(ctTime(stats.optLong("watchSeconds")), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("累计进度", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
                 }
             }
-            if (!d.optBoolean("public", true)) item { CtMessage("该用户没有公开观影资产。") }
-            else {
-                item { CtSectionHeader("最近收藏") }
-                items(d.optJSONArray("favorites")?.objects().orEmpty()) { row -> val v = CtVideo.parse(row); CtVideoRow(v, click = { open(v) }) }
-                item { CtSectionHeader("最近观看") }
-                items(d.optJSONArray("recent")?.objects().orEmpty()) { row -> val v = CtVideo.parse(row); CtVideoRow(v, row, { open(v) }) }
+            if (!d.optBoolean("public", true)) item {
+                CtEmptyState(R.drawable.ic_shield, "未公开观影资产", "该用户将收藏与观看记录设为私密。")
+            } else {
+                val favs = d.optJSONArray("favorites")?.objects().orEmpty()
+                val recents = d.optJSONArray("recent")?.objects().orEmpty()
+                if (favs.isNotEmpty()) {
+                    item { CtSectionHeader("最近收藏") }
+                    items(favs) { row -> val v = CtVideo.parse(row); CtVideoRow(v, click = { open(v) }) }
+                }
+                if (recents.isNotEmpty()) {
+                    item { CtSectionHeader("最近观看") }
+                    items(recents) { row -> val v = CtVideo.parse(row); CtVideoRow(v, row, { open(v) }) }
+                }
+                if (favs.isEmpty() && recents.isEmpty()) item {
+                    CtEmptyState(R.drawable.ic_tv, "暂无公开记录", "该用户还没有公开展示的收藏或观看记录。")
+                }
             }
         }
     }
 }
 
-private fun ctChart(o: JSONObject, ratingSource: String) = CtVideo("", o.value("id"), o.value("title"), o.value("cover"),
+private fun ctChart(o: JSONObject, ratingSource: String) = CtVideo(
+    "", o.value("id"), o.value("title"), o.value("cover"),
     meta = if (o.optBoolean("isTv")) "剧集" else "", rating = ctRatingValue(o.value("rating")), ratingSource = ratingSource,
     subjectId = if (ratingSource == "豆瓣") o.value("id") else "",
-    subjectSite = if (ratingSource == "豆瓣") "douban" else "catalog", year = o.value("year"))
+    subjectSite = if (ratingSource == "豆瓣") "douban" else "catalog", year = o.value("year")
+)
+
 private fun UriSegment(sub: String): String { require(sub.matches(Regex("[A-Za-z0-9_-]{1,128}"))); return sub }

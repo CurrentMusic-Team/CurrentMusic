@@ -1,5 +1,7 @@
 package com.rcst20.currentmusic.engine
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,8 +24,10 @@ import kotlinx.coroutines.launch
 
 /** A catalog item owns its metadata before any playback source has returned. */
 @Composable
-internal fun CtCatalogDetailPage(seed: CtVideo, tv: OpenCtViewModel, open: (CtVideo) -> Unit,
-    onSources: () -> Unit, onSearch: (String) -> Unit) {
+internal fun CtCatalogDetailPage(
+    seed: CtVideo, tv: OpenCtViewModel, open: (CtVideo) -> Unit,
+    onSources: () -> Unit, onSearch: (String) -> Unit
+) {
     var subject by remember(seed.key) { mutableStateOf(seed) }
     var timings by remember(seed.key) { mutableStateOf(emptyMap<String, CtSourceTiming>()) }
     var rows by remember(seed.key) { mutableStateOf(emptyList<CtVideo>()) }
@@ -51,20 +55,36 @@ internal fun CtCatalogDetailPage(seed: CtVideo, tv: OpenCtViewModel, open: (CtVi
     }
     val bottomSpace = with(LocalDensity.current) { footerHeight.toDp() + 24.dp }.coerceAtLeast(96.dp)
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomSpace),
-            verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = bottomSpace),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
             item(key = "hero") {
-                Box(Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth().heightIn(min = 212.dp)) {
                     CtCoverAtmosphere(subject.cover)
-                    Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.spacedBy(18.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        AsyncImage(OpenCtApi.image(subject.cover), subject.title,
-                            Modifier.size(104.dp, 156.dp).clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = CtDimens.Page, vertical = 22.dp),
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier.size(106.dp, 158.dp).clip(RoundedCornerShape(CtDimens.HeroRadius))
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f), RoundedCornerShape(CtDimens.HeroRadius))
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_tv), null,
+                                Modifier.align(Alignment.Center).size(30.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .42f)
+                            )
+                            AsyncImage(OpenCtApi.image(subject.cover), subject.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(subject.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
-                                maxLines = 3, overflow = TextOverflow.Ellipsis)
-                            if (subject.meta.isNotBlank()) Text(subject.meta, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                            Text(subject.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            if (subject.meta.isNotBlank()) {
+                                Text(subject.meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }
@@ -75,27 +95,26 @@ internal fun CtCatalogDetailPage(seed: CtVideo, tv: OpenCtViewModel, open: (CtVi
             item(key = "sources-title") {
                 Column(Modifier.padding(horizontal = CtDimens.Page), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     CtSectionHeader("播放来源") {
-                        Text(if (loading) "正在匹配…" else "${available.size} 个条目", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (loading) "正在匹配…" else "${available.size} 个条目", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text("选择来源后查看选集并播放", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("选择来源后查看选集并播放", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            error?.let { message -> item(key = "error") {
-                Box(Modifier.padding(horizontal = CtDimens.Page)) { CtMessage(message, error = available.isEmpty()) { attempt++ } }
-            } }
+            error?.let { message ->
+                item(key = "error") {
+                    Box(Modifier.padding(horizontal = CtDimens.Page)) { CtMessage(message, error = available.isEmpty()) { attempt++ } }
+                }
+            }
             items(available, key = { it.key }) { video ->
                 Box(Modifier.padding(horizontal = CtDimens.Page)) { CtSourceResultRow(video) { select(video) } }
             }
             if (!loading && available.isEmpty()) item(key = "empty") {
                 Column(Modifier.padding(horizontal = CtDimens.Page), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CtMessage("暂无这个版本的播放来源，可以重试、调整来源或手动搜索。")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { attempt++ }) { Text("重新匹配") }
-                        TextButton(onClick = onSources) { Text("源管理") }
-                        TextButton(onClick = { onSearch(subject.title) }) { Text("手动搜索") }
+                    CtEmptyState(R.drawable.ic_search, "暂无匹配来源", "未找到这个版本的播放来源，可以重新匹配、调整源或手动搜索。", actionLabel = "重新匹配") { attempt++ }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                        OutlinedButton(onClick = onSources, shape = RoundedCornerShape(12.dp)) { Text("源管理") }
+                        OutlinedButton(onClick = { onSearch(subject.title) }, shape = RoundedCornerShape(12.dp)) { Text("手动搜索") }
                     }
                 }
             }
@@ -106,11 +125,15 @@ internal fun CtCatalogDetailPage(seed: CtVideo, tv: OpenCtViewModel, open: (CtVi
                 }
             }
         }
-        Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { footerHeight = it.height },
-            color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)) {
-            Button(onClick = { if (available.size == 1) select(available.single()) else showSources = true },
+        GlassPanel(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { footerHeight = it.height },
+            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+        ) {
+            Button(
+                onClick = { if (available.size == 1) select(available.single()) else showSources = true },
                 enabled = available.isNotEmpty(), shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.padding(horizontal = CtDimens.Page, vertical = 12.dp).fillMaxWidth().heightIn(min = 52.dp)) {
+                modifier = Modifier.padding(horizontal = CtDimens.Page, vertical = 12.dp).fillMaxWidth().heightIn(min = 52.dp)
+            ) {
                 Icon(painterResource(R.drawable.ic_play), null, Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(if (available.isEmpty() && loading) "正在匹配播放来源" else "选择来源并播放")
@@ -122,15 +145,15 @@ internal fun CtCatalogDetailPage(seed: CtVideo, tv: OpenCtViewModel, open: (CtVi
 
 @Composable
 internal fun CtSourceResultRow(video: CtVideo, onClick: () -> Unit) {
-    Surface(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    CtSurfaceCard(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text(ctSourceLabel(video.sourceName), style = MaterialTheme.typography.titleSmall)
+                Text(ctSourceLabel(video.sourceName), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 CtMediaBadges(video.videoQuality, video.audioQuality)
                 CtRatingBadge(video)
-                if (video.meta.isNotBlank()) Text(video.meta, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (video.meta.isNotBlank()) {
+                    Text(video.meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
             }
             Icon(painterResource(R.drawable.ic_chevron), "查看选集", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }

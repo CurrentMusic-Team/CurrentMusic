@@ -8,11 +8,14 @@ package com.rcst20.currentmusic.engine
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,6 +27,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
@@ -135,26 +139,40 @@ internal fun OpenCtVideoStage(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                         },
                         below = { _ ->
-                            Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(
-                                Color.Transparent, Color.Black.copy(alpha = .55f))))
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-                                verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                Modifier.fillMaxWidth().background(
+                                    Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .62f)))
+                                ).padding(horizontal = 10.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 if (fullscreen) {
-                                    if (canChooseEpisode && !isLive) TextButton(onClick = onEpisodes) { Text("选集") }
-                                    if (!isLive) {
-                                        if (qualityLabel != null) TextButton(onClick = onQuality) { Text(qualityLabel) }
-                                        TextButton(onClick = onSwitchSource) { Text("换源") }
-                                        TextButton(onClick = onDanmaku) { Text(if (danmakuEnabled) "弹幕开" else "弹幕") }
-                                        TextButton(onClick = onAdMarks) { Text("广告") }
+                                    Row(
+                                        Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (canChooseEpisode && !isLive) CtStageActionPill("选集", onClick = onEpisodes)
+                                        if (!isLive) {
+                                            if (qualityLabel != null) CtStageActionPill(qualityLabel, active = true, onClick = onQuality)
+                                            CtStageActionPill("换源", onClick = onSwitchSource)
+                                            CtStageActionPill(if (danmakuEnabled) "弹幕开" else "弹幕", active = danmakuEnabled, onClick = onDanmaku)
+                                            CtStageActionPill("广告", onClick = onAdMarks)
+                                        }
                                     }
+                                } else {
+                                    Spacer(Modifier.weight(1f))
                                 }
-                                PlaybackSpeedToggleButton(playerArg,
-                                    speedSelection = listOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f, 3f))
-                                TextButton(onClick = onPip) { Text("小窗") }
+                                PlaybackSpeedToggleButton(
+                                    playerArg,
+                                    speedSelection = listOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f, 3f)
+                                )
+                                CtStageActionPill("小窗", onClick = onPip)
                                 IconButton(onClick = onFullscreen) {
-                                    Icon(painterResource(if (fullscreen) R.drawable.ic_minimize else R.drawable.ic_maximize),
-                                        if (fullscreen) "退出全屏" else "全屏", tint = Color.White)
+                                    Icon(
+                                        painterResource(if (fullscreen) R.drawable.ic_minimize else R.drawable.ic_maximize),
+                                        if (fullscreen) "退出全屏" else "全屏", tint = Color.White
+                                    )
                                 }
                             }
                         })
@@ -194,5 +212,24 @@ internal fun OpenCtVideoStage(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CtStageActionPill(label: String, active: Boolean = false, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (active) Color.White.copy(alpha = .24f) else Color.White.copy(alpha = .11f),
+        contentColor = Color.White,
+        border = BorderStroke(0.75.dp, Color.White.copy(alpha = if (active) .45f else .18f))
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+        )
     }
 }

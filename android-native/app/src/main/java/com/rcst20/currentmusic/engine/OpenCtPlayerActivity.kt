@@ -141,6 +141,8 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
     val epId = detail?.episodes?.getOrNull(index)?.biliEpId ?: 0
     val biliInfo = biliRows[epId]
     var chooseQuality by remember { mutableStateOf(false) }
+    var selectedQuality by remember(current?.key) { mutableStateOf(tv.biliQuality) }
+    LaunchedEffect(chooseQuality) { if (chooseQuality) selectedQuality = tv.biliQuality }
     val close = { if (fullscreen && !pip) fullscreen = false else finish() }
     BackHandler(onBack = close)
     LaunchedEffect(state.owner) { if (state.owner != owner || state.owner <= 0) finish() }
@@ -304,28 +306,34 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
                 onOfficial = if (isBili) ({ ctOpenBili(context, epId = epId.takeIf { it > 0 },
                     seasonId = current?.id?.removePrefix("ss:")?.toLongOrNull()) }) else null)
             if (!pip && !fullscreen) Column(Modifier.fillMaxWidth().weight(1f)) {
-                if (isBili) CtFilterRow {
-                    CtFilterPill(biliInfo?.label?.ifBlank { "清晰度 · 自动最高" } ?: "清晰度 · 自动最高") { chooseQuality = true }
-                    CtFilterPill("在哔哩哔哩打开") { ctOpenBili(context, epId = epId.takeIf { it > 0 },
-                        seasonId = current?.id?.removePrefix("ss:")?.toLongOrNull()) }
-                }
-                CtWatchInfo(video = current, detail = detail, index = index, isLive = isLive, info = info,
+                CtWatchInfo(
+                    video = current, detail = detail, index = index, isLive = isLive, info = info,
                     favorite = favorite, connected = player?.isConnected == true,
                     onFavorite = { current?.let { favorite = !favorite; tv.toggleFavorite(it) } },
                     onSource = { (detail?.video ?: current)?.let { tv.beginSourceSwitch(it, index); finish() } },
-                    onEpisodes = { episodes = true }, onEpisode = { selected ->
+                    onEpisodes = { episodes = true },
+                    onEpisode = { selected ->
                         player?.takeIf { it.isConnected }?.let { controller ->
                             if (controller.currentMediaItemIndex != selected) controller.seekTo(selected, 0)
                             controller.play()
                         }
-                    }, danmakuEnabled = danmakuOn && danmakuMatch != null,
-                    adMarkCount = adMarks.size, onDanmaku = { danmakuSheet = true },
-                    onAdMarks = { adSheet = true })
+                    },
+                    danmakuEnabled = danmakuOn && danmakuMatch != null,
+                    adMarkCount = adMarks.size,
+                    onDanmaku = { danmakuSheet = true },
+                    onAdMarks = { adSheet = true },
+                    qualityLabel = if (isBili) biliInfo?.label?.ifBlank { "自动最高" } ?: "自动最高" else null,
+                    onQuality = { chooseQuality = true },
+                    onOfficial = if (isBili) ({
+                        ctOpenBili(context, epId = epId.takeIf { it > 0 }, seasonId = current?.id?.removePrefix("ss:")?.toLongOrNull())
+                    }) else null
+                )
             }
         }
         detail?.let { data ->
             if (episodes) {
-                CtEpisodeSheet(title = "${current?.title ?: "选集"} · 选集", count = data.episodes.size,
+                CtEpisodeSheet(
+                    title = "${current?.title ?: "选集"} · 选集", count = data.episodes.size,
                     selected = index,
                     onSelect = { i ->
                         player?.takeIf { it.isConnected }?.let { controller ->
@@ -334,18 +342,39 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
                         }
                         episodes = false
                     },
-                    onDismiss = { episodes = false })
+                    onDismiss = { episodes = false }
+                )
             }
         }
         if (chooseQuality) GlassSheet(onDismissRequest = { chooseQuality = false }) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(CtDimens.Page),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("清晰度", style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = { tv.selectBiliQuality("auto"); chooseQuality = false }) { Text("自动 · 最高可播") }
-                biliInfo?.levels.orEmpty().forEach { level ->
-                    TextButton(onClick = { tv.selectBiliQuality(level.quality.toString()); chooseQuality = false }) { Text(level.label) }
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(CtDimens.Page),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(Modifier.padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("选择清晰度", style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                    biliInfo?.label?.takeIf(String::isNotBlank)?.let {
+                        Text("当前播放：$it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-                if (biliInfo?.levels.isNullOrEmpty()) Text(biliInfo?.error ?: "读取播放信息后会显示可用清晰度。")
+                CtRadioOptionRow(
+                    title = "自动 · 最高可播",
+                    subtitle = if (selectedQuality == "auto" && !biliInfo?.label.isNullOrBlank()) "当前自动匹配：${biliInfo?.label}" else "按设备解码能力自动选择最高档",
+                    selected = selectedQuality == "auto",
+                    onClick = { selectedQuality = "auto"; tv.selectBiliQuality("auto"); chooseQuality = false }
+                )
+                biliInfo?.levels.orEmpty().forEach { level ->
+                    val key = level.quality.toString()
+                    CtRadioOptionRow(
+                        title = level.label,
+                        subtitle = if (biliInfo?.actual == level.quality && selectedQuality != "auto") "当前生效" else null,
+                        selected = selectedQuality == key,
+                        onClick = { selectedQuality = key; tv.selectBiliQuality(key); chooseQuality = false }
+                    )
+                }
+                if (biliInfo?.levels.isNullOrEmpty()) {
+                    CtMessage(biliInfo?.error ?: "读取播放信息后会显示可用清晰度。")
+                }
             }
         }
         if (danmakuSheet) CtDanmakuSheet(

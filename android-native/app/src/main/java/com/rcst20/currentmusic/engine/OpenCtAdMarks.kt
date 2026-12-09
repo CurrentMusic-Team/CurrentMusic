@@ -34,17 +34,19 @@ internal fun CtAdMarkSheet(
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("自动跳过", style = MaterialTheme.typography.titleSmall)
-                        Text(if (synced) "标记会随 CurrentTV 云同步" else "服务端未启用广告标记同步，仅保存在本机",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                CtSurfaceCard(shape = RoundedCornerShape(16.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("自动跳过", style = MaterialTheme.typography.titleSmall)
+                            Text(if (synced) "标记会随 CurrentTV 云同步" else "服务端未启用广告标记同步，仅保存在本机",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(skipAds, onSkipAds)
                     }
-                    Switch(skipAds, onSkipAds)
                 }
             }
             item {
-                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                CtSurfaceCard(shape = RoundedCornerShape(16.dp), elevated = true) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(if (start == null) "当前 ${ctClock(positionMs)}" else "起点 ${ctClock(start!!)} · 当前 ${ctClock(positionMs)}",
                             style = MaterialTheme.typography.bodyMedium)
@@ -53,7 +55,7 @@ internal fun CtAdMarkSheet(
                                 val from = start
                                 if (from == null) start = positionMs
                                 else if (positionMs > from + 1_000) { onAdd(from, positionMs); start = null }
-                            }, enabled = start == null || positionMs > start!! + 1_000) {
+                            }, enabled = start == null || positionMs > start!! + 1_000, shape = RoundedCornerShape(12.dp)) {
                                 Text(if (start == null) "记录广告起点" else "记录终点并保存")
                             }
                             if (start != null) TextButton(onClick = { start = null }) { Text("取消") }
@@ -67,7 +69,7 @@ internal fun CtAdMarkSheet(
             }
             items(marks, key = { it.value("key").ifBlank { it.value("id") + it.optLong("startMs") } }) { mark ->
                 val key = mark.value("key").ifBlank { mark.value("id") }
-                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                CtSurfaceCard(shape = RoundedCornerShape(14.dp)) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -77,7 +79,7 @@ internal fun CtAdMarkSheet(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         IconButton(onClick = { onDelete(key) }) {
-                            Icon(painterResource(R.drawable.ic_clear), "删除广告标记")
+                            Icon(painterResource(R.drawable.ic_clear), "删除广告标记", Modifier.size(18.dp))
                         }
                     }
                 }

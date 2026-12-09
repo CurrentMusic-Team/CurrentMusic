@@ -8,6 +8,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 /** Transparent glass backgrounds still need an explicit theme foreground. */
 @Composable
@@ -39,7 +40,13 @@ internal fun OpenCtPlayerSurface(immersive: Boolean, cover: String = "", content
 @Composable
 internal fun OpenCtVideoOverlay(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = Dark) {
-        Surface(modifier = modifier, color = Color.Black.copy(alpha = .8f), contentColor = Color.White,
-            content = content)
+        Surface(
+            modifier = modifier,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+            color = Color.Black.copy(alpha = .82f),
+            contentColor = Color.White,
+            border = androidx.compose.foundation.BorderStroke(0.75.dp, Color.White.copy(alpha = .16f)),
+            content = content
+        )
     }
 }

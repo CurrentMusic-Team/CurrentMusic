@@ -238,7 +238,7 @@ internal fun CtDanmakuSheet(
             }
             if (current != null && !matching) {
                 item {
-                    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                    CtSurfaceCard(shape = RoundedCornerShape(16.dp), elevated = true) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(current.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text("${current.part.ifBlank { "分 P ${current.page}" }} · ${current.id}",
@@ -247,20 +247,25 @@ internal fun CtDanmakuSheet(
                     }
                 }
                 item {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("显示弹幕", Modifier.weight(1f))
-                        Switch(enabled, onEnabled)
+                    CtSurfaceCard(shape = RoundedCornerShape(16.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("显示弹幕", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                            Switch(enabled, onEnabled)
+                        }
                     }
                 }
                 item {
-                    Text("时间偏移 · ${"%.0f".format(offset)} 秒", style = MaterialTheme.typography.bodySmall)
-                    Slider(offset, { offset = it }, valueRange = -60f..60f, steps = 119,
-                        modifier = Modifier.fillMaxWidth())
+                    CtSurfaceCard(shape = RoundedCornerShape(16.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("时间偏移 · ${"%.0f".format(offset)} 秒", style = MaterialTheme.typography.labelLarge)
+                            Slider(offset, { offset = it }, valueRange = -60f..60f, steps = 119, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
                 }
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { onSave(current.copy(offsetMs = (offset * 1000).toLong())) }) { Text("保存偏移") }
-                        OutlinedButton(onClick = { matching = true; results = emptyList() }) { Text("重新匹配") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(onClick = { onSave(current.copy(offsetMs = (offset * 1000).toLong())) }, shape = RoundedCornerShape(12.dp)) { Text("保存偏移") }
+                        OutlinedButton(onClick = { matching = true; results = emptyList() }, shape = RoundedCornerShape(12.dp)) { Text("重新匹配") }
                     }
                 }
             } else {
@@ -268,15 +273,15 @@ internal fun CtDanmakuSheet(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(query, { if (it.length <= 100) query = it }, label = { Text("搜索 B 站视频 / 番剧") },
-                        singleLine = true, modifier = Modifier.weight(1f))
-                    Button(onClick = { search() }, enabled = !loading && query.isNotBlank()) { Text("搜索") }
+                        singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f))
+                    Button(onClick = { search() }, enabled = !loading && query.isNotBlank(), shape = RoundedCornerShape(12.dp)) { Text("搜索") }
                 }
             }
             if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             error?.let { message -> item { CtMessage(message, error = true) { search() } } }
             if (selected == null) {
                 items(results, key = { it.kind + ":" + it.id }) { row ->
-                    Surface(onClick = {
+                    CtSurfaceCard(onClick = {
                         selected = row; loading = true; error = null
                         scope.launch {
                             try { parts = client.parts(row) }
@@ -284,8 +289,8 @@ internal fun CtDanmakuSheet(
                             catch (e: Exception) { error = e.message ?: "读取分 P 失败" }
                             finally { loading = false }
                         }
-                    }, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    }, shape = RoundedCornerShape(14.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(row.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             val info = if (row.kind == "bangumi") listOf(row.typeName.ifBlank { "番剧" },
                                 if (row.epSize > 0) "${row.epSize} 集" else "番剧").distinct()
@@ -306,17 +311,17 @@ internal fun CtDanmakuSheet(
                     }
                 }
                 items(parts, key = { it.id }) { part ->
-                    Surface(onClick = {
+                    CtSurfaceCard(onClick = {
                         val row = selected
                         if (row != null) onSave(CtDanmakuMatch(part.id, row.title, part.title, part.page, (offset * 1000).toLong()))
-                    }, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    }, shape = RoundedCornerShape(14.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("P${part.page} · ${part.title}", style = MaterialTheme.typography.titleSmall)
                                 Text(ctTime(part.durationMs / 1000), style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(18.dp))
+                            Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
