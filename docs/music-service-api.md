@@ -40,6 +40,10 @@ QQ 音乐的公开曲库、歌词和登录规则见接入指南。[QQ 音乐接�
 
 哔哩哔哩支持搜索、按分 P 取音轨和 DASH MV。[哔哩哔哩 API](bilibili-api.md)
 
+## YouTube Music
+
+YouTube Music 支持歌曲、视频、专辑、歌手、歌单搜索与详情、搜索联想、歌词和音频流代理播放。[YouTube Music API](ytmusic-api.md)
+
 CurrentTV 是影视平台，使用 `provider: "currenttv"` 和 `kind: "video"`。片源、影视搜索、分集详情与 HLS 播放见 [CurrentTV 影视 API](currenttv-api.md)。
 
 [机器可读能力目录](/api-docs/music-service-capabilities.json)列出了每项的支持平台、权限及部署开关。[OpenAPI](/api-docs/music-service.openapi.json)描述传输接口。

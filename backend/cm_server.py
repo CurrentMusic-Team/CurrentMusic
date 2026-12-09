@@ -28,6 +28,7 @@ import cm_passkeys
 import cm_db
 import cm_currenttv
 import cm_bilibili
+import cm_ytmusic
 import cm_decor
 import cm_feedback
 import cm_feedback_diagnostics
@@ -1303,7 +1304,7 @@ def jresp(handler, code, obj, cache_control=None, extra_headers=None):
         cache_control = "no-store"
     if path == "/audio-sources" or path.startswith("/audio-sources/"):
         cache_control = "no-store"
-    if path.startswith(("/music-service/", "/kugou/")) or path == "/passport/token":
+    if path.startswith(("/music-service/", "/kugou/", "/ytmusic/")) or path == "/passport/token":
         cache_control = "no-store"
     if path.rstrip("/") == "/feedback" or path.startswith(("/feedback/", "/admin/feedback/")):
         cache_control = "no-store"
@@ -2541,6 +2542,19 @@ def route(handler, method):
     if currenttv_media and method in ("GET", "HEAD"):
         return cm_currenttv.stream(handler, currenttv_media[1], int(currenttv_media[2]))
 
+    if path == "/ytmusic/capabilities" and method == "GET":
+        return jresp(handler, 200, cm_ytmusic.capabilities(), cache_control="no-store")
+
+    ytmusic_operation = re.fullmatch(r"/ytmusic/v1/([a-z.]{3,64})", path)
+    if ytmusic_operation and method == "POST":
+        name = ytmusic_operation[1]
+        uid = require_user(handler, allow_query=False)["id"] if name.startswith("playback.") else 0
+        return jresp(handler, 200, cm_ytmusic.operation(name, body, uid, base_url(handler)), cache_control="no-store")
+
+    ytmusic_media = re.fullmatch(r"/ytmusic/media/([A-Za-z0-9_-]{32})", path)
+    if ytmusic_media and method in ("GET", "HEAD"):
+        return cm_ytmusic.stream(handler, ytmusic_media[1])
+
     if path == "/music-service/descriptor" and method == "GET":
         return jresp(handler, 200, cm_music_service.descriptor(base_url(handler)))
 
@@ -3379,6 +3393,9 @@ def route(handler, method):
             ("GET", "/bilibili/capabilities", "公开", "哔哩哔哩曲库与播放能力。"),
             ("POST", "/bilibili/v1/{operation}", "按能力", "哔哩哔哩搜索、分 P 详情、音轨与 DASH MV。"),
             ("GET", "/bilibili/media/{ticket}", "播放票据", "哔哩哔哩短时媒体地址，支持 HEAD 和单段 Range。"),
+            ("GET", "/ytmusic/capabilities", "公开", "YouTube Music 曲库与播放能力开关。"),
+            ("POST", "/ytmusic/v1/{operation}", "按能力", "YouTube Music 搜索、详情、联想、歌词与音频取址；播放需要 Bearer。"),
+            ("GET", "/ytmusic/media/{ticket}", "短期媒体票据", "YouTube Music 短时音频代理地址，支持 HEAD 和单段 Range。"),
             ("POST", "/kugou/v1/{operation}", "按能力", "酷狗概念版曲库、发现、歌词、评论、音频和 MV 取址、私人漫游和个人音乐库。每日推荐、播放与个人操作使用 CurrentMusic Bearer，写入传 confirm=true。"),
             ("GET", "/kugou/account", "Bearer", "查询当前站内账号的酷狗个人绑定状态。"),
             ("POST", "/kugou/account/code", "Bearer", "发送酷狗绑定验证码。传 mobile。"),
@@ -6800,7 +6817,7 @@ class Handler(BaseHTTPRequestHandler):
     def _run(self, method):
         path = self.path.split("?", 1)[0].rstrip("/")
         if path.startswith("/"):
-            cm_usage.note_api(path.rsplit("/", 1)[0] if path.startswith(("/kugou/media/", "/bilibili/media/")) else path)
+            cm_usage.note_api(path.rsplit("/", 1)[0] if path.startswith(("/kugou/media/", "/bilibili/media/", "/ytmusic/media/")) else path)
         # HEAD 语义 = 与 GET 同样的响应头、但不带响应体。BaseHTTPRequestHandler 不会自动
         # 抑制响应体，故这里把 wfile 换成一个丢弃写入的包装（Content-Length 仍如实声明）。
         if method == "HEAD":
@@ -6834,8 +6851,10 @@ class Handler(BaseHTTPRequestHandler):
             jresp(self, e.status, {"error": str(e), "code": e.code}, cache_control="no-store")
         except cm_bilibili.Error as e:
             jresp(self, e.status, {"error": str(e), "code": e.code}, cache_control="no-store")
+        except cm_ytmusic.Error as e:
+            jresp(self, e.status, {"error": str(e), "code": e.code}, cache_control="no-store")
         except Exception as e:  # noqa: BLE001
-            if urlparse(self.path).path.startswith(("/kugou/", "/bilibili/", "/currenttv/", "/admin/bilibili/")):
+            if urlparse(self.path).path.startswith(("/kugou/", "/bilibili/", "/ytmusic/", "/currenttv/", "/admin/bilibili/")):
                 log.error("音乐网关内部错误 %s", type(e).__name__)
                 jresp(self, 500, {"error": "音乐网关内部错误"})
             elif cm_qq.is_path(urlparse(self.path).path):
@@ -6874,7 +6893,7 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path.rstrip("/")
         qq = cm_qq.is_path(path)
         headers = "Authorization,Content-Type"
-        if path.startswith("/bilibili/media/"):
+        if path.startswith(("/bilibili/media/", "/ytmusic/media/")):
             headers += ",Range"
         if qq:
             headers += ",X-QQ-Session"
@@ -6890,7 +6909,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_request(self, code="-", size="-"):
         path = getattr(self, "path", "").split("?", 1)[0].rstrip("/")
-        if path.startswith(("/kugou/media/", "/bilibili/media/")):
+        if path.startswith(("/kugou/media/", "/bilibili/media/", "/ytmusic/media/")):
             return
         if cm_qq.is_path(path):
             entry = cm_qq_registry.match(path[len(cm_qq_registry.PREFIX):])
@@ -6900,7 +6919,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):  # 精简访问日志
         path = getattr(self, "path", "").split("?", 1)[0]
-        if path.startswith(("/kugou/media/", "/bilibili/media/")) or cm_qq.is_path(path):
+        if path.startswith(("/kugou/media/", "/bilibili/media/", "/ytmusic/media/")) or cm_qq.is_path(path):
             return
         log.info("%s %s %s", self.client_address[0], self.command, path)
 
