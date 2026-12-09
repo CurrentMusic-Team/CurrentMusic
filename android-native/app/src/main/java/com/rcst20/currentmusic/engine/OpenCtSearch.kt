@@ -177,7 +177,7 @@ internal fun CtSearchSourceSheet(group: CtSearchGroup, onSelect: (CtVideo) -> Un
                 Card(onClick = { onSelect(video) }, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(ctSourceLabel(video.sourceName), style = MaterialTheme.typography.titleMedium)
-                        if (video.source == CT_BILI_SOURCE) Text("在线目录 · 打开 B 站", style = MaterialTheme.typography.bodySmall)
+                        if (video.source == CT_BILI_SOURCE) Text("番剧目录 · 流声引擎播放", style = MaterialTheme.typography.bodySmall)
                         else { CtMediaBadges(video.videoQuality, video.audioQuality); CtRatingBadge(video) }
                         val timing = group.timings[video.source]
                         Text(when {

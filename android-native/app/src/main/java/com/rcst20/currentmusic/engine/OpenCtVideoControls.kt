@@ -44,7 +44,8 @@ internal fun OpenCtVideoStage(
     onEpisodes: () -> Unit, onSwitchSource: () -> Unit, onRetry: () -> Unit,
     danmaku: List<CtDanmakuItem> = emptyList(), danmakuEnabled: Boolean = false,
     danmakuOffsetMs: Long = 0, danmakuError: String? = null,
-    onDanmaku: () -> Unit = {}, onAdMarks: () -> Unit = {}
+    onDanmaku: () -> Unit = {}, onAdMarks: () -> Unit = {},
+    qualityLabel: String? = null, onQuality: () -> Unit = {}, onOfficial: (() -> Unit)? = null
 ) {
     var controls by remember { mutableStateOf(true) }
     var activity by remember { mutableIntStateOf(0) }
@@ -142,6 +143,7 @@ internal fun OpenCtVideoStage(
                                 if (fullscreen) {
                                     if (canChooseEpisode && !isLive) TextButton(onClick = onEpisodes) { Text("选集") }
                                     if (!isLive) {
+                                        if (qualityLabel != null) TextButton(onClick = onQuality) { Text(qualityLabel) }
                                         TextButton(onClick = onSwitchSource) { Text("换源") }
                                         TextButton(onClick = onDanmaku) { Text(if (danmakuEnabled) "弹幕开" else "弹幕") }
                                         TextButton(onClick = onAdMarks) { Text("广告") }
@@ -164,6 +166,7 @@ internal fun OpenCtVideoStage(
                             Row {
                                 TextButton(onClick = onRetry) { Text("重试") }
                                 if (!isLive) TextButton(onClick = onSwitchSource) { Text("换源") }
+                                onOfficial?.let { action -> TextButton(onClick = action) { Text("官方打开") } }
                             }
                         }
                     }

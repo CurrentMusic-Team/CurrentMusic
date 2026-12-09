@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.*
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -36,9 +37,30 @@ class OpenCtPlaybackService : MediaSessionService() {
         tv = ViewModelProvider(app, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[OpenCtViewModel::class.java]
         val http = DefaultHttpDataSource.Factory().setUserAgent("OpenCT/1 Android")
             .setConnectTimeoutMs(15_000).setReadTimeoutMs(25_000).setAllowCrossProtocolRedirects(false)
-        val player = ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
+        val player = ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, CtBiliDataSource.Factory(http, tv))))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL).build()
+        fun reloadBili(quality: String? = null) {
+            val index = player.currentMediaItemIndex
+            if (index < 0 || player.currentMediaItem?.mediaMetadata?.extras?.getLong("biliEpId", 0) == 0L) return
+            checkpoint()
+            val position = player.currentPosition.coerceAtLeast(0)
+            val wantsPlay = player.playWhenReady
+            val speed = player.playbackParameters
+            val items = (0 until player.mediaItemCount).map { i ->
+                val item = player.getMediaItemAt(i)
+                if (quality == null || item.mediaMetadata.extras?.getLong("biliEpId", 0) == 0L) item else {
+                    val uri = item.localConfiguration?.uri ?: return@map item
+                    item.buildUpon().setUri(uri.buildUpon().clearQuery()
+                        .appendQueryParameter("owner", tv.state.value.owner.toString())
+                        .appendQueryParameter("quality", quality).build()).build()
+                }
+            }
+            player.setMediaItems(items, index, position)
+            player.playbackParameters = speed
+            player.prepare(); player.playWhenReady = wantsPlay
+        }
+        tv.videoQuality = { value -> reloadBili(value) }
         player.setPauseAtEndOfMediaItems(!tv.setting("autoplayNext", true))
         tv.videoAutoplay = { enabled -> player.setPauseAtEndOfMediaItems(!enabled) }
         tv.videoPause = { checkpoint(); player.pause() }
@@ -46,6 +68,24 @@ class OpenCtPlaybackService : MediaSessionService() {
         val launch = PendingIntent.getActivity(this, 31, Intent(this, OpenCtPlayerActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session = MediaSession.Builder(this, player).setId("openct.video").setSessionActivity(launch).build()
         player.addListener(object : Player.Listener {
+            private var renewAt = 0L
+            override fun onPlayerError(error: PlaybackException) {
+                val ep = player.currentMediaItem?.mediaMetadata?.extras?.getLong("biliEpId", 0) ?: 0
+                if (ep <= 0) return
+                var cause: Throwable? = error
+                var expired = false
+                while (cause != null) {
+                    if (cause is HttpDataSource.InvalidResponseCodeException && cause.responseCode == 410) expired = true
+                    cause = cause.cause
+                }
+                val decoding = error.errorCode in setOf(PlaybackException.ERROR_CODE_DECODING_FAILED,
+                    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED)
+                val now = android.os.SystemClock.elapsedRealtime()
+                if ((expired && now - renewAt > 5000) || (decoding && tv.failBiliQuality(ep))) {
+                    renewAt = now
+                    scope.launch { reloadBili() }
+                }
+            }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 saveLast()
                 lastItem = mediaItem; lastPosition = player.currentPosition; lastDuration = player.duration
@@ -90,7 +130,7 @@ class OpenCtPlaybackService : MediaSessionService() {
         if (session?.player?.playWhenReady != true) stopSelf()
     }
     override fun onDestroy() {
-        checkpoint(); scope.cancel(); tv.videoPause = null; tv.videoStop = null; tv.videoAutoplay = null
+        checkpoint(); scope.cancel(); tv.videoPause = null; tv.videoStop = null; tv.videoAutoplay = null; tv.videoQuality = null
         session?.let { it.player.release(); it.release() }; session = null
         super.onDestroy()
     }

@@ -185,3 +185,11 @@ be imported without installing the Qt GUI stack.
 - AndroidX Media3 Compose UI 1.11.1 and Media3 Compose UI Material3 1.11.1 (Apache-2.0),
   https://github.com/androidx/media. OpenCT uses the official `Player` controls and content
   frame; no demo application source, images or media assets are copied.
+
+## 独立站外检索服务
+
+- SearXNG 2026.12.6-410179429，GNU Affero General Public License v3，
+  https://github.com/searxng/searxng ，许可 https://github.com/searxng/searxng/blob/master/LICENSE 。
+  通过独立 rootless Podman 服务运行，仅供服务端检索公开 B 站目录；不复制其源码或打包进 APK。
+  官方镜像固定为 `docker.io/searxng/searxng@sha256:649ac027b32c7175cd21f7dfb52d2aac208a4366d8fdb5df9861320b8c377581`。
+- Podman，Apache-2.0，https://github.com/containers/podman ，仅为部署运行时，不打包进 APK。

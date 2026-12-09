@@ -62,13 +62,17 @@ internal class OpenCtBiliApi {
     }
 
     suspend fun searchBangumi(query: String): List<CtBiliVideo> {
-        val data = post("catalog.bangumi.search", json("query" to query.take(100), "page" to 1))
+        val data = post("catalog.bangumi.search", json("query" to query.take(200), "page" to 1))
         return data.optJSONArray("items")?.objects().orEmpty().mapNotNull { row ->
             val seasonId = row.optInt("seasonId")
             if (seasonId <= 0) null
             else CtBiliVideo("ss:$seasonId", row.value("title"), "", 0, row.value("cover"),
                 row.value("url"), "bangumi", seasonId, row.value("typeName"), row.optInt("epSize"))
         }
+    }
+
+    suspend fun detailEpisodes(seasonId: Int): List<CtEpisode> = episodes(seasonId).map {
+        CtEpisode(it.id, it.title, biliEpId = it.id.removePrefix("ep:").toLong())
     }
 
     suspend fun episodes(seasonId: Int): List<CtBiliPart> {

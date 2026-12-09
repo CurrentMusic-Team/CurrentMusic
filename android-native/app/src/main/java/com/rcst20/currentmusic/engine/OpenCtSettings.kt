@@ -150,7 +150,7 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
             }
         }
         item(key = "notice") {
-            Text("B 站目录由流声引擎提供，播放跳转官方页面。内容由已配置的第三方来源提供，可用性与清晰度取决于实际片源。请遵守来源许可与当地法律。",
+            Text("B 站目录和播放由流声引擎提供；地区、会员或 DRM 限制会提示并提供官方入口。内容由已配置的第三方来源提供，可用性与清晰度取决于实际片源。请遵守来源许可与当地法律。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
         }

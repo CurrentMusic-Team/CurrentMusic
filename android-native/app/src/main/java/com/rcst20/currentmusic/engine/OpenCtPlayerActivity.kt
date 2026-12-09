@@ -120,7 +120,9 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
     val danmakuClient = remember { OpenCtDanmakuClient() }
     val danmakuStore = remember(state.owner) { OpenCtDanmakuStore(context, state.owner) }
     var danmakuMatch by remember(current?.key, index, state.owner) {
-        mutableStateOf(current?.let { danmakuStore.get(it.key, index) })
+        mutableStateOf(current?.let { film ->
+            if (film.source == CT_BILI_SOURCE) null else danmakuStore.get(film.key, index)
+        })
     }
     var danmakuOn by remember { mutableStateOf(tv.setting("danmakuOn", true)) }
     var danmakuComments by remember { mutableStateOf(emptyList<CtDanmakuItem>()) }
@@ -134,6 +136,11 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
     val skipAds = tv.setting("skipAds", true)
     val adSkipped = remember(current?.key, index) { mutableSetOf<String>() }
     val isLive = current?.source == "__live__"
+    val isBili = current?.source == CT_BILI_SOURCE
+    val biliRows by tv.biliPlayback.collectAsStateWithLifecycle()
+    val epId = detail?.episodes?.getOrNull(index)?.biliEpId ?: 0
+    val biliInfo = biliRows[epId]
+    var chooseQuality by remember { mutableStateOf(false) }
     val close = { if (fullscreen && !pip) fullscreen = false else finish() }
     BackHandler(onBack = close)
     LaunchedEffect(state.owner) { if (state.owner != owner || state.owner <= 0) finish() }
@@ -142,6 +149,10 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
             positionMs = player?.currentPosition ?: 0L
             delay(500)
         }
+    }
+    LaunchedEffect(epId, isBili) {
+        if (isBili && epId > 0) danmakuMatch = CtDanmakuMatch("ep:$epId", current?.title.orEmpty(),
+            detail?.episodes?.getOrNull(index)?.title.orEmpty(), index + 1)
     }
     LaunchedEffect(danmakuMatch?.id, danmakuOn, current?.key, index) {
         val match = danmakuMatch
@@ -194,11 +205,12 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
             val selected = launch.getIntExtra("index", -1)
             val currentVideo = existing?.getString("video")?.let { CtVideo.parse(JSONObject(it)) }
             if (currentVideo?.key != video.key || (selected >= 0 && connected.currentMediaItemIndex != selected) || retry > 0) {
-                val data = if (video.source == "__live__") CtDetail(video, listOf(launch.getStringExtra("live") ?: video.id), "") else tv.detail(video)
+                val data = if (video.source == "__live__") CtDetail(video, listOf(CtEpisode("live", video.title, launch.getStringExtra("live") ?: video.id)), "") else tv.detail(video)
                 detail = data; current = data.video
                 require(data.episodes.isNotEmpty()) { "该影片没有播放地址，请更换来源" }
                 val start = selected.coerceIn(0, data.episodes.lastIndex)
-                val items = data.episodes.mapIndexed { i, url -> ctMediaItem(data.video, url, i, owner) }
+                if (currentVideo?.key != video.key) tv.resetBiliQuality()
+                val items = data.episodes.mapIndexed { i, episode -> ctMediaItem(data.video, episode, i, owner, tv.biliQuality) }
                 connected.setMediaItems(items, start, launch.getLongExtra("position", 0).coerceAtLeast(0)); connected.prepare(); connected.play()
             } else {
                 if (video.source != "__live__") {
@@ -224,6 +236,10 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
             override fun onPlayerError(failure: PlaybackException) {
                 val item = p?.currentMediaItem
                 val raw = item?.mediaMetadata?.extras?.getString("raw")?.toHttpUrlOrNull()
+                if (item?.mediaMetadata?.extras?.getLong("biliEpId", 0)?.let { it > 0 } == true) {
+                    error = "番剧播放未完成，可重试或在哔哩哔哩打开"; loading = false
+                    return
+                }
                 if (p != null && item != null && failedOver != item.mediaId && raw?.isHttps == true) {
                     failedOver = item.mediaId
                     val pos = p.currentPosition
@@ -263,7 +279,7 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
         Column(Modifier.fillMaxSize()
             .then(if (pip || fullscreen) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing))) {
             OpenCtVideoStage(player = player, pip = pip, fullscreen = fullscreen, isLive = isLive,
-                loading = loading, error = error, mediaInfo = info.summary,
+                loading = loading, error = biliInfo?.error ?: error, mediaInfo = info.summary,
                 episodeLabel = if (isLive) "直播" else "第 ${index + 1} / ${detail?.episodes?.size ?: player?.mediaItemCount ?: 0} 集",
                 canChooseEpisode = detail?.episodes?.isNotEmpty() == true,
                 title = current?.title ?: "OpenCT 播放", onBack = close,
@@ -282,8 +298,17 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
                     if (danmakuMatch == null) danmakuSheet = true
                     else { danmakuOn = !danmakuOn; tv.setSetting("danmakuOn", danmakuOn) }
                 },
-                onAdMarks = { adSheet = true })
-            if (!pip && !fullscreen) Box(Modifier.fillMaxWidth().weight(1f)) {
+                onAdMarks = { adSheet = true },
+                qualityLabel = if (isBili) biliInfo?.label?.ifBlank { "清晰度" } ?: "清晰度" else null,
+                onQuality = { chooseQuality = true },
+                onOfficial = if (isBili) ({ ctOpenBili(context, epId = epId.takeIf { it > 0 },
+                    seasonId = current?.id?.removePrefix("ss:")?.toLongOrNull()) }) else null)
+            if (!pip && !fullscreen) Column(Modifier.fillMaxWidth().weight(1f)) {
+                if (isBili) CtFilterRow {
+                    CtFilterPill(biliInfo?.label?.ifBlank { "清晰度 · 自动最高" } ?: "清晰度 · 自动最高") { chooseQuality = true }
+                    CtFilterPill("在哔哩哔哩打开") { ctOpenBili(context, epId = epId.takeIf { it > 0 },
+                        seasonId = current?.id?.removePrefix("ss:")?.toLongOrNull()) }
+                }
                 CtWatchInfo(video = current, detail = detail, index = index, isLive = isLive, info = info,
                     favorite = favorite, connected = player?.isConnected == true,
                     onFavorite = { current?.let { favorite = !favorite; tv.toggleFavorite(it) } },
@@ -310,6 +335,17 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
                         episodes = false
                     },
                     onDismiss = { episodes = false })
+            }
+        }
+        if (chooseQuality) GlassSheet(onDismissRequest = { chooseQuality = false }) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(CtDimens.Page),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("清晰度", style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick = { tv.selectBiliQuality("auto"); chooseQuality = false }) { Text("自动 · 最高可播") }
+                biliInfo?.levels.orEmpty().forEach { level ->
+                    TextButton(onClick = { tv.selectBiliQuality(level.quality.toString()); chooseQuality = false }) { Text(level.label) }
+                }
+                if (biliInfo?.levels.isNullOrEmpty()) Text(biliInfo?.error ?: "读取播放信息后会显示可用清晰度。")
             }
         }
         if (danmakuSheet) CtDanmakuSheet(
@@ -342,11 +378,20 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
     }
 }
 
-private fun ctMediaItem(video: CtVideo, url: String, index: Int, owner: Long): MediaItem {
-    val extras = Bundle().apply { putString("video", video.toJson().toString()); putInt("index", index); putLong("owner", owner); putString("raw", url) }
-    return MediaItem.Builder().setMediaId("${video.key}/$index").setUri(OpenCtApi.proxy(url))
-        .apply { if (url.contains(".m3u8", true)) setMimeType(MimeTypes.APPLICATION_M3U8) }
-        .setMediaMetadata(MediaMetadata.Builder().setTitle(if (video.source == "__live__") video.title else "${video.title} · 第 ${index + 1} 集")
+private fun ctMediaItem(video: CtVideo, episode: CtEpisode, index: Int, owner: Long, quality: String = "auto"): MediaItem {
+    val extras = Bundle().apply {
+        putString("video", video.toJson().toString()); putInt("index", index); putLong("owner", owner)
+        putString("raw", episode.url); putLong("biliEpId", episode.biliEpId)
+    }
+    val uri = if (episode.biliEpId > 0) android.net.Uri.Builder().scheme("openct-bili").authority("episode")
+        .path("/${episode.biliEpId}").appendQueryParameter("owner", owner.toString())
+        .appendQueryParameter("quality", quality).build().toString() else OpenCtApi.proxy(episode.url)
+    return MediaItem.Builder().setMediaId("${video.key}/$index").setUri(uri)
+        .apply {
+            if (episode.biliEpId > 0) setMimeType(MimeTypes.APPLICATION_MPD)
+            else if (episode.url.contains(".m3u8", true)) setMimeType(MimeTypes.APPLICATION_M3U8)
+        }
+        .setMediaMetadata(MediaMetadata.Builder().setTitle(if (video.source == "__live__") video.title else "${video.title} · ${episode.title}")
             .setArtist(ctSourceLabel(video.sourceName)).setArtworkUri(OpenCtApi.image(video.cover).takeIf(String::isNotBlank)?.let(android.net.Uri::parse))
             .setExtras(extras).build()).build()
 }

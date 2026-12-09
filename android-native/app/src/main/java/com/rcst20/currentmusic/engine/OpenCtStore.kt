@@ -32,7 +32,7 @@ internal class OpenCtStore(context: Context, owner: Long) {
     }.getOrNull()
     @Synchronized
     fun rememberDoubanSubject(video: CtVideo): Boolean {
-        if (video.source == "__live__" || video.source == CT_BILI_SOURCE) return false
+        if (video.source == "__live__") return false
         if (!(video.subjectSite == "douban" && video.subjectId.matches(Regex("[0-9]{1,12}"))) &&
             !(video.ratingSource == "豆瓣" && ctRatingValue(video.rating).isNotBlank())) return false
         val cache = doubanSubjects()

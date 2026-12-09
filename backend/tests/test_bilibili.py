@@ -53,6 +53,35 @@ class BilibiliTests(unittest.TestCase):
                 self.assertEqual(bili._tickets[result['url'].rsplit('/', 1)[1]].uid, uid)
                 self.assertNotIn(MEDIA, result['url'])
 
+    def test_catalog_danmaku_is_public_and_normalized(self):
+        payload = {'items': [{'timeMs': 1257, 'mode': 1, 'fontSize': 25,
+                              'color': 'ffffff', 'text': 'fixture'}], 'count': 1, 'closed': False}
+        with patch.dict(os.environ, CONFIG), patch.object(bili, '_call', return_value=payload) as call:
+            status, result, _ = self.call('POST', '/bilibili/v1/catalog.danmaku', {'id': ID})
+            self.assertEqual((status, result['count'], result['items'][0]['text']), (200, 1, 'fixture'))
+            call.assert_called_once_with('/danmaku', {'bvid': BV, 'cid': 10}, timeout=30)
+            self.assertEqual(self.call('POST', '/bilibili/v1/catalog.danmaku', {'id': 'bad'})[0], 400)
+
+    def test_catalog_bangumi_search_and_danmaku(self):
+        def call(path, params, timeout=8):
+            if path == '/bangumi/search':
+                return {'items': [{'seasonId': 5764, 'title': '火影忍者舞台剧', 'epSize': 20}], 'more': False}
+            if path == '/bangumi/episodes':
+                return {'items': [{'epId': 97919, 'cid': 12308289, 'page': 1, 'title': '1 · 开场'}], 'count': 1}
+            if path == '/bangumi/danmaku':
+                return {'items': [{'timeMs': 0, 'mode': 1, 'fontSize': 25, 'color': 'ffffff', 'text': 'fixture'}],
+                        'closed': False, 'count': 1}
+            raise AssertionError(path)
+
+        with patch.dict(os.environ, CONFIG), patch.object(bili, '_call', side_effect=call):
+            status, result, _ = self.call('POST', '/bilibili/v1/catalog.bangumi.search', {'query': '火影忍者', 'page': 1})
+            self.assertEqual((status, result['items'][0]['seasonId']), (200, 5764))
+            status, result, _ = self.call('POST', '/bilibili/v1/catalog.bangumi.episodes', {'seasonId': 5764})
+            self.assertEqual((status, result['items'][0]['epId']), (200, 97919))
+            status, result, _ = self.call('POST', '/bilibili/v1/catalog.bangumi.danmaku', {'epId': 97919})
+            self.assertEqual((status, result['items'][0]['text']), (200, 'fixture'))
+            self.assertEqual(self.call('POST', '/bilibili/v1/catalog.bangumi.episodes', {'seasonId': 'bad'})[0], 400)
+
     def test_match_boundary_and_manual_override(self):
         with patch.dict(os.environ, CONFIG), patch.object(bili, '_details', return_value=INFO), \
                 patch.object(bili, '_search_entries', return_value=([BV], False)), patch.object(bili, '_streams', return_value=DASH), \

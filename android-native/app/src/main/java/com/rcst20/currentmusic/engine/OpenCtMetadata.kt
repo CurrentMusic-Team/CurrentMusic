@@ -36,7 +36,7 @@ internal fun ctWithSubject(video: CtVideo, subject: CtVideo): CtVideo {
 
 /** Carry an already confirmed Douban identity across an explicit source choice, never across remakes. */
 internal fun ctWithDoubanSubject(video: CtVideo, subject: CtVideo?): CtVideo {
-    if (subject == null || video.source == CT_BILI_SOURCE || video.source == "__live__") return video
+    if (subject == null || video.source == "__live__") return video
     val identified = subject.subjectSite == "douban" && subject.subjectId.matches(Regex("[0-9]{1,12}"))
     val scored = subject.ratingSource == "豆瓣" && ctRatingValue(subject.rating).isNotBlank()
     if (!identified && !scored) return video

@@ -2525,7 +2525,7 @@ def route(handler, method):
         return jresp(handler, 200, result, cache_control="no-store")
 
     if path == "/bilibili/capabilities" and method == "GET":
-        return jresp(handler, 200, {"catalog": bool(cm_bilibili.base()), "playback": cm_bilibili.playback_enabled()})
+        return jresp(handler, 200, {"catalog": bool(cm_bilibili.base()), "playback": cm_bilibili.playback_enabled(), "bangumiPlayback": cm_bilibili.playback_enabled()})
 
     bili_operation = re.fullmatch(r"/bilibili/v1/([a-z.]{3,64})", path)
     if bili_operation and method == "POST":

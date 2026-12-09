@@ -33,7 +33,10 @@ CREATE TABLE IF NOT EXISTS bilibili_audit (
     action TEXT NOT NULL, details TEXT NOT NULL
 );
 '''
-OPERATIONS = ('catalog.search', 'catalog.track', 'catalog.video', 'playback.qualities', 'playback.resolve', 'playback.mv')
+OPERATIONS = ('catalog.search', 'catalog.track', 'catalog.video', 'catalog.danmaku',
+              'catalog.bangumi.search', 'catalog.bangumi.episodes', 'catalog.bangumi.danmaku',
+              'playback.qualities', 'playback.resolve', 'playback.mv',
+              'playback.bangumi.qualities', 'playback.bangumi.resolve')
 BV = r'BV[0-9a-zA-Z]{10}'
 ID = re.compile(rf'({BV}):([1-9][0-9]{{0,17}})')
 TRACK_IDS = {'netease': re.compile(r'[1-9][0-9]{0,17}'), 'kugou': re.compile(r'[a-f0-9]{32}-[1-9][0-9]{0,14}')}
@@ -77,13 +80,13 @@ def authorized(uid):
     return cm_kugou.authorized_user(account)
 
 
-def _call(path, params=None):
+def _call(path, params=None, timeout=8):
     if not base():
         raise Error(503, 'bilibili_unavailable', '哔哩哔哩服务暂未启用')
     url = base() + path + ('?' + urlencode(params) if params else '')
     try:
         try:
-            response = _opener.open(Request(url, headers={'Accept': 'application/json'}), timeout=8)
+            response = _opener.open(Request(url, headers={'Accept': 'application/json'}), timeout=timeout)
         except HTTPError as error:
             response = error
         with response:
@@ -91,6 +94,14 @@ def _call(path, params=None):
             result = json.loads(response.read(2 * 1024 * 1024))
         if status == 200 and isinstance(result, dict):
             return result
+        public_errors = {
+            'bilibili_region_restricted': '当前服务器所在地区无法观看此番剧，请在官方页面打开',
+            'bilibili_membership_required': '服务端 B 站账号暂无此番剧的观看权限',
+            'bilibili_search_unavailable': 'B 站关键词检索及站外检索暂不可用，请稍后重试或粘贴番剧链接',
+        }
+        code = result.get('code') if isinstance(result, dict) else None
+        if code in public_errors:
+            raise Error(403 if status == 403 else 503, code, public_errors[code])
         if status == 404:
             raise Error(404, 'not_found', '未找到对应的哔哩哔哩视频')
         if status == 503:
@@ -124,6 +135,68 @@ def _details(bvid):
         return json.loads(cached)
     result = _call('/details', {'bvid': bvid})
     cm_db.cache_set(key, json.dumps(result, ensure_ascii=False), 900)
+    return result
+
+
+def danmaku(ident):
+    """Normalized Bilibili comments for one BV:CID part, cached briefly."""
+    bvid, cid = _id(ident)
+    key = f'bili-dm:{bvid}:{cid}'
+    cached = cm_db.cache_get(key)
+    if cached:
+        try:
+            value = json.loads(cached)
+            if isinstance(value, dict):
+                return value
+        except ValueError:
+            pass
+    result = _call('/danmaku', {'bvid': bvid, 'cid': cid}, timeout=30)
+    if result.get('closed') or result.get('items'):
+        cm_db.cache_set(key, json.dumps(result, ensure_ascii=False), 600)
+    return result
+
+
+def bangumi_search(data):
+    query = data.get('query')
+    page = data.get('page', 1)
+    if not isinstance(query, str) or not 1 <= len(query.strip()) <= 200 or type(page) is not int or not 1 <= page <= 100:
+        raise Error(400, 'invalid_input', '需要番剧关键词和有效分页')
+    return _call('/bangumi/search', {'query': query.strip(), 'page': page}, timeout=32)
+
+
+def bangumi_episodes(season_id):
+    if type(season_id) is not int or not 0 < season_id < 10**18:
+        raise Error(400, 'invalid_input', '需要有效的番剧 season_id')
+    key = f'bili-pgc-eps:{season_id}'
+    cached = cm_db.cache_get(key)
+    if cached:
+        try:
+            value = json.loads(cached)
+            if isinstance(value, dict):
+                return value
+        except ValueError:
+            pass
+    result = _call('/bangumi/episodes', {'season_id': season_id}, timeout=15)
+    if isinstance(result, dict) and result.get('items'):
+        cm_db.cache_set(key, json.dumps(result, ensure_ascii=False), 600)
+    return result
+
+
+def bangumi_danmaku(ep_id):
+    if type(ep_id) is not int or not 0 < ep_id < 10**18:
+        raise Error(400, 'invalid_input', '需要有效的番剧 ep_id')
+    key = f'bili-pgc-dm:{ep_id}'
+    cached = cm_db.cache_get(key)
+    if cached:
+        try:
+            value = json.loads(cached)
+            if isinstance(value, dict):
+                return value
+        except ValueError:
+            pass
+    result = _call('/bangumi/danmaku', {'ep_id': ep_id}, timeout=30)
+    if result.get('closed') or result.get('items'):
+        cm_db.cache_set(key, json.dumps(result, ensure_ascii=False), 600)
     return result
 
 
@@ -459,6 +532,7 @@ class Ticket:
     url: str = ''
     manifest: bytes = b''
     backups: tuple[str, ...] = ()
+    max_size: int = 0
 
 
 _tickets = {}
@@ -582,7 +656,7 @@ def _segment(track):
     return None
 
 
-def _manifest(ident, audio, videos, duration, uid, origin):
+def _manifest(ident, audio, videos, duration, uid, origin, *, pgc=False):
     prefix = _origin(origin)
     tracks = (audio, *videos)
     ttl = _ttl(_track_url(track) for track in tracks)
@@ -604,7 +678,8 @@ def _manifest(ident, audio, videos, duration, uid, origin):
             representation = XML.SubElement(representations, 'Representation', attrs)
             token = secrets.token_urlsafe(24)
             media, *backups = _track_urls(track)[:3]
-            tickets[token] = Ticket(uid, expires, mime, url=media, backups=tuple(backups))
+            tickets[token] = Ticket(uid, expires, mime, url=media, backups=tuple(backups),
+                                    max_size=(32 * 1024**3 if kind == "video" else 1024**3) if pgc else 0)
             XML.SubElement(representation, 'BaseURL').text = prefix + token
             index, init = _segment(track)
             segment = XML.SubElement(representation, 'SegmentBase', {'indexRange': index})
@@ -644,8 +719,19 @@ def operation(name, data, uid, origin):
         raise Error(400, 'invalid_input', '需要提交对象')
     if name == 'catalog.search':
         return search(data)
+    if name == 'catalog.danmaku':
+        return danmaku(data.get('id'))
+    if name == 'catalog.bangumi.search':
+        return bangumi_search(data)
+    if name == 'catalog.bangumi.episodes':
+        return bangumi_episodes(data.get('seasonId'))
+    if name == 'catalog.bangumi.danmaku':
+        return bangumi_danmaku(data.get('epId'))
     if name.startswith('playback.') and not authorized(uid):
         raise Error(403, 'account_access_restricted', '当前账号没有播放权限')
+    if name in ('playback.bangumi.qualities', 'playback.bangumi.resolve'):
+        import cm_bilibili_pgc
+        return cm_bilibili_pgc.operation(name, data, uid, origin)
     reference = data.get('linkedTrack')
     if name == 'playback.mv' and isinstance(reference, dict):
         provider, track_id = _reference(reference)
@@ -711,7 +797,7 @@ def _media_headers(response, byte_range, head, limit):
 def _open_ticket(ticket, byte_range, head):
     # Some Bilibili origins reject bare GET and HEAD. Probe only one byte for HEAD.
     probe = byte_range or ('bytes=0-0' if head else 'bytes=0-')
-    limit = 128 * 1024**2 if ticket.mime == 'audio/mp4' else 1024**3
+    limit = ticket.max_size or (128 * 1024**2 if ticket.mime == 'audio/mp4' else 1024**3)
     for url in (ticket.url, *ticket.backups):
         try:
             response = _open_media(url, probe)

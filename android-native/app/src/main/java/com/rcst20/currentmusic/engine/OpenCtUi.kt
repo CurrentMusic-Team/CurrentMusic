@@ -147,8 +147,7 @@ internal fun OpenCtScreen(tv: OpenCtViewModel, music: EngineViewModel, account: 
                             when {
                                 selected != null -> {
                                     val video = tv.restoreSubject(CtVideo.parse(JSONObject(selected)))
-                                    if (video.source == CT_BILI_SOURCE) CtBiliBangumiPage(video, tv)
-                                    else if (video.isCatalog) CtCatalogDetailPage(video, tv, open,
+                                    if (video.isCatalog) CtCatalogDetailPage(video, tv, open,
                                         onSources = { details = emptyList(); route = "sources" }, onSearch = search)
                                     else CtDetailPage(video, tv)
                                 }

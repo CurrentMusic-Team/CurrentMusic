@@ -59,7 +59,8 @@ private fun ctQuality(o: JSONObject, audio: Boolean): String {
         else listOf("4320P", "8K", "2160P", "4K", "1440P", "2K", "1080P", "720P", "576P", "480P", "蓝光", "超清", "高清", "标清")).firstOrNull(label::contains) ?: "未知"
 }
 
-internal data class CtDetail(val video: CtVideo, val episodes: List<String>, val description: String)
+internal data class CtEpisode(val id: String, val title: String, val url: String = "", val biliEpId: Long = 0)
+internal data class CtDetail(val video: CtVideo, val episodes: List<CtEpisode>, val description: String)
 internal data class CtChannel(val name: String, val url: String, val group: String, val logo: String)
 internal data class CtSourceTiming(val firstMs: Long = 0, val doneMs: Long = 0, val ok: Boolean = true, val rows: Int = 0)
 internal data class CtSearch(val videos: List<CtVideo>, val failures: List<JSONObject>, val incomplete: Boolean = false,
@@ -224,7 +225,7 @@ internal class OpenCtApi(private val root: HttpUrl = ROOT, transport: OkHttpClie
             audioQuality = ctKnownLabel(parsed.audioQuality).ifBlank { video.audioQuality },
             year = inherited.year.ifBlank { video.year }, typeName = parsed.typeName.ifBlank { video.typeName },
             summary = inherited.summary.ifBlank { video.summary })
-        return CtDetail(film, episodes,
+        return CtDetail(film, episodes.mapIndexed { index, url -> CtEpisode("$index", "第 ${index + 1} 集", url) },
             android.text.Html.fromHtml(info.value("desc"), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim())
     }
 

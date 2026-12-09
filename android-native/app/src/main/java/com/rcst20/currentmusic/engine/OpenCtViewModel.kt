@@ -28,7 +28,7 @@ internal data class CtState(
     val query: String = "", val searchMessage: String? = null, val failures: List<JSONObject> = emptyList(),
     val busy: Boolean = false, val message: String? = null,
     val sync: String = "尚未连接云同步", val connected: Boolean = false,
-    val consent: JSONObject? = null, val biliNotice: String? = null, val sourceHealth: Map<String, String> = emptyMap(),
+    val consent: JSONObject? = null, val bangumiPlayback: Boolean = false, val biliNotice: String? = null, val sourceHealth: Map<String, String> = emptyMap(),
     val syncKeys: List<String> = emptyList(), val timings: Map<String, CtSourceTiming> = emptyMap()
 )
 
@@ -36,6 +36,54 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
     val api = OpenCtApi()
     val bili = OpenCtBiliApi.shared
     val metadata = OpenCtMetadata()
+    private val _biliPlayback = MutableStateFlow<Map<Long, CtBiliPlayInfo>>(emptyMap())
+    val biliPlayback = _biliPlayback.asStateFlow()
+    @Volatile var biliQuality = "auto"; private set
+    private val biliFailed = java.util.concurrent.ConcurrentHashMap<Long, Set<Int>>()
+    var videoQuality: ((String) -> Unit)? = null
+    fun resetBiliQuality() { biliQuality = "auto"; biliFailed.clear() }
+    fun selectBiliQuality(value: String) {
+        if (value != "auto" && value.toIntOrNull()?.takeIf { it > 0 } == null) return
+        biliQuality = value; biliFailed.clear(); videoQuality?.invoke(value)
+    }
+    fun failBiliQuality(epId: Long): Boolean {
+        if (biliQuality != "auto") return false
+        val current = _biliPlayback.value[epId] ?: return false
+        val failed = biliFailed[epId].orEmpty() + current.actual
+        biliFailed[epId] = failed
+        return current.levels.any { it.quality !in failed }
+    }
+    suspend fun resolveBili(epId: Long, requested: String, expectedOwner: Long): String {
+        if (expectedOwner <= 0 || owner != expectedOwner) throw IOException("账号已变化，请重新打开影片")
+        val gen = generation
+        val account = client ?: throw IOException("请先登录流声账号")
+        try {
+            val caps = ctBiliCapabilities(getApplication()).put("epId", epId)
+            val result = withContext(Dispatchers.Main.immediate) { account.biliBangumi("qualities", caps) }
+            ensureCurrent(gen)
+            val levels = result.optJSONArray("levels")?.objects().orEmpty().map {
+                CtBiliQuality(it.optInt("quality"), it.value("label"))
+            }.filter { it.quality > 0 }
+            val chosen = if (requested == "auto") levels.firstOrNull { it.quality !in biliFailed[epId].orEmpty() }?.quality
+                else requested.toIntOrNull()?.takeIf { q -> levels.any { it.quality == q } }
+            if (chosen == null) throw IOException("当前剧集没有可用的所选清晰度，请重新选择或在官方页面打开")
+            val media = withContext(Dispatchers.Main.immediate) {
+                account.biliBangumi("resolve", JSONObject(caps.toString()).put("quality", chosen))
+            }
+            ensureCurrent(gen)
+            val url = media.value("url").toHttpUrlOrNull()
+            if (url == null || !url.isHttps || url.host != "music.20110208.xyz" || url.port != 443 ||
+                url.username.isNotBlank() || url.password.isNotBlank() || url.query != null || url.fragment != null ||
+                !Regex("/cm/bilibili/media/[A-Za-z0-9_-]{32}").matches(url.encodedPath)) throw IOException("番剧播放地址无效")
+            _biliPlayback.update { it + (epId to CtBiliPlayInfo(levels, media.optInt("quality"), media.value("qualityLabel"))) }
+            return url.toString()
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            if (gen == generation) _biliPlayback.update { rows -> rows + (epId to
+                (rows[epId] ?: CtBiliPlayInfo()).copy(error = e.message ?: "B 站播放暂不可用")) }
+            throw e
+        }
+    }
     private val _state = MutableStateFlow(CtState())
     val state = _state.asStateFlow()
     var store: OpenCtStore? = null; private set
@@ -99,7 +147,7 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
         vault = if (owner > 0) SessionVault(getApplication(), "openct_session_$owner") else null
         session = vault?.read()
         pending = null; verifier = ""; mutation = 0
-        misses.clear(); quarantine.clear(); clearSourceSwitch()
+        misses.clear(); quarantine.clear(); clearSourceSwitch(); resetBiliQuality(); _biliPlayback.value = emptyMap()
         _state.value = CtState(owner = owner, connected = session != null,
             sync = if (session != null) "等待同步" else "尚未连接云同步")
     }
@@ -151,9 +199,14 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.sources.isNotEmpty()) return _state.value.sources
         val gen = generation
         var biliNotice: String? = null
+        var bangumiPlayback = false
         val sources = coroutineScope {
             val catalog = async {
-                try { withTimeout(15_000) { bili.capabilities().optBoolean("catalog", false) } }
+                try { withTimeout(15_000) {
+                    val caps = bili.capabilities()
+                    bangumiPlayback = caps.optBoolean("bangumiPlayback", false)
+                    caps.optBoolean("catalog", false)
+                } }
                 catch (e: TimeoutCancellationException) { biliNotice = "B 站目录连接超时，请稍后重试"; false }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) { biliNotice = "B 站目录暂时不可用"; false }
@@ -164,11 +217,11 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
             val available = catalog.await()
             if (!available && biliNotice == null) biliNotice = "B 站目录尚未启用"
             (remote + if (available) listOf(json("key" to CT_BILI_SOURCE, "name" to "哔哩哔哩",
-                "sourceName" to "哔哩哔哩", "description" to "在线目录 · 打开 B 站", "url" to "")) else emptyList())
+                "sourceName" to "哔哩哔哩", "description" to "番剧目录 · 流声引擎播放", "url" to "")) else emptyList())
                 .distinctBy { it.value("key") }
         }
         if (gen != generation) throw CancellationException()
-        _state.update { it.copy(sources = sources, biliNotice = biliNotice) }
+        _state.update { it.copy(sources = sources, biliNotice = biliNotice, bangumiPlayback = bangumiPlayback) }
         return sources
     }
     fun enabled(source: JSONObject): Boolean = source.value("key") !in store?.list("disabledSources").orEmpty()
@@ -236,7 +289,7 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
                 val biliJob = if (biliSelected && !filterAdult) launch {
                     val started = android.os.SystemClock.elapsedRealtime()
                     try {
-                        biliRows = withTimeout(15_000) { bili.searchBangumi(query) }
+                        biliRows = withTimeout(35_000) { bili.searchBangumi(query) }
                             .distinctBy { it.seasonId }
                             .map { row ->
                                 CtVideo(source = CT_BILI_SOURCE, id = "ss:${row.seasonId}", title = row.title,
@@ -340,8 +393,14 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
     fun clearSearchHistory() { store?.setList("searchHistory", emptyList()); changed() }
     suspend fun detail(video: CtVideo): CtDetail {
         val gen = generation
+        if (video.source == CT_BILI_SOURCE) {
+            val seasonId = video.id.removePrefix("ss:").toIntOrNull()?.takeIf { it > 0 }
+                ?: throw IOException("番剧标识无效")
+            val episodes = bili.detailEpisodes(seasonId)
+            ensureCurrent(gen)
+            return CtDetail(restoreSubject(video).copy(total = episodes.size), episodes, video.summary)
+        }
         val src = sources().firstOrNull { it.value("key") == video.source } ?: throw IOException("这个点播源已不可用，可按片名搜索其它来源")
-        require(video.source != CT_BILI_SOURCE) { "B 站目录请在官方页面打开" }
         val detail = api.detail(restoreSubject(video), src)
         ensureCurrent(gen)
         rememberSubject(detail.video)

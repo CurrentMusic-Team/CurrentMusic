@@ -8,6 +8,10 @@ internal class AccountClient(private val runtime: EngineRuntime, val revision: L
     private suspend fun call(path: String, body: JSONObject? = null, method: String = if (body == null) "GET" else "POST",
         query: Map<String, String> = emptyMap(), origin: String? = null): JSONObject =
         runtime.accountRequest(revision, path, body, method, query, origin)
+    suspend fun biliBangumi(operation: String, input: JSONObject): JSONObject {
+        require(operation in setOf("qualities", "resolve"))
+        return call("/bilibili/v1/playback.bangumi.$operation", input)
+    }
     suspend fun profile() = call("/profile").also { runtime.updateAccount(it, revision) }
     suspend fun saveProfile(nickname: String, bio: String, publicSquare: Boolean) =
         call("/profile", json("nickname" to nickname.trim(), "bio" to bio, "publicSquare" to publicSquare), "PUT")

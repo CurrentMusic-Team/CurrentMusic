@@ -47,7 +47,8 @@ internal fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel) {
     val resume = if (wanted >= 0 && count > 0) wanted.coerceIn(0, count - 1) to 0L else ctResume(record, count)
     val favorite = tv.store?.entry("favorites", video.key) != null
     val play: (Int, Long) -> Unit = { index, position ->
-        if (count > 0) OpenCtPlayerActivity.open(context, film, index, position, state.owner)
+        if (film.source == CT_BILI_SOURCE && !state.bangumiPlayback) ctOpenBili(context, seasonId = film.id.removePrefix("ss:").toLongOrNull())
+        else if (count > 0) OpenCtPlayerActivity.open(context, film, index, position, state.owner)
     }
     val changeSource = { tv.beginSourceSwitch(film, resume.first) }
     val bottomSpace = with(LocalDensity.current) { footerHeight.toDp() + 24.dp }.coerceAtLeast(100.dp)
@@ -85,6 +86,14 @@ internal fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel) {
             item(key = "rating") {
                 Box(Modifier.padding(horizontal = CtDimens.Page)) {
                     CtDetailRatingSection(data?.video ?: video, tv) { enriched = it }
+                }
+            }
+            if (film.source == CT_BILI_SOURCE) item(key = "bili-official") {
+                Column(Modifier.padding(horizontal = CtDimens.Page), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("番剧由流声引擎提供 App 内播放；不可播放时可前往官方页面。", style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { ctOpenBili(context, seasonId = film.id.removePrefix("ss:").toLongOrNull()) }) {
+                        Text("在哔哩哔哩打开")
+                    }
                 }
             }
             if (data == null && error == null) item(key = "loading") {
@@ -135,7 +144,7 @@ internal fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel) {
                     Icon(painterResource(R.drawable.ic_play), null, Modifier.size(22.dp))
                     Spacer(Modifier.width(8.dp))
                     Column {
-                        Text(if (record != null) "继续播放" else "开始播放", maxLines = 1)
+                        Text(if (film.source == CT_BILI_SOURCE && !state.bangumiPlayback) "官方打开" else if (record != null) "继续播放" else "开始播放", maxLines = 1)
                         if (count > 1) Text("第 ${resume.first + 1} 集", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
                 }

@@ -36,7 +36,7 @@ internal fun CtSourcesPage(tv: OpenCtViewModel) {
             Card { Column(Modifier.fillMaxWidth().padding(14.dp)) {
                 Row { Text(ctSourceLabel(source.value("name")), modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     Switch(tv.enabled(source), { tv.toggleSource(key) }) }
-                if (key == CT_BILI_SOURCE) Text("在线目录 · 打开 B 站", style = MaterialTheme.typography.bodySmall)
+                if (key == CT_BILI_SOURCE) Text("番剧目录 · 流声引擎播放", style = MaterialTheme.typography.bodySmall)
                 else {
                     Text(state.sourceHealth[key] ?: if (tv.quarantined(key)) "自动隔离中" else "尚未检测", style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { tv.testSources(listOf(source)) }) { Text("测速并尝试恢复") }
