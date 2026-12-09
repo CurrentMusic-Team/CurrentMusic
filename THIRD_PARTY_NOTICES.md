@@ -150,6 +150,16 @@ be imported without installing the Qt GUI stack.
 - [Gradle Wrapper 8.14.6](https://github.com/gradle/gradle/tree/v8.14.6) 以 Apache License 2.0 发布。构建工具中的 Wrapper 启动脚本和 JAR 来自官方发行版。
 - [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
 
+## YouTube Music API (optional, separate installation)
+
+- ytmusicapi 1.12.4 (MIT), https://github.com/sigma67/ytmusicapi.
+- yt-dlp 2026.11.23 (Unlicense), https://github.com/yt-dlp/yt-dlp.
+- yt-dlp-ejs 0.8.0 (Unlicense AND MIT AND ISC), https://github.com/yt-dlp/ejs.
+- The loopback adapter in `tools/ytmusic-api/` calls these separately installed
+  packages in `/opt/ytmusic-api/.venv`. Upstream source and account cookies are
+  not bundled; optional/transitive dependencies retain their own licenses.
+  Third-party music, artwork and account content remain outside CurrentMusic's MIT license.
+
 ## LibreTV-Next (optional, separate installation)
 
 - bestZwei/LibreTV-Next, AGPL-3.0-or-later, https://github.com/bestZwei/LibreTV-Next.

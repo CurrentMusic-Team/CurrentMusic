@@ -17,6 +17,7 @@ import cm_ncm
 import cm_passport
 import cm_qq
 import cm_qq_catalog
+import cm_ytmusic
 
 PREFIX = "/music-service"
 VERSION = 1
@@ -64,12 +65,14 @@ def descriptor(origin):
     client = app(origin)
     usable_scopes = set(cm_passport.scope_names(client["scopes"])) if client else set()
     platforms = {}
-    for provider in ("netease", "qqmusic", "kugou", "bilibili", "currenttv"):
+    for provider in ("netease", "qqmusic", "kugou", "bilibili", "ytmusic", "currenttv"):
         if provider == "qqmusic" and not cm_qq.BASE:
             continue
         if provider == "kugou" and not cm_kugou.base():
             continue
         if provider == "bilibili" and not cm_bilibili.base():
+            continue
+        if provider == "ytmusic" and not cm_ytmusic.base():
             continue
         if provider == "currenttv" and not cm_currenttv.base():
             continue
@@ -77,6 +80,7 @@ def descriptor(origin):
             {"id": key, "label": op.label, "scope": op.scope or None, "write": op.write,
              **({"kinds": list(cm_kugou_catalog.SEARCH_TYPES)} if provider == "kugou" and key == "catalog.search" else {}),
              **({"kinds": ["song", "mv"]} if provider == "bilibili" and key == "catalog.search" else {}),
+             **({"kinds": list(cm_ytmusic.SEARCH_TYPES)} if provider == "ytmusic" and key == "catalog.search" else {}),
              **({"kinds": ["video"]} if provider == "currenttv" and key == "catalog.search" else {})}
             for key, op in OPERATIONS.items()
             if provider in op.providers and operation_enabled(provider, op) and (not op.scope or op.scope in usable_scopes)
@@ -452,17 +456,17 @@ def cloud(_provider, data, uid, ip):
 
 BOTH = ("netease", "qqmusic")
 OPERATIONS = {
-    "catalog.search": Operation("搜索", search, providers=(*BOTH, "kugou", "bilibili", "currenttv")),
+    "catalog.search": Operation("搜索", search, providers=(*BOTH, "kugou", "bilibili", "ytmusic", "currenttv")),
     "catalog.sources": Operation("影视片源", None, providers=("currenttv",)),
-    "catalog.track": Operation("歌曲详情", details("song"), providers=(*BOTH, "kugou", "bilibili")),
+    "catalog.track": Operation("歌曲详情", details("song"), providers=(*BOTH, "kugou", "bilibili", "ytmusic")),
     "catalog.podcast": Operation("有声节目详情", None, providers=("kugou",)),
     "discover.podcasts": Operation("发现有声节目", None, providers=("kugou",)),
-    "catalog.video": Operation("视频详情", None, providers=("kugou", "bilibili", "currenttv")),
-    "catalog.album": Operation("专辑", details("album"), providers=(*BOTH, "kugou")),
-    "catalog.artist": Operation("歌手", details("artist"), providers=(*BOTH, "kugou")),
-    "catalog.playlist": Operation("公开歌单", details("playlist"), providers=(*BOTH, "kugou")),
+    "catalog.video": Operation("视频详情", None, providers=("kugou", "bilibili", "ytmusic", "currenttv")),
+    "catalog.album": Operation("专辑", details("album"), providers=(*BOTH, "kugou", "ytmusic")),
+    "catalog.artist": Operation("歌手", details("artist"), providers=(*BOTH, "kugou", "ytmusic")),
+    "catalog.playlist": Operation("公开歌单", details("playlist"), providers=(*BOTH, "kugou", "ytmusic")),
     "discover.hot": Operation("热搜", hot, providers=("netease", "kugou")),
-    "discover.suggest": Operation("搜索联想", suggest, providers=("netease", "kugou")),
+    "discover.suggest": Operation("搜索联想", suggest, providers=("netease", "kugou", "ytmusic")),
     "discover.charts": Operation("榜单", charts, providers=("netease", "kugou")),
     "discover.recommendations": Operation("每日推荐", recommendation, "music.library.read", providers=("netease", "kugou")),
     "discover.playlists": Operation("推荐歌单", None, providers=("kugou",)),
@@ -471,12 +475,12 @@ OPERATIONS = {
     "discover.new.songs": Operation("推荐新歌", None, providers=("kugou",)),
     "discover.artists": Operation("歌手分类", None, providers=("kugou",)),
     "track.insights": Operation("歌曲与音质资料", None, providers=("kugou",)),
-    "track.lyrics": Operation("歌词", lyrics, providers=(*BOTH, "kugou"), media="lyrics"),
+    "track.lyrics": Operation("歌词", lyrics, providers=(*BOTH, "kugou", "ytmusic"), media="lyrics"),
     "track.comments": Operation("歌曲评论", comments, providers=("netease", "kugou")),
     "track.comment.replies": Operation("歌曲评论楼层", None, providers=("kugou",)),
     "track.comment.add": Operation("发表评论", comment_add, "music.comment.write", providers=("netease", "kugou"), write=True),
-    "playback.qualities": Operation("音质档位", qualities, "music.play", providers=("netease", "kugou", "bilibili"), media="playback"),
-    "playback.resolve": Operation("播放取址", play, "music.play", providers=("netease", "kugou", "bilibili", "currenttv"), media="playback"),
+    "playback.qualities": Operation("音质档位", qualities, "music.play", providers=("netease", "kugou", "bilibili", "ytmusic"), media="playback"),
+    "playback.resolve": Operation("播放取址", play, "music.play", providers=("netease", "kugou", "bilibili", "ytmusic", "currenttv"), media="playback"),
     "playback.video": Operation("影视分集播放", None, "music.play", providers=("currenttv",), media="playback"),
     "playback.mv": Operation("MV 取址", mv, "music.play", providers=("netease", "kugou", "bilibili"), media="mv"),
     "playback.download": Operation("下载取址", download, "music.download", media="download"),
@@ -588,6 +592,8 @@ def operation_enabled(provider, entry):
         return bool(cm_currenttv.base()) and (not entry.media or cm_currenttv.playback_enabled())
     if provider == "bilibili":
         return bool(cm_bilibili.base()) and (not entry.media or cm_bilibili.playback_enabled())
+    if provider == "ytmusic":
+        return bool(cm_ytmusic.base()) and (entry.media not in ("playback", "mv") or cm_ytmusic.playback_enabled())
     if provider == "kugou":
         if entry.scope in ("music.comment.write", "music.cloud.read"):
             return cm_kugou_account.enabled()
@@ -720,6 +726,8 @@ def dispatch(operation, body, header, ip, *, origin=""):
             return kugou_operation(operation, data, uid, origin)
         if provider == "bilibili":
             return cm_bilibili.operation(operation, data, uid, origin)
+        if provider == "ytmusic":
+            return cm_ytmusic.operation(operation, data, uid, origin)
         if (provider == "netease" and operation == "playback.resolve" and cm_bilibili.playback_enabled()
                 and data.get('supportsDolby') is True and data.get('quality', 'auto') == 'auto'):
             try:
@@ -732,7 +740,7 @@ def dispatch(operation, body, header, ip, *, origin=""):
             if alternate:
                 return alternate
         return entry.run(provider, data, uid, ip)
-    except (cm_kugou.Error, cm_bilibili.Error, cm_currenttv.Error) as exc:
+    except (cm_kugou.Error, cm_bilibili.Error, cm_currenttv.Error, cm_ytmusic.Error) as exc:
         error(exc.status, exc.code, str(exc))
     except cm_qq.Error as exc:
         error(exc.status, "upstream_error", exc.body["error"])

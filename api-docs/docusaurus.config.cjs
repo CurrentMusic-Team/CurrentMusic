@@ -26,6 +26,7 @@ module.exports = {
         {to:'/reference/guide-netease-music-api',label:'网易云音乐 API'},
         {to:'/reference/guide-kugou-concept-api',label:'酷狗概念版 API'},
         {to:'/reference/guide-bilibili-api',label:'哔哩哔哩 API'},
+        {to:'/reference/guide-ytmusic-api',label:'YouTube Music API'},
         {to:'/reference/guide-currenttv-api',label:'CurrentTV 影视 API'},
       ]},
       {to:'/usage',label:'服务用量',position:'left'},

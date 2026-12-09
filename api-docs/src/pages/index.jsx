@@ -36,6 +36,10 @@ export default function Home(){
      <h3>CurrentTV 影视 API<span aria-hidden="true">↗</span></h3>
      <p>片源目录、影视搜索、分集详情与 HLS 播放。</p>
     </Link>
+    <Link className="entryCard" to="/reference/guide-ytmusic-api">
+     <h3>YouTube Music API<span aria-hidden="true">↗</span></h3>
+     <p>曲库搜索、专辑歌手、时间戳歌词与音频代理播放。</p>
+    </Link>
    </div>
   </section>
   <section className="portalSection"><div className="sectionTitle"><div><span className="eyebrow">BUILD SOMETHING GOOD</span><h2>从你正在做的事情开始</h2></div><Link to="/reference/overview">阅读完整手册 →</Link></div><div className="entryGrid">{cards.map(([n,title,desc,route,icon])=><Link className="entryCard" to={'/reference/'+route} key={n}><div className="entryCardTop"><span className="entryIcon">{icon}</span><span className="entryNumber">{n}</span></div><h3>{title}<span>↗</span></h3><p>{desc}</p></Link>)}</div></section>

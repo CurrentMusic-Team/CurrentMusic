@@ -19,6 +19,10 @@
 
 [CurrentTV 影视 API](guide-currenttv-api.md)提供片源目录、影视搜索、分集详情和限时播放地址，通过本站部署的 LibreTV 获取资源。
 
+## YouTube Music
+
+[YouTube Music API](guide-ytmusic-api.md)提供歌曲/视频/专辑/歌手/歌单搜索与详情、搜索联想、时间戳歌词和短期音频票据代理播放，通过本机独立服务接入。
+
 ## 服务地址
 
 | 线路 | API 基址 | Web 客户端 |

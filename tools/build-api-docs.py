@@ -30,12 +30,13 @@ GROUPS = {
     'roaming': '私人漫游', 'share': '分享', 'plays': '播放历史', 'decorations': '头像挂件',
     'download': '客户端与资源', 'x': '客户端与资源', 'cast': '客户端与资源', 'badges': '客户端与资源',
     'lx': '客户端与资源', 'audio-sources': '客户端与资源', 'music-service': '外接音乐服务',
-    'kugou': '酷狗概念版', 'bilibili': '哔哩哔哩', 'currenttv': 'CurrentTV 影视', 'library': '曲库与聚合歌单',
+    'kugou': '酷狗概念版', 'bilibili': '哔哩哔哩', 'ytmusic': 'YouTube Music', 'currenttv': 'CurrentTV 影视', 'library': '曲库与聚合歌单',
 }
 MUSIC_PLATFORM_GUIDES = {
     'netease': ('netease-music-api', '网易云音乐 API'),
     'kugou': ('kugou-concept-api', '酷狗概念版 API'),
     'bilibili': ('bilibili-api', '哔哩哔哩 API'),
+    'ytmusic': ('ytmusic-api', 'YouTube Music API'),
     'currenttv': ('currenttv-api', 'CurrentTV 影视 API'),
 }
 GUIDES = {
@@ -118,8 +119,9 @@ def path_templates(pattern):
             name = 'filename' if pattern.startswith(('/avatar/','/chat/image/','/download/','/x/download/')) else 'id' if ident==1 else 'id'+str(ident)
             if pattern.startswith('/passport/apps/'): name='client_id'
             if pattern.startswith('/passport/grants/'): name='grant_id'
-            if pattern.startswith(('/music-service/v1/', '/currenttv/v1/')): name='operation'
+            if pattern.startswith(('/music-service/v1/', '/currenttv/v1/', '/ytmusic/v1/')): name='operation'
             if pattern.startswith('/currenttv/media/'): name='ticket' if ident==1 else 'index'
+            if pattern.startswith('/ytmusic/media/'): name='ticket'
             if pattern.startswith('/donation/qr/'): name='recipientId' if ident==1 else 'paymentMethod'
             if pattern.startswith('/feedback/') and '/media/' in pattern: name='requestId' if ident==1 else 'slot'
             choices = ['{' + name + '}']
@@ -325,6 +327,7 @@ def write_music_service_specs(output):
               **({"kugouSearchKinds": list(cm_music_service.cm_kugou_catalog.SEARCH_TYPES)}
                  if key == "catalog.search" else {}),
               **({"bilibiliSearchKinds": ["song", "mv"]} if key == "catalog.search" else {}),
+              **({"ytmusicSearchKinds": list(cm_music_service.cm_ytmusic.SEARCH_TYPES)} if key == "catalog.search" else {}),
               **({"currenttvSearchKinds": ["video"]} if key == "catalog.search" else {})}
         for key, op in cm_music_service.OPERATIONS.items()
     }
@@ -380,6 +383,31 @@ def write_music_service_specs(output):
                  'parameters': media_parameters,
                  'responses': {'200': {'description': 'HLS manifest or media'},
                                '206': {'description': 'Partial media content'},
+                               '410': {'description': 'Expired ticket'}, '416': {'description': 'Invalid range'}}}
+        for method in ('get', 'head')
+    }
+    spec['paths']['/cm/ytmusic/capabilities'] = {'get': {
+        'summary': 'YouTube Music platform capabilities', 'responses': {'200': json_response},
+    }}
+    spec['paths']['/cm/ytmusic/v1/{operation}'] = {'post': {
+        'summary': 'Execute a YouTube Music catalogue, lyrics or playback operation',
+        'description': 'Catalogue, suggest and lyrics calls are public. Playback requires a CurrentMusic session Bearer.',
+        'parameters': [{'name': 'operation', 'in': 'path', 'required': True,
+                        'schema': {'type': 'string', 'enum': list(cm_music_service.cm_ytmusic.OPERATIONS)}}],
+        'security': [{}, {'passport': []}],
+        'requestBody': {'required': True, 'content': {'application/json': {'schema': object_type}}},
+        'responses': {'200': json_response, 'default': {'description': 'Unavailable or rejected operation',
+                     'content': {'application/json': {'schema': error_type}}}},
+    }}
+    ytmusic_media_parameters = [
+        {'name': 'ticket', 'in': 'path', 'required': True, 'schema': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{32}$'}},
+        {'name': 'Range', 'in': 'header', 'schema': {'type': 'string'}, 'description': 'Single byte range only'},
+    ]
+    spec['paths']['/cm/ytmusic/media/{ticket}'] = {
+        method: {'summary': 'Read YouTube Music audio stream with an expiring resource ticket',
+                 'parameters': ytmusic_media_parameters,
+                 'responses': {'200': {'description': 'Audio stream'},
+                               '206': {'description': 'Partial audio content'},
                                '410': {'description': 'Expired ticket'}, '416': {'description': 'Invalid range'}}}
         for method in ('get', 'head')
     }
@@ -477,7 +505,7 @@ def build(output, upstream):
         'qqMusicOperations': len(cm_qq_registry.ROUTES),
         'qqMusicApiVersion': cm_qq_registry.UPSTREAM_VERSION,
         'sourceHashes': {name: hashlib.sha256((ROOT/name).read_bytes()).hexdigest()
-                         for name in ['backend/cm_server.py','backend/cm_currenttv.py','backend/cm_ncm_registry.py','backend/cm_qq_registry.py','docs/api-endpoint-phase-map.csv']},
+                         for name in ['backend/cm_server.py','backend/cm_currenttv.py','backend/cm_ytmusic.py','backend/cm_ncm_registry.py','backend/cm_qq_registry.py','docs/api-endpoint-phase-map.csv']},
         'upstreamDocsSha256': hashlib.sha256((upstream/'public/docs/home.md').read_bytes()).hexdigest()
                               if (upstream/'public/docs/home.md').is_file() else None,
         'upstreamDocumentationIncluded': (upstream/'public/docs/home.md').is_file(),
