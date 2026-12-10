@@ -1,8 +1,10 @@
 # 播放音源与灰色曲目匹配
 
 `GET /cm/ncm/song/url?id=<歌曲ID>&level=auto` 仅供已登录用户调用。
-优先使用网易云 `/song/url/v1`；官方取址失败后，再调用上游文档中的
+默认先使用网易云 `/song/url/v1`；官方取址失败后，再调用上游文档中的
 [`/song/url/match`](https://music.20110208.xyz/docs#/?id=直接获取灰色歌曲链接)。
+支持可选查询参数 `match`：省略或 `match=1` 时保持服务端自动回退；`match=0` 仅执行官方取址，不可用时立即返回 `502` 与 `code: "official_unavailable"`；`match=only` 跳过官方探测直接执行匹配音源，失败返回 `502` 与 `code: "playback_match_failed"`。
+Web 客户端利用这两个参数在取流失败时按 **当前源 → YouTube Music（`ytmusic`）→ 匹配音源（`match=only`）** 的顺序回退（网易云曲目在全部失败后继续尝试旧版 `/song/url` 与 `/check/music` 诊断）。
 普通可播放曲目不触发第三方匹配，不向匹配接口发送服务端或用户 Cookie。
 默认匹配链包含落月公共 API 的 QQ 音源；它会通过公开歌曲资料匹配同一首录音，
 再调用当前取址接口。指定档位无可用地址，或 `auto` 未选出可用档位时，自动进入此流程。

@@ -536,7 +536,7 @@ export const player = {
       const _pl = effectiveLevel();
       let info;
       try {
-        info = await resolveSongUrl(nx, _pl.level, _pl.immerse);
+        info = await resolveSongUrl(nx, _pl.level, _pl.immerse, _pl.level !== settings.quality ? { noFallback: true } : undefined);
       } catch (e) {
         if (_pl.level !== settings.quality) {
           toast('该音效当前不可用，已回退普通音质');
@@ -729,7 +729,8 @@ export const player = {
     }
     discardQualityProbe();
     flushListen(true);             // 结算上一首，包括尚未上报的尾段
-    const qualityOptions = fallbackFrom ? { supportsDolby: false, supportsVivid: fallbackFrom !== 'vivid' } : {};
+    const qualityOptions = fallbackFrom === 'ytmusic' ? { skipYtmusic: true }
+      : fallbackFrom ? { supportsDolby: false, supportsVivid: fallbackFrom !== 'vivid' } : {};
     const request = this._playRequest = { qualityOptions };
     this.index = i;
     const meta = this.meta = this.queue[i];
@@ -762,10 +763,11 @@ export const player = {
         this._prefetch = null;
       } else {
         const _pl2 = isBilibiliSong(meta) ? { level: bilibiliQuality() } : isKugouSong(meta) ? { level: kugouQuality() } : effectiveLevel();
+        const tryFallbackQuality = !isBilibiliSong(meta) && !isKugouSong(meta) && _pl2.level !== settings.quality;
         try {
-          info = await resolveSongUrl(meta, _pl2.level, _pl2.immerse, qualityOptions);
+          info = await resolveSongUrl(meta, _pl2.level, _pl2.immerse, tryFallbackQuality ? { ...qualityOptions, noFallback: true } : qualityOptions);
         } catch (e) {
-          if (!isKugouSong(meta) && _pl2.level !== settings.quality) {
+          if (tryFallbackQuality) {
             toast('该音效当前不可用，已回退普通音质');
             info = await resolveSongUrl(meta, settings.quality, undefined, qualityOptions);
           } else throw e;
@@ -814,7 +816,7 @@ export const player = {
     loadUrl(info.url, pos);
     this.wantPlaying = true;
     // 匹配取址已经历远端校验，交给浏览器按可播放数据起播。旧 iOS 也可能在 play() 前不预载。
-    const startImmediately = info.nativeAtmos || (nativeIOSAudio && info.format !== 'dash') || info.level === 'matched' || info.level === 'unblock';
+    const startImmediately = info.nativeAtmos || (nativeIOSAudio && info.format !== 'dash') || info.level === 'matched' || info.level === 'unblock' || info.provider === 'ytmusic';
     emit('stalling', true);
     const isCurrent = () => this._playRequest === request && this.urlInfo === info && this.starting;
     const startPlayback = async () => {
@@ -1393,6 +1395,11 @@ function bindAudio(el) {
       player.starting = false;
       emit('stalling', false);
       emit('state');
+    }
+    if (player.urlInfo.provider === 'ytmusic' && player.urlInfo.fallback) {
+      toast('YouTube Music 播放中断，正在切换匹配音源');
+      player.playAt(player.index, { fallbackFrom: 'ytmusic', pos: el.currentTime || 0 });
+      return;
     }
     if (player.urlInfo.autoSpatial) {
       if (isBilibiliSong(player.meta) && player.urlInfo.level === 'dolby') {

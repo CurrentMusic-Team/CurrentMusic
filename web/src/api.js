@@ -471,6 +471,7 @@ export const api = {
     if (level === 'auto' && o.supportsDolby) qs += '&supportsDolby=1';
     if (level === 'auto' && o.allowBilibili) qs += '&allowBilibili=1';
     if (level === 'auto' && o.supportsVivid === false) qs += '&supportsVivid=0';
+    if (o.match !== undefined && o.match !== '') qs += '&match=' + encodeURIComponent(o.match);
     if (o.refresh) qs += '&refresh=1';
     if (o.alts) qs += '&alts=1';
     if (o.host) qs += '&host=' + encodeURIComponent(o.host);
