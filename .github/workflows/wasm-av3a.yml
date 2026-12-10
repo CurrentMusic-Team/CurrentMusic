@@ -57,7 +57,7 @@ jobs:
 
       - name: 运行 Node WASM 冒烟与资产初始化测试
         run: |
-          node wasm/av3a-wasm/tests/smoke-and-bench.mjs /tmp/av3a-out/av3a_wasm.wasm /tmp/av3a-assets
+          node wasm/av3a-wasm/tests/smoke-and-bench.mjs /tmp/av3a-out/av3a_wasm.wasm /tmp/avs3a-assets
 
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
