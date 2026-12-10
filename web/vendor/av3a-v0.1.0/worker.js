@@ -4,7 +4,7 @@ import { loadAv3aWasm } from './wasm-bindings.js';
 const MAX_RANGE = 4 * 1024 * 1024;
 const SEEK_PREROLL_FRAMES = 4;
 
-let url, decoder, track, totalBytes, timescale, duration;
+let url, runtime, decoder, track, totalBytes, timescale, duration;
 let pcmRate = 44100;
 let inputChannels = 0;
 let currentSample = 0;
@@ -50,7 +50,7 @@ async function open(data, signal) {
   }
   timescale = track.timescale;
   duration = track.totalDurationSamples;
-  const runtime = await wasmPromise;
+  runtime = await wasmPromise;
   decoder = runtime.createDecoder(data.renderMode === 'stereo' ? 'stereo' : 'binaural');
 }
 
@@ -122,6 +122,10 @@ self.onmessage = ({ data }) => {
   task = task.then(async () => {
     if (signal.aborted) return;
     if (data.type === 'open') await open(data, signal);
+    else if (data.type === 'mode' && runtime) {
+      decoder?.destroy?.();
+      decoder = runtime.createDecoder(data.renderMode === 'stereo' ? 'stereo' : 'binaural');
+    }
     if (data.type !== 'next') seek(data.position, signal);
     const { chunks, eof } = await decodeNext(signal);
     if (signal.aborted) return;

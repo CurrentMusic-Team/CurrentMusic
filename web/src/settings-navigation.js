@@ -34,7 +34,7 @@ const ALIASES = {
   lxSource: '落雪 LX Music 自定义源 音源 直链 令牌 token JS 导入 轮换 撤销 第三方客户端',
   quality: '音质 无损 HiRes SQ FLAC 高清', soundFx: '均衡器 EQ 杜比 Dolby 环绕 声音',
   spatialWeb: '空间音频 杜比 全景声 臻音全景声 OpenJOC AV3A Atmos Vivid 软解 WASM',
-  spatialRender: '空间音频 渲染 耳机 外放 扬声器 双耳 HRTF 立体声 缩混 臻音全景声 AV3A',
+  spatialRender: '空间音频 渲染 自动 动态 切换 识别 插拔 蓝牙 耳机 外放 扬声器 双耳 HRTF 立体声 缩混 臻音全景声 AV3A',
   dlDir: '保存 路径 文件 download', desktopLyrics: '悬浮窗 字幕 歌词 lyric', likeMode: '红心 点赞 我喜欢 网易云 收藏',
   securityQuestion: '密保 问题 答案 登录 保护 安全 security question answer',
   passkeys: '通行密钥 passkey WebAuthn 指纹 人脸 FIDO 安全密钥',

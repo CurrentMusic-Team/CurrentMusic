@@ -1147,6 +1147,9 @@ export const player = {
   },
 
   get audio() { return audio; },
+  syncSpatialRenderMode() {
+    return audio instanceof Av3aAudio ? audio.syncRenderMode() : false;
+  },
 };
 
 // ---------- 实际收听时长（给「听歌时长」统计用）----------
@@ -1466,6 +1469,15 @@ function bindAudio(el) {
     }
     toast('播放出错，尝试下一首');
     player.next(true);
+  });
+  el.addEventListener('spatialrendermode', event => {
+    if (el !== audio || !event.detail?.auto) return;
+    const modeLabel = event.detail.mode === 'stereo'
+      ? '已自动切换为外放模式（立体声缩混）'
+      : '已自动切换为耳机模式（双耳 HRTF）';
+    const rawDev = String(event.detail.label || '').trim();
+    const devSuffix = rawDev ? ` · ${rawDev.length > 20 ? rawDev.slice(0, 19) + '…' : rawDev}` : '';
+    toast(modeLabel + devSuffix);
   });
 }
 

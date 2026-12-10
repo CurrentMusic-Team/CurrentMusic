@@ -49,6 +49,13 @@ const { resolveSongUrl } = await import('../web/src/songurl.js');
 const { resetAv3aCapabilityCache } = await import('../web/src/av3a-audio.js');
 const { network } = await import('../web/src/network.js');
 const { loadMoovBox, parseClassicMp4Track } = await import('../web/vendor/av3a-v0.1.0/mp4-stbl.js');
+const {
+  classifyAudioOutputLabel,
+  detectActiveOutputDevice,
+  probeSpatialOutput,
+  resolveEffectiveRenderMode,
+  watchSpatialOutput,
+} = await import('../web/src/spatial-output.js');
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -200,7 +207,94 @@ async function testSettingsNavigation() {
   }
 }
 
+async function testOutputDetection() {
+  // 1. Label classification
+  assert.equal(classifyAudioOutputLabel('AirPods Pro'), 'binaural');
+  assert.equal(classifyAudioOutputLabel('Default - WH-1000XM5 Stereo'), 'binaural');
+  assert.equal(classifyAudioOutputLabel('默认 - 华为蓝牙耳机'), 'binaural');
+  assert.equal(classifyAudioOutputLabel('Headphones (Realtek High Definition Audio)'), 'binaural');
+  assert.equal(classifyAudioOutputLabel('MacBook Pro Speakers'), 'stereo');
+  assert.equal(classifyAudioOutputLabel('Default - Speakers (Realtek(R) Audio)'), 'stereo');
+  assert.equal(classifyAudioOutputLabel('默认 - 蓝牙音箱 Marshall'), 'stereo');
+  assert.equal(classifyAudioOutputLabel('Bluetooth Speaker'), 'stereo');
+  assert.equal(classifyAudioOutputLabel('DELL U2720Q HDMI Display Audio'), 'stereo');
+  assert.equal(classifyAudioOutputLabel('内置扬声器'), 'stereo');
+  assert.equal(classifyAudioOutputLabel(''), null);
+  assert.equal(classifyAudioOutputLabel('Realtek(R) Audio'), null);
+
+  // 2. Chromium default + groupId sibling fallback
+  const winSpeakers = detectActiveOutputDevice([
+    { kind: 'audiooutput', deviceId: 'default', groupId: 'g1', label: 'Default - Realtek(R) Audio' },
+    { kind: 'audiooutput', deviceId: 'hw1', groupId: 'g1', label: 'Speakers (Realtek(R) Audio)' },
+    { kind: 'audiooutput', deviceId: 'hw2', groupId: 'g2', label: 'Headphones (AirPods)' },
+  ]);
+  assert.equal(winSpeakers.mode, 'stereo');
+  assert.equal(winSpeakers.detected, 'stereo');
+  assert.equal(winSpeakers.labelsAvailable, true);
+
+  // 3. Privacy-hidden labels fall back safely to unknown + binaural default
+  const hidden = detectActiveOutputDevice([
+    { kind: 'audiooutput', deviceId: 'default', groupId: '', label: '' },
+  ]);
+  assert.equal(hidden.labelsAvailable, false);
+  assert.equal(hidden.detected, 'unknown');
+  assert.equal(hidden.mode, 'binaural');
+
+  // 4. List without `default` (e.g. Firefox / Safari)
+  const safariList = detectActiveOutputDevice([
+    { kind: 'audiooutput', deviceId: 'out-1', groupId: 'g3', label: 'Built-in Output' },
+  ]);
+  assert.equal(safariList.mode, 'stereo');
+  assert.equal(safariList.detected, 'stereo');
+
+  // 5. settings.spatialRender persistence & defaults
+  localStorage.removeItem('cm.spatialRender');
+  assert.equal(settings.spatialRender, 'auto');
+  settings.spatialRender = 'binaural';
+  assert.equal(settings.spatialRender, 'binaural');
+  settings.spatialRender = 'stereo';
+  assert.equal(settings.spatialRender, 'stereo');
+  settings.spatialRender = 'auto';
+  assert.equal(settings.spatialRender, 'auto');
+
+  // 6. watchSpatialOutput reacts to mocked devicechange events
+  let devices = [
+    { kind: 'audiooutput', deviceId: 'default', groupId: 'g1', label: 'Default - AirPods Pro' },
+  ];
+  const listeners = new Set();
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      mediaDevices: {
+        enumerateDevices: async () => devices,
+        addEventListener: (type, fn) => { if (type === 'devicechange') listeners.add(fn); },
+        removeEventListener: (type, fn) => { if (type === 'devicechange') listeners.delete(fn); },
+      },
+    },
+  });
+  try {
+    await probeSpatialOutput();
+    assert.equal(resolveEffectiveRenderMode('auto'), 'binaural');
+    const seen = [];
+    const unwatch = watchSpatialOutput(s => seen.push(s.mode));
+    devices = [
+      { kind: 'audiooutput', deviceId: 'default', groupId: 'g2', label: 'Default - MacBook Pro Speakers' },
+    ];
+    for (const fn of listeners) fn();
+    await new Promise(resolve => setTimeout(resolve, 320));
+    unwatch();
+    assert.deepEqual(seen, ['stereo']);
+    assert.equal(resolveEffectiveRenderMode('auto'), 'stereo');
+    assert.equal(resolveEffectiveRenderMode('binaural'), 'binaural');
+  } finally {
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+    else delete globalThis.navigator;
+  }
+}
+
 await testRouting();
 await testMp4Stbl();
 await testSettingsNavigation();
+await testOutputDetection();
 console.log('Web spatial routing & MP4 stbl tests: OK');

@@ -52,10 +52,12 @@ export const settings = {
   get spatialWeb() { return localStorage.getItem(LS.spatialWeb) !== '0'; },
   set spatialWeb(v) { localStorage.setItem(LS.spatialWeb, v ? '1' : '0'); },
   get spatialRender() {
-    const v = localStorage.getItem(LS.spatialRender) || 'binaural';
-    return v === 'stereo' ? 'stereo' : 'binaural';
+    const v = localStorage.getItem(LS.spatialRender) || 'auto';
+    return v === 'stereo' || v === 'binaural' || v === 'auto' ? v : 'auto';
   },
-  set spatialRender(v) { localStorage.setItem(LS.spatialRender, v === 'stereo' ? 'stereo' : 'binaural'); },
+  set spatialRender(v) {
+    localStorage.setItem(LS.spatialRender, v === 'stereo' || v === 'binaural' ? v : 'auto');
+  },
 };
 
 // ---------- 账号本地存储（支持多账号切换） ----------

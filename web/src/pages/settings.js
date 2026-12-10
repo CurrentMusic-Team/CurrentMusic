@@ -6,6 +6,7 @@ import { mdui } from '../md.js';
 import { api, settings, auth } from '../api.js';
 import { player, playLevel } from '../player.js';
 import { supportsBinauralAudio } from '../binaural-audio.js';
+import { getSpatialOutputState, probeSpatialOutput, spatialRenderSummary, watchSpatialOutput } from '../spatial-output.js';
 
 const FX_LABELS = { off: '关闭', jyeffect: '高清臻音', dolby: '杜比全景声', vivid: '臻音全景声', sky: '沉浸环绕声·5.1', 'sky-ste': '沉浸环绕声·环绕' };
 import { libraryCall, libraryPreferences, platformLabels, sourceLabels } from '../library-v2.js';
@@ -60,6 +61,8 @@ export function themeName() {
 }
 
 export async function render(el) {
+  el._unwatchSpatialOutput?.();
+  el._unwatchSpatialOutput = null;
   const u = auth.user || {};
   const roleText = userTagsText(u);   // 头衔 / 超级管理员 / 管理员（纯文本版，用于「当前账号」这一行）
   const isApp = !!(window.NativeApi && window.NativeApi.versionCode);   // App 内不显示网页专属入口
@@ -84,7 +87,7 @@ export async function render(el) {
     <div class="cm-setting-list">
       <div class="cm-setting" id="quality"><span class="material-icons-outlined">high_quality</span>默认音质<i>${tierLabel(settings.quality)}</i></div>
       ${!isApp && supportsBinauralAudio() ? `<div class="cm-setting" id="spatialWeb"><span class="material-icons-outlined">surround_sound</span>Web 空间音频软解<i>OpenJOC / AV3A</i><mdui-switch id="spatialWebSw" ${settings.spatialWeb ? 'checked' : ''} style="margin-left:8px"></mdui-switch></div>
-      <div class="cm-setting" id="spatialRender"><span class="material-icons-outlined">headphones</span>空间音频渲染<i>${settings.spatialRender === 'stereo' ? '外放（立体声缩混）' : '耳机（双耳 HRTF）'}</i></div>` : ''}
+      <div class="cm-setting" id="spatialRender"><span class="material-icons-outlined">headphones</span>空间音频渲染<i>${esc(spatialRenderSummary(settings.spatialRender))}</i></div>` : ''}
       <div class="cm-setting" id="dlDir"><span class="material-icons-outlined">download</span>下载目录<i>Music/<wbr>${esc(localStorage.getItem('cm.downloadDir') || 'CurrentMusic')}</i></div>
       ${hasDesktopLyrics ? `<div class="cm-setting" id="desktopLyrics"><span class="material-icons-outlined">subtitles</span>桌面歌词<i id="desktopLyricsV">${desktopState.enabled ? '已开启' : desktopState.permission ? '已关闭' : '未授权'}</i><mdui-switch id="desktopLyricsSw" ${desktopState.enabled ? 'checked' : ''} style="margin-left:8px"></mdui-switch></div>` : ''}
     </div>
@@ -165,26 +168,82 @@ export async function render(el) {
   });
   const spatialRenderRow = el.querySelector('#spatialRender');
   if (spatialRenderRow) {
+    const refreshRowSummary = state => {
+      const val = spatialRenderRow.querySelector('i');
+      if (val) val.textContent = spatialRenderSummary(settings.spatialRender, state);
+    };
+    probeSpatialOutput().then(state => {
+      if (el.isConnected) refreshRowSummary(state);
+    }).catch(() => {});
+    el._unwatchSpatialOutput = watchSpatialOutput(state => {
+      if (!el.isConnected) {
+        el._unwatchSpatialOutput?.();
+        el._unwatchSpatialOutput = null;
+        return;
+      }
+      refreshRowSummary(state);
+    });
     spatialRenderRow.onclick = () => {
       const items = [
+        ['auto', '自动切换（推荐）', '自动识别外放/耳机，插拔设备实时切换'],
         ['binaural', '耳机模式（双耳 HRTF）', '保留 7.1.4 / 对象空间定位'],
         ['stereo', '外放模式（立体声缩混）', '外放友好，更省算力'],
       ];
+      const canProbe = !!(typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia);
+      const statusHtml = state => {
+        const modeDesc = state.detected === 'stereo'
+          ? '外放 / 扬声器'
+          : state.detected === 'binaural'
+            ? '耳机'
+            : '暂未识别（默认按耳机）';
+        const devName = state.label ? ` · ${esc(state.label)}` : '';
+        const hint = !state.labelsAvailable && canProbe
+          ? `<div style="margin-top:6px;opacity:.75">浏览器需短暂授权音频设备权限以读取耳机/外放名称，不会录音${state.permissionDenied ? '（上次已拒绝，可在浏览器地址栏恢复）' : ''}。</div>
+             <div style="margin-top:8px"><mdui-button variant="tonal" id="grantSpatialOutputBtn">授权识别输出设备</mdui-button></div>`
+          : '';
+        return `<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(128,128,128,.12);font-size:12px;line-height:1.5">
+          <div>当前识别：<b>${modeDesc}</b>${devName}</div>${hint}
+        </div>`;
+      };
       const cur = settings.spatialRender;
       const diag = mdui.dialog({
         headline: '空间音频渲染方式',
         body: `<div class="cm-qm">${items.map(([k, name, desc]) =>
-          `<div class="cm-qm-item" data-v="${k}">${name}${k === cur ? '<span class="material-icons-outlined">check</span>' : `<div style="font-size:11px;opacity:.55;margin-left:auto;margin-right:6px">${desc}</div>`}</div>`).join('')}</div>`,
+          `<div class="cm-qm-item" data-v="${k}">${name}${k === cur ? '<span class="material-icons-outlined">check</span>' : `<div style="font-size:11px;opacity:.55;margin-left:auto;margin-right:6px">${desc}</div>`}</div>`).join('')}</div>
+          <div id="spatialOutputStatus">${statusHtml(getSpatialOutputState())}</div>`,
         actions: [{ text: '关闭' }],
       });
+      const bindGrant = () => {
+        const btn = diag.querySelector('#grantSpatialOutputBtn');
+        if (!btn) return;
+        btn.onclick = async () => {
+          btn.disabled = true;
+          const next = await probeSpatialOutput({ requestPermission: true });
+          const box = diag.querySelector('#spatialOutputStatus');
+          if (box) box.innerHTML = statusHtml(next);
+          bindGrant();
+          if (el.isConnected) refreshRowSummary(next);
+          if (player.meta && player.urlInfo?.av3a) player.syncSpatialRenderMode();
+          toast(next.labelsAvailable
+            ? `已识别输出设备：${next.detected === 'stereo' ? '外放' : '耳机'}${next.label ? ' · ' + next.label : ''}`
+            : '未能获取输出设备名称，将默认按耳机双耳渲染');
+        };
+      };
       setTimeout(() => {
+        bindGrant();
         diag.querySelectorAll('.cm-qm-item').forEach(it => {
-          it.onclick = () => {
-            settings.spatialRender = it.dataset.v;
+          it.onclick = async () => {
+            const nextPref = it.dataset.v;
+            settings.spatialRender = nextPref;
+            if (nextPref === 'auto' && !getSpatialOutputState().labelsAvailable) {
+              await probeSpatialOutput({ requestPermission: true });
+            }
             diag.open = false;
             render(el);
-            toast(`空间音频渲染：${settings.spatialRender === 'stereo' ? '外放（立体声缩混）' : '耳机（双耳 HRTF）'}`);
-            if (player.meta && player.urlInfo?.av3a) player.changeQuality(playLevel().level);
+            toast(`空间音频渲染：${spatialRenderSummary(settings.spatialRender)}`);
+            if (player.meta && player.urlInfo?.av3a && !player.syncSpatialRenderMode()) {
+              player.changeQuality(playLevel().level);
+            }
           };
         });
       }, 0);
