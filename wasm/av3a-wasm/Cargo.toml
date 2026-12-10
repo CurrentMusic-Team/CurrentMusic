@@ -1,0 +1,19 @@
+[package]
+name = "av3a-wasm"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "WebAssembly AVS3-P3 (Audio Vivid) decoder and spatial renderer for CurrentMusic"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+avs3a = { path = "vendor-avs3a" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

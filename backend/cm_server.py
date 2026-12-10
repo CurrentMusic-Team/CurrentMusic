@@ -28,6 +28,7 @@ import cm_passkeys
 import cm_db
 import cm_currenttv
 import cm_bilibili
+import cm_spatial
 import cm_decor
 import cm_feedback
 import cm_feedback_diagnostics
@@ -2560,6 +2561,23 @@ def route(handler, method):
     if bili_media and method == "GET":
         return cm_bilibili.stream(handler, bili_media[1])
 
+    if path == "/spatial/av3a/capabilities" and method == "GET":
+        return jresp(handler, 200, cm_spatial.capabilities(), cache_control="public, max-age=60")
+
+    av3a_asset = re.fullmatch(r"/spatial/av3a/assets/([a-z0-9_]+\.bin)", path)
+    if av3a_asset and method in ("GET", "HEAD"):
+        data, digest = cm_spatial.asset_bytes(av3a_asset[1])
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/octet-stream")
+        handler.send_header("Cache-Control", "public, max-age=31536000, immutable")
+        handler.send_header("Access-Control-Allow-Origin", "*")
+        handler.send_header("Cross-Origin-Resource-Policy", "cross-origin")
+        handler.send_header("ETag", f'"{digest}"')
+        handler.send_header("Content-Length", str(len(data)))
+        handler.end_headers()
+        handler.wfile.write(data)
+        return
+
     bili_admin = re.fullmatch(r"/admin/bilibili/(status|settings|candidates|link)", path)
     if bili_admin and method == ("GET" if bili_admin[1] == "status" else "POST"):
         account = require_user(handler, allow_query=False)
@@ -3379,6 +3397,8 @@ def route(handler, method):
             ("GET", "/bilibili/capabilities", "公开", "哔哩哔哩曲库与播放能力。"),
             ("POST", "/bilibili/v1/{operation}", "按能力", "哔哩哔哩搜索、分 P 详情、音轨与 DASH MV。"),
             ("GET", "/bilibili/media/{ticket}", "播放票据", "哔哩哔哩短时媒体地址，支持 HEAD 和单段 Range。"),
+            ("GET", "/spatial/av3a/capabilities", "公开", "Web 端 AV3A 空间音频解码模型资产可用性及校验清单。"),
+            ("GET", "/spatial/av3a/assets/{name}", "公开", "Web 端 AV3A 运行时规范模型与查找表下载（白名单与 SHA-256 校验，不可变缓存）。"),
             ("POST", "/kugou/v1/{operation}", "按能力", "酷狗概念版曲库、发现、歌词、评论、音频和 MV 取址、私人漫游和个人音乐库。每日推荐、播放与个人操作使用 CurrentMusic Bearer，写入传 confirm=true。"),
             ("GET", "/kugou/account", "Bearer", "查询当前站内账号的酷狗个人绑定状态。"),
             ("POST", "/kugou/account/code", "Bearer", "发送酷狗绑定验证码。传 mobile。"),
@@ -6833,6 +6853,8 @@ class Handler(BaseHTTPRequestHandler):
         except cm_currenttv.Error as e:
             jresp(self, e.status, {"error": str(e), "code": e.code}, cache_control="no-store")
         except cm_bilibili.Error as e:
+            jresp(self, e.status, {"error": str(e), "code": e.code}, cache_control="no-store")
+        except cm_spatial.Error as e:
             jresp(self, e.status, {"error": str(e), "code": e.code}, cache_control="no-store")
         except Exception as e:  # noqa: BLE001
             if urlparse(self.path).path.startswith(("/kugou/", "/bilibili/", "/currenttv/", "/admin/bilibili/")):

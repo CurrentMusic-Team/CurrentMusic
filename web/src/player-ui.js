@@ -1789,10 +1789,13 @@ function paintQuality() {
   const info = player.urlInfo;
   const metric = isKugouSong(player.meta) && info?.type ? info.type.toUpperCase() + (info.br ? ` · ${Math.round(info.br / 1000)} kbps` : '') : '';
   const bili = info?.provider === 'bilibili';
-  const biliLabel = info?.binaural ? BILI_BINAURAL.label : info?.level === 'dolby'
+  const biliLabel = info?.binaural ? (info.decoder === 'openjoc' ? '杜比全景声 · OpenJOC' : BILI_BINAURAL.label)
+    : info?.level === 'dolby'
     ? (info.nativeAtmos && !player.audio.readyState ? '正在准备杜比音轨' : '杜比全景声')
     : 'AAC';
   const txt = bili ? `哔哩哔哩 · ${biliLabel}`
+    : info?.decoder === 'openjoc' && info?.level === 'dolby' ? '杜比全景声 · OpenJOC'
+    : info?.decoder === 'av3a' && info?.level === 'vivid' ? '臻音全景声 · AV3A'
     : player.urlInfo ? metric || tierLabel(player.urlInfo.level) : tierLabel(isBilibiliSong(player.meta) ? bilibiliQuality() : settings.quality);
   q.title = bili ? info.sourceTitle || '哔哩哔哩' : '播放音质';
   let source = q.parentElement.querySelector('[data-bilibili-version]');
