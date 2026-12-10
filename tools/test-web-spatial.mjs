@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** Exercise Web spatial audio capability gating (OpenJOC / AV3A) and classic MP4 stbl parsing. */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
 function memoryStorage() {
   const store = new Map();
@@ -191,6 +192,15 @@ async function testMp4Stbl() {
   }
 }
 
+async function testSettingsNavigation() {
+  const src = fs.readFileSync(new URL('../web/src/settings-navigation.js', import.meta.url), 'utf8');
+  for (const id of ['spatialWeb', 'spatialRender']) {
+    assert.ok(src.includes(`'${id}'`), `settings-navigation CATEGORIES missing ${id}`);
+    assert.ok(src.includes(`${id}:`), `settings-navigation ALIASES missing ${id}`);
+  }
+}
+
 await testRouting();
 await testMp4Stbl();
+await testSettingsNavigation();
 console.log('Web spatial routing & MP4 stbl tests: OK');

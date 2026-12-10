@@ -84,7 +84,7 @@ export async function render(el) {
     <div class="cm-setting-list">
       <div class="cm-setting" id="quality"><span class="material-icons-outlined">high_quality</span>默认音质<i>${tierLabel(settings.quality)}</i></div>
       ${!isApp && supportsBinauralAudio() ? `<div class="cm-setting" id="spatialWeb"><span class="material-icons-outlined">surround_sound</span>Web 空间音频软解<i>OpenJOC / AV3A</i><mdui-switch id="spatialWebSw" ${settings.spatialWeb ? 'checked' : ''} style="margin-left:8px"></mdui-switch></div>
-      <div class="cm-setting" id="spatialRender"><span class="material-icons-outlined">headphones</span>空间音频渲染<i>${settings.spatialRender === 'stereo' ? '立体声缩混' : '双耳 HRTF'}</i></div>` : ''}
+      <div class="cm-setting" id="spatialRender"><span class="material-icons-outlined">headphones</span>空间音频渲染<i>${settings.spatialRender === 'stereo' ? '外放（立体声缩混）' : '耳机（双耳 HRTF）'}</i></div>` : ''}
       <div class="cm-setting" id="dlDir"><span class="material-icons-outlined">download</span>下载目录<i>Music/<wbr>${esc(localStorage.getItem('cm.downloadDir') || 'CurrentMusic')}</i></div>
       ${hasDesktopLyrics ? `<div class="cm-setting" id="desktopLyrics"><span class="material-icons-outlined">subtitles</span>桌面歌词<i id="desktopLyricsV">${desktopState.enabled ? '已开启' : desktopState.permission ? '已关闭' : '未授权'}</i><mdui-switch id="desktopLyricsSw" ${desktopState.enabled ? 'checked' : ''} style="margin-left:8px"></mdui-switch></div>` : ''}
     </div>
@@ -167,8 +167,8 @@ export async function render(el) {
   if (spatialRenderRow) {
     spatialRenderRow.onclick = () => {
       const items = [
-        ['binaural', '双耳空间音频（HRTF）', '推荐佩戴耳机，保留 7.1.4/对象空间定位'],
-        ['stereo', '立体声缩混（ITU 2.0）', '外放友好，更省算力'],
+        ['binaural', '耳机模式（双耳 HRTF）', '保留 7.1.4 / 对象空间定位'],
+        ['stereo', '外放模式（立体声缩混）', '外放友好，更省算力'],
       ];
       const cur = settings.spatialRender;
       const diag = mdui.dialog({
@@ -183,7 +183,7 @@ export async function render(el) {
             settings.spatialRender = it.dataset.v;
             diag.open = false;
             render(el);
-            toast(`空间音频渲染：${settings.spatialRender === 'stereo' ? '立体声缩混' : '双耳 HRTF'}`);
+            toast(`空间音频渲染：${settings.spatialRender === 'stereo' ? '外放（立体声缩混）' : '耳机（双耳 HRTF）'}`);
             if (player.meta && player.urlInfo?.av3a) player.changeQuality(playLevel().level);
           };
         });

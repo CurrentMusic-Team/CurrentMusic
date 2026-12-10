@@ -7,7 +7,7 @@ const CATEGORIES = [
     { id: 'player', title: '播放页外观', description: '封面形状、波形与频谱', items: ['coverShape', 'waveStyle', 'waveTilt'] },
   ] },
   { id: 'playback', title: '播放与下载', icon: 'headphones', description: '音质、音效、歌词与收藏习惯', groups: [
-    { id: 'audio', title: '音质与音效', description: '找到适合耳朵的声音', items: ['quality', 'soundFx'] },
+    { id: 'audio', title: '音质与音效', description: '找到适合耳朵的声音', items: ['quality', 'soundFx', 'spatialWeb', 'spatialRender'] },
     { id: 'downloads', title: '下载设置', description: '管理音乐文件的保存位置', items: ['dlDir'] },
     { id: 'lyrics', title: '桌面歌词', description: '在其他应用上方显示歌词', items: ['desktopLyrics'] },
     { id: 'library', title: '收藏偏好', description: '选择喜欢的歌曲保存到哪里', items: ['likeMode'] },
@@ -33,6 +33,8 @@ const ALIASES = {
   network: 'CDN 音源 自动 测速 可用性 测试 镜像 LeiZ 网易云 线路',
   lxSource: '落雪 LX Music 自定义源 音源 直链 令牌 token JS 导入 轮换 撤销 第三方客户端',
   quality: '音质 无损 HiRes SQ FLAC 高清', soundFx: '均衡器 EQ 杜比 Dolby 环绕 声音',
+  spatialWeb: '空间音频 杜比 全景声 臻音全景声 OpenJOC AV3A Atmos Vivid 软解 WASM',
+  spatialRender: '空间音频 渲染 耳机 外放 扬声器 双耳 HRTF 立体声 缩混 臻音全景声 AV3A',
   dlDir: '保存 路径 文件 download', desktopLyrics: '悬浮窗 字幕 歌词 lyric', likeMode: '红心 点赞 我喜欢 网易云 收藏',
   securityQuestion: '密保 问题 答案 登录 保护 安全 security question answer',
   passkeys: '通行密钥 passkey WebAuthn 指纹 人脸 FIDO 安全密钥',
