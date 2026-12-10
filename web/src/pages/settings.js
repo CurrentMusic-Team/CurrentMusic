@@ -5,6 +5,7 @@ import { manage2FA } from '../twofactor.js';
 import { mdui } from '../md.js';
 import { api, settings, auth } from '../api.js';
 import { player, playLevel } from '../player.js';
+import { supportsBinauralAudio } from '../binaural-audio.js';
 
 const FX_LABELS = { off: '关闭', jyeffect: '高清臻音', dolby: '杜比全景声', vivid: '臻音全景声', sky: '沉浸环绕声·5.1', 'sky-ste': '沉浸环绕声·环绕' };
 import { libraryCall, libraryPreferences, platformLabels, sourceLabels } from '../library-v2.js';
@@ -82,6 +83,8 @@ export async function render(el) {
     <div class="cm-sec-head"><h2>播放与下载</h2></div>
     <div class="cm-setting-list">
       <div class="cm-setting" id="quality"><span class="material-icons-outlined">high_quality</span>默认音质<i>${tierLabel(settings.quality)}</i></div>
+      ${!isApp && supportsBinauralAudio() ? `<div class="cm-setting" id="spatialWeb"><span class="material-icons-outlined">surround_sound</span>Web 空间音频软解<i>OpenJOC / AV3A</i><mdui-switch id="spatialWebSw" ${settings.spatialWeb ? 'checked' : ''} style="margin-left:8px"></mdui-switch></div>
+      <div class="cm-setting" id="spatialRender"><span class="material-icons-outlined">headphones</span>空间音频渲染<i>${settings.spatialRender === 'stereo' ? '立体声缩混' : '双耳 HRTF'}</i></div>` : ''}
       <div class="cm-setting" id="dlDir"><span class="material-icons-outlined">download</span>下载目录<i>Music/<wbr>${esc(localStorage.getItem('cm.downloadDir') || 'CurrentMusic')}</i></div>
       ${hasDesktopLyrics ? `<div class="cm-setting" id="desktopLyrics"><span class="material-icons-outlined">subtitles</span>桌面歌词<i id="desktopLyricsV">${desktopState.enabled ? '已开启' : desktopState.permission ? '已关闭' : '未授权'}</i><mdui-switch id="desktopLyricsSw" ${desktopState.enabled ? 'checked' : ''} style="margin-left:8px"></mdui-switch></div>` : ''}
     </div>
@@ -154,6 +157,39 @@ export async function render(el) {
     twoFactor.onclick = () => manage2FA();
   }
   // 公开到发现页广场：关闭后不出现在广场列表（主页仍可被链接访问）
+  el.querySelector('#spatialWebSw')?.addEventListener('change', event => {
+    const enabled = !!event.target.checked;
+    settings.spatialWeb = enabled;
+    toast(enabled ? '已开启 Web 空间音频软解' : '已关闭 Web 空间音频软解');
+    if (player.meta && player.isPlaying && player.isPlaying()) player.changeQuality(playLevel().level);
+  });
+  const spatialRenderRow = el.querySelector('#spatialRender');
+  if (spatialRenderRow) {
+    spatialRenderRow.onclick = () => {
+      const items = [
+        ['binaural', '双耳空间音频（HRTF）', '推荐佩戴耳机，保留 7.1.4/对象空间定位'],
+        ['stereo', '立体声缩混（ITU 2.0）', '外放友好，更省算力'],
+      ];
+      const cur = settings.spatialRender;
+      const diag = mdui.dialog({
+        headline: '空间音频渲染方式',
+        body: `<div class="cm-qm">${items.map(([k, name, desc]) =>
+          `<div class="cm-qm-item" data-v="${k}">${name}${k === cur ? '<span class="material-icons-outlined">check</span>' : `<div style="font-size:11px;opacity:.55;margin-left:auto;margin-right:6px">${desc}</div>`}</div>`).join('')}</div>`,
+        actions: [{ text: '关闭' }],
+      });
+      setTimeout(() => {
+        diag.querySelectorAll('.cm-qm-item').forEach(it => {
+          it.onclick = () => {
+            settings.spatialRender = it.dataset.v;
+            diag.open = false;
+            render(el);
+            toast(`空间音频渲染：${settings.spatialRender === 'stereo' ? '立体声缩混' : '双耳 HRTF'}`);
+            if (player.meta && player.urlInfo?.av3a) player.changeQuality(playLevel().level);
+          };
+        });
+      }, 0);
+    };
+  }
   const sqSw = el.querySelector('#sqPublicSw');
   if (sqSw) {
     // 本地缓存的用户对象可能没有该字段（老会话）：进页面时用服务端值纠正显示
@@ -626,8 +662,8 @@ export async function render(el) {
     const items = [
       ['off', '关闭', '按普通音质播放'],
       ['jyeffect', '高清臻音', '96kHz/24bit 上采样增强'],
-      ['dolby', '杜比全景声', '需设备支持，不支持时上游自动降为高清臻音'],
-      ['vivid', '臻音全景声', '视版权/设备而定，不可用时自动回退'],
+      ['dolby', '杜比全景声', '支持原生或 Web OpenJOC 双耳软解，不可用时自动降档'],
+      ['vivid', '臻音全景声', '支持 Web AV3A 软解（7.1.4/对象），不可用时自动回退'],
       ['sky', '沉浸环绕声·5.1', '5.1 声道（c51）'],
       ['sky-ste', '沉浸环绕声·环绕', '环绕立体声类型（ste）'],
     ];

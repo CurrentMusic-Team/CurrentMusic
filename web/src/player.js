@@ -7,7 +7,8 @@ import { api, auth, settings, ncmSongs } from './api.js';
 import { toast, tierLabel } from './ui.js';
 import { isKugouSong, kugouQuality, kugouRequest } from './kugou.js';
 import { AndroidAtmosAudio, hasAndroidAtmos } from './android-atmos.js';
-import { BinauralAudio, supportsBinauralAudio } from './binaural-audio.js';
+import { BinauralAudio, supportsBinauralAudio, unlockSpatialAudio } from './binaural-audio.js';
+import { Av3aAudio } from './av3a-audio.js';
 import { attachBilibiliDashAudio, BILI_BINAURAL, bilibiliQuality, isBilibiliSong, supportsBilibiliDolby, supportsDashDolby } from './bilibili.js';
 import { resolveSongUrl } from './songurl.js';   // 三级音源回退（P2）
 import { buildEqChain, removeEqChain } from './eq.js';   // 均衡器链（挂进音频图）
@@ -16,6 +17,9 @@ import { createSongTraffic } from './song-traffic.js';
 
 let qualityRequest = 0;
 let qualityProbe;
+const isSpatialAudio = el => el instanceof BinauralAudio || el instanceof Av3aAudio;
+const isSpatialDecoderInfo = info => info?.decoder === 'openjoc' || info?.decoder === 'av3a' || !!info?.binaural || !!info?.av3a;
+const createSpatialAudio = info => (info?.decoder === 'av3a' || info?.av3a ? new Av3aAudio(info) : new BinauralAudio());
 function discardQualityProbe() {
   const probe = qualityProbe;
   qualityProbe = null;
@@ -152,7 +156,7 @@ function watchGraph() {
 /** 丢弃一个音频元素：停播 + 清源。监听器都有 el!==audio 守卫，不会误触发换歌。 */
 function disposeAudio(old) {
   songTraffic.detach(old);
-  if (old instanceof AndroidAtmosAudio || old instanceof BinauralAudio) { old.dispose(); return; }
+  if (old instanceof AndroidAtmosAudio || isSpatialAudio(old)) { old.dispose(); return; }
   try { old.pause(); } catch (e) { /* 忽略 */ }
   try { old.removeAttribute('src'); old.src = ''; old.load(); } catch (e) { /* 忽略 */ }
   old.remove();
@@ -267,7 +271,7 @@ function loadUrl(url, pos, preparedAudio) {
   corsPending = null;
   const info = player.urlInfo;
   const isDash = info?.provider === 'bilibili' && info.format === 'dash';
-  if (preparedAudio || info?.nativeAtmos || audio instanceof AndroidAtmosAudio || audio instanceof BinauralAudio) {
+  if (preparedAudio || info?.nativeAtmos || audio instanceof AndroidAtmosAudio || isSpatialAudio(audio)) {
     const previous = audio;
     if (graphEl) teardownGraph({ keepContext: true });
     audio = preparedAudio || (info?.nativeAtmos ? new AndroidAtmosAudio(url) : makeAudio());
@@ -279,7 +283,7 @@ function loadUrl(url, pos, preparedAudio) {
     if (preparedAudio || info?.nativeAtmos) {
       bindAudio(audio);
       bufPct = 0;
-      if (info.binaural) audio.align(pos || 0);
+      if (info.binaural || info.av3a) audio.align(pos || 0);
       else if (pos > 0) audio.currentTime = pos;
       // A prepared stream already loaded its metadata during preflight.
       if (audio.readyState > 0) audio.notify('loadedmetadata');
@@ -550,6 +554,10 @@ export const player = {
       this._discardPrefetch();               // 换目标：旧元素的下载立即停
       const swapPf = swapLine(info);
       if (swapPf) info.url = swapPf;
+      if (isSpatialDecoderInfo(info)) {
+        this._prefetch = { identity, id: nx.ncm_id, info, el: null };
+        return;
+      }
       const el = new Audio();
       el.preload = 'auto';
       el.muted = true;                       // 不发声（也不接 Web Audio 图）
@@ -719,7 +727,7 @@ export const player = {
   },
 
   async playAt(i, { fallbackFrom = '', pos = 0 } = {}) {
-    if (i < 0 || i >= this.queue.length || (this.playPending && this.queue[i] === this.meta)) return;
+    if (i < 0 || i >= this.queue.length || (!fallbackFrom && this.playPending && this.queue[i] === this.meta)) return;
     if (!auth.token) {                     // 游客：弹登录提示，不解析音源
       this.loading = false;
       this.wantPlaying = false;
@@ -727,6 +735,7 @@ export const player = {
       promptLogin();
       return;
     }
+    unlockSpatialAudio();
     discardQualityProbe();
     flushListen(true);             // 结算上一首，包括尚未上报的尾段
     const qualityOptions = fallbackFrom ? { supportsDolby: false, supportsVivid: fallbackFrom !== 'vivid' } : {};
@@ -802,19 +811,41 @@ export const player = {
       return;
     }
     if (this._playRequest !== request || this.queue[this.index] !== meta) return; // 已切歌
+    // 线路优选先于软解：保证预解与正式播放使用同一条 CDN 边缘。
+    if (info.host) probeLines(info);
+    const better = swapLine(info);
+    if (better) info.url = better;
+    let preparedAudio = null;
+    if (isSpatialDecoderInfo(info)) {
+      preparedAudio = createSpatialAudio(info);
+      const ready = await preparedAudio.prepare(info.url, pos || 0);
+      if (this._playRequest !== request || this.queue[this.index] !== meta) {
+        preparedAudio.dispose();
+        return;
+      }
+      if (!ready) {
+        preparedAudio.dispose();
+        preparedAudio = null;
+        this.loading = false;
+        const fb = info.autoSpatial || (info.level === 'dolby' || info.level === 'vivid' ? info.level : '');
+        if (fb && fb !== fallbackFrom) {
+          this.playAt(i, { fallbackFrom: fb, pos });
+          return;
+        }
+        toast(`「${meta.name}」空间音频软件解码失败`);
+        emit('song');
+        emit('state');
+        return;
+      }
+    }
     this.urlInfo = info;
     this.loading = false;
     this.starting = true;
     warnHiRes(info);               // 192kHz/多声道档位：提示设备兼容性
-    // 线路优选：本会话首次遇到该族 → 后台实测（与起播缓冲并行，不添延迟）；
-    // 已锁定（第 2 首起）→ 直接装载到最优线
-    if (info.host) probeLines(info);
-    const better = swapLine(info);
-    if (better) info.url = better;
-    loadUrl(info.url, pos);
+    loadUrl(info.url, pos, preparedAudio);
     this.wantPlaying = true;
-    // 匹配取址已经历远端校验，交给浏览器按可播放数据起播。旧 iOS 也可能在 play() 前不预载。
-    const startImmediately = info.nativeAtmos || (nativeIOSAudio && info.format !== 'dash') || info.level === 'matched' || info.level === 'unblock';
+    // 匹配取址/软解流已完成前序准备或校验，可立即进入起播阶段。
+    const startImmediately = !!preparedAudio || info.nativeAtmos || (nativeIOSAudio && info.format !== 'dash') || info.level === 'matched' || info.level === 'unblock';
     emit('stalling', true);
     const isCurrent = () => this._playRequest === request && this.urlInfo === info && this.starting;
     const startPlayback = async () => {
@@ -977,6 +1008,7 @@ export const player = {
 
   async changeQuality(level) {
     if (this.playPending) { toast('歌曲正在准备，请稍后切换音质'); return; }
+    unlockSpatialAudio();
     if (!isKugouSong(this.meta) && !isBilibiliSong(this.meta)) settings.quality = level;
     const track = this.meta;
     if (!track) return;
@@ -1001,13 +1033,29 @@ export const player = {
       }
       let info = await resolveSongUrl(track, level);
       if (!isCurrent()) return;
-      if (bili) {
-        // 旧版 iOS 可能在调用 play() 前只预载元数据，由正式播放时的错误处理回退。
-        if (info.binaural) {
-          const ready = await preparedAudio.prepare(info.url, audio.currentTime || 0);
+      const betterQ = swapLine(info);        // 换档也落在锁定的最优线上
+      if (betterQ) info.url = betterQ;
+      if (isSpatialDecoderInfo(info)) {
+        if (!preparedAudio) preparedAudio = qualityProbe = createSpatialAudio(info);
+        const ready = await preparedAudio.prepare(info.url, audio.currentTime || 0);
+        if (!isCurrent()) return;
+        if (!ready) {
+          discardQualityProbe();
+          preparedAudio = null;
+          if (bili) {
+            if (level === 'dolby' || level === BILI_BINAURAL.key) throw new Error('软件双耳渲染启动失败，已保留原音质');
+            info = await resolveSongUrl(track, 'standard');
+          } else if (info.autoSpatial || level !== settings.quality) {
+            const fbLevel = info.autoSpatial ? level : settings.quality;
+            const fbOpts = info.autoSpatial ? { supportsDolby: false, supportsVivid: info.autoSpatial !== 'vivid' } : undefined;
+            info = await resolveSongUrl(track, fbLevel, undefined, fbOpts);
+          } else {
+            throw new Error('空间音频软解启动失败，已保留原音质');
+          }
           if (!isCurrent()) return;
-          if (!ready) throw new Error('软件双耳渲染启动失败，已保留原音质');
-        } else if (info.level === 'dolby' && (!nativeIOSAudio || info.format === 'dash')) {
+        }
+      } else if (bili) {
+        if (info.level === 'dolby' && (!nativeIOSAudio || info.format === 'dash')) {
           let ready;
           if (info.nativeAtmos) {
             preparedAudio = qualityProbe = new AndroidAtmosAudio(info.url);
@@ -1027,28 +1075,27 @@ export const player = {
             info = await resolveSongUrl(track, 'standard');
           }
         }
-        if (!isCurrent()) return;
-        at = audio.currentTime;
-        wasPlaying = !audio.paused;
-        if (!binaural) bilibiliQuality(level);
       }
+      if (!isCurrent()) return;
+      at = audio.currentTime;
+      wasPlaying = !audio.paused;
+      if (bili && !binaural) bilibiliQuality(level);
       if (isKugouSong(track)) kugouQuality(level);
-      const betterQ = swapLine(info);        // 换档也落在锁定的最优线上
-      if (betterQ) info.url = betterQ;
       this.urlInfo = info;
       loadUrl(info.url, at, preparedAudio); // 换档保留播放位置
       if (preparedAudio) preparedAudio = qualityProbe = null;
       if (wasPlaying) {            // 换档同样先攒少量余量再续播
         emit('stalling', true);
         const cur = info;
-        (info.nativeAtmos || info.binaural ? Promise.resolve() : waitAhead(8, 6)).then(() => {
+        (info.nativeAtmos || info.binaural || info.av3a ? Promise.resolve() : waitAhead(8, 6)).then(() => {
           if (this.urlInfo !== cur) return;
           emit('stalling', false);
           audio.play().catch(() => {});
         });
       }
       emit('song');
-      const label = info.binaural ? BILI_BINAURAL.label
+      const label = info.binaural ? (isBilibiliSong(track) ? BILI_BINAURAL.label : '杜比全景声 · OpenJOC')
+        : info.av3a ? '臻音全景声 · AV3A'
         : info.provider === 'bilibili' && info.level === 'standard' ? 'AAC'
         : isKugouSong(track) ? info.type.toUpperCase() + (info.br ? ` · ${Math.round(info.br / 1000)} kbps` : '')
         : tierLabel(info.level);
@@ -1212,7 +1259,7 @@ function armStallWatch() {
     stallTimer = 0;
     if (!player.wantPlaying || audio.paused) return;
     if (Math.abs((audio.currentTime || 0) - lastPos) < .3) recoverStalled();
-  }, audio instanceof BinauralAudio ? 15000 : 6000);
+  }, isSpatialAudio(audio) ? 15000 : 6000);
 }
 function clearStallWatch() {
   if (stallTimer) { clearTimeout(stallTimer); stallTimer = 0; }
@@ -1222,7 +1269,7 @@ function clearStallWatch() {
 /** 卡顿自愈：重新解析地址并在**原位置**续播（比"卡住就跳下一首"体面得多）。 */
 async function recoverStalled() {
   if (recovering || player.loading || !player.meta || !player.urlInfo) return;
-  if (audio instanceof BinauralAudio) { audio.fail(); return; }
+  if (isSpatialAudio(audio)) { audio.fail(); return; }
   const request = player._playRequest;
   recovering = true;
   if (!stallNotified) { stallNotified = true; emit('stalling', true); }
@@ -1384,9 +1431,17 @@ function bindAudio(el) {
       return;                       // 不计入连续失败熔断
     }
     if (!player.urlInfo) return;
-    if (el instanceof BinauralAudio) {
-      toast('软件双耳播放中断，正在切回 AAC');
-      player.changeQuality('standard');
+    if (isSpatialAudio(el)) {
+      const fb = player.urlInfo.autoSpatial || player.urlInfo.level;
+      if (isBilibiliSong(player.meta)) {
+        toast('软件双耳播放中断，正在切回 AAC');
+        player.changeQuality('standard');
+      } else if (fb === 'dolby' || fb === 'vivid') {
+        toast(`${fb === 'dolby' ? '杜比全景声' : '臻音全景声'}软解中断，正在切换音质`);
+        player.playAt(player.index, { fallbackFrom: fb, pos: el.currentTime || 0 });
+      } else {
+        player.next(true);
+      }
       return;
     }
     if (player.starting) {

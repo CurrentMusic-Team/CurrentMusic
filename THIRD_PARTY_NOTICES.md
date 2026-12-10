@@ -143,12 +143,29 @@ be imported without installing the Qt GUI stack.
   KU100 profile includes measurements copyrighted by the University of York
   Audio Lab and distributed under Apache-2.0. See the [upstream notices and
   attribution](web/vendor/openjoc-v0.2.1/THIRD_PARTY_NOTICES.txt).
+- **1254qwer/avs3a-rust** (MIT, pinned commit `c3dee09e746ce35fef288ce185007f69f9aec14d`),
+  `rustfft` (MIT OR Apache-2.0), and `wide` (Zlib OR Apache-2.0 OR MIT) power
+  the `av3a-wasm` WebAssembly Audio Vivid (`av3a`) decoder in `wasm/av3a-wasm/`
+  and `web/vendor/av3a-v0.1.0/`. Normative AVS3-P3 model weights and tables
+  subject to the UHD World Association Code Sharing Policy are not bundled or
+  distributed in this repository and must be provisioned separately via
+  `CM_AV3A_ASSETS_DIR`.
 
 ## Android 播放器与构建工具
 
 - [AndroidX Media3 1.11.1](https://github.com/androidx/media/tree/1.11.1) 以 Apache License 2.0 发布。Android APK 使用 Media3 解析 JOC 音轨并调用 Android 媒体系统。
 - [Gradle Wrapper 8.14.6](https://github.com/gradle/gradle/tree/v8.14.6) 以 Apache License 2.0 发布。构建工具中的 Wrapper 启动脚本和 JAR 来自官方发行版。
 - [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
+
+## YouTube Music API (optional, separate installation)
+
+- ytmusicapi 1.12.4 (MIT), https://github.com/sigma67/ytmusicapi.
+- yt-dlp 2026.11.23 (Unlicense), https://github.com/yt-dlp/yt-dlp.
+- yt-dlp-ejs 0.8.0 (Unlicense AND MIT AND ISC), https://github.com/yt-dlp/ejs.
+- The loopback adapter in `tools/ytmusic-api/` calls these separately installed
+  packages in `/opt/ytmusic-api/.venv`. Upstream source and account cookies are
+  not bundled; optional/transitive dependencies retain their own licenses.
+  Third-party music, artwork and account content remain outside CurrentMusic's MIT license.
 
 ## LibreTV-Next (optional, separate installation)
 
@@ -158,3 +175,11 @@ be imported without installing the Qt GUI stack.
   LibreTV source and dependencies are not copied or linked into this MIT repository.
   Its own license and corresponding-source obligations remain applicable to LibreTV.
   Third-party catalogue data, artwork and media are not covered by CurrentMusic's MIT license.
+
+## 独立站外检索服务
+
+- SearXNG 2026.12.6-410179429，GNU Affero General Public License v3，
+  https://github.com/searxng/searxng ，许可 https://github.com/searxng/searxng/blob/master/LICENSE 。
+  通过独立 rootless Podman 服务运行，仅供服务端检索公开 B 站目录；不复制其源码或打包进 APK。
+  官方镜像固定为 `docker.io/searxng/searxng@sha256:649ac027b32c7175cd21f7dfb52d2aac208a4366d8fdb5df9861320b8c377581`。
+- Podman，Apache-2.0，https://github.com/containers/podman ，仅为部署运行时，不打包进 APK。

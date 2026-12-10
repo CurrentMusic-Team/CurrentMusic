@@ -1,11 +1,14 @@
 import { parseCmafInitSegment, parseCmafSegmentIndex, parseCmafFragment } from './cmaf-transport.js';
+import { loadMoovBox, parseClassicMp4Track } from './mp4-stbl.js';
 import { loadOpenJocWasm } from './wasm-bindings.js';
 
 const RATE = 48000;
 const MAX_RANGE = 4 * 1024 * 1024;
-let url, decoder, init, index, totalBytes, duration, fragment, target, firstPacket, verified;
+let url, decoder, mode, init, index, mp4Track, totalBytes, duration, timescale;
+let fragment, target, firstPacket, verified;
 let controller, batch, pending;
 let packets = [], packet = 0;
+let mp4Sample = 0;
 let generation = 0;
 let task = Promise.resolve();
 
@@ -33,48 +36,98 @@ async function readRange(start, end, signal) {
 async function open(source, signal) {
   url = source;
   const bytes = await readRange(0, 65535, signal);
-  init = parseCmafInitSegment(bytes);
-  index = parseCmafSegmentIndex(bytes);
-  if (init.isEncrypted || init.sampleEntry !== 'ec-3' || !init.hasDecoderConfig ||
-      init.timescale !== RATE || index.timescale !== RATE ||
-      !index.references.length || index.references.at(-1).byteRangeEnd >= totalBytes) {
-    throw new Error('Unsupported CMAF audio track');
+  let cmafOk = false;
+  try {
+    init = parseCmafInitSegment(bytes);
+    index = parseCmafSegmentIndex(bytes);
+    if (!init.isEncrypted && init.sampleEntry === 'ec-3' && init.hasDecoderConfig &&
+        init.timescale === RATE && index.timescale === RATE &&
+        index.references.length && index.references.at(-1).byteRangeEnd < totalBytes) {
+      cmafOk = true;
+    }
+  } catch { /* Fall back to classic MP4 moov/stbl ec-3 parsing. */ }
+
+  if (cmafOk) {
+    mode = 'cmaf';
+    timescale = RATE;
+    const last = index.references.at(-1);
+    duration = last.ptsSamples + last.durationSamples - index.earliestPresentationTime;
+  } else {
+    const moov = await loadMoovBox(bytes, totalBytes, (s, e) => readRange(s, e, signal));
+    mp4Track = parseClassicMp4Track(moov, 'ec-3');
+    if (mp4Track.samples.at(-1).offset + mp4Track.samples.at(-1).size > totalBytes) {
+      throw new Error('MP4 sample exceeds file bounds');
+    }
+    mode = 'mp4';
+    timescale = mp4Track.timescale;
+    duration = mp4Track.totalDurationSamples;
   }
-  const last = index.references.at(-1);
-  duration = last.ptsSamples + last.durationSamples - index.earliestPresentationTime;
+
   decoder = await loadOpenJocWasm(new URL('wasm/openjoc_wasm.wasm', import.meta.url), {
     renderer: 'binaural',
   }, { signal });
 }
 
 function fetchBatch(at, signal) {
-  const references = index.references;
-  const first = references[at];
+  if (mode === 'cmaf') {
+    const references = index.references;
+    const first = references[at];
+    if (!first) return null;
+    let last = at;
+    // Adjacent CMAF fragments share a Range request to amortize CDN latency.
+    while (last + 1 < references.length &&
+           references[last].ptsSamples + references[last].durationSamples - first.ptsSamples < 8 * RATE &&
+           references[last + 1].byteRangeEnd - first.byteRangeStart < MAX_RANGE) {
+      last++;
+    }
+    const start = first.byteRangeStart;
+    return readRange(start, references[last].byteRangeEnd, signal)
+      .then(bytes => ({ start, last, bytes }), error => ({ error }));
+  }
+
+  const samples = mp4Track.samples;
+  const first = samples[at];
   if (!first) return null;
   let last = at;
-  // Adjacent CMAF fragments share a Range request to amortize CDN latency.
-  while (last + 1 < references.length &&
-         references[last].ptsSamples + references[last].durationSamples - first.ptsSamples < 8 * RATE &&
-         references[last + 1].byteRangeEnd - first.byteRangeStart < MAX_RANGE) {
+  const minTimeSpan = 8 * timescale;
+  while (last + 1 < samples.length &&
+         samples[last + 1].offset === samples[last].offset + samples[last].size &&
+         samples[last].ptsSamples + samples[last].durationSamples - first.ptsSamples < minTimeSpan &&
+         samples[last + 1].offset + samples[last + 1].size - first.offset <= MAX_RANGE) {
     last++;
   }
-  const start = first.byteRangeStart;
-  return readRange(start, references[last].byteRangeEnd, signal)
+  const start = first.offset;
+  const end = samples[last].offset + samples[last].size - 1;
+  return readRange(start, end, signal)
     .then(bytes => ({ start, last, bytes }), error => ({ error }));
 }
 
 function seek(seconds, signal) {
   decoder.reset();
-  const origin = index.earliestPresentationTime;
-  target = origin + Math.min(duration - 1, Math.max(0, Math.round(seconds * RATE)));
-  // Decode the frames before the seek point to rebuild the renderer's state.
-  const before = target - Math.round(.16 * RATE);
-  fragment = index.references.findIndex(ref => ref.ptsSamples + ref.durationSamples > before);
+  if (mode === 'cmaf') {
+    const origin = index.earliestPresentationTime;
+    target = origin + Math.min(duration - 1, Math.max(0, Math.round(seconds * RATE)));
+    // Decode the frames before the seek point to rebuild the renderer's state.
+    const before = target - Math.round(.16 * RATE);
+    fragment = index.references.findIndex(ref => ref.ptsSamples + ref.durationSamples > before);
+    if (fragment < 0) fragment = 0;
+    firstPacket = true;
+    batch = null;
+    packets = [];
+    packet = 0;
+    pending = fetchBatch(fragment, signal);
+    return;
+  }
+
+  const total48k = Math.round(duration * (RATE / timescale));
+  target = Math.min(Math.max(0, total48k - 1), Math.max(0, Math.round(seconds * RATE)));
+  const targetTrackPts = Math.round(seconds * timescale);
+  const beforeTrackPts = Math.max(0, targetTrackPts - Math.round(.16 * timescale));
+  mp4Sample = mp4Track.samples.findIndex(s => s.ptsSamples + s.durationSamples > beforeTrackPts);
+  if (mp4Sample < 0) mp4Sample = 0;
   firstPacket = true;
   batch = null;
-  packets = [];
-  packet = 0;
-  pending = fetchBatch(fragment, signal);
+  pending = fetchBatch(mp4Sample, signal);
 }
 
 async function decodeNext(signal) {
@@ -89,7 +142,7 @@ async function decodeNext(signal) {
             info.renderer !== 'binaural') throw new Error('No supported JOC objects');
         verified = info.objectCount;
       }
-      if (output.ptsSamples === null) throw new Error('CMAF output has no timestamp');
+      if (output.ptsSamples === null) throw new Error('Media output has no timestamp');
       const skip = Math.max(0, target - output.ptsSamples);
       if (skip * 2 < output.samples.length) {
         const samples = output.samples.subarray(skip * 2);
@@ -99,27 +152,55 @@ async function decodeNext(signal) {
     }
   }
 
-  while (frames < RATE / 2 && !signal.aborted) {
-    if (packet >= packets.length) {
-      if (fragment >= index.references.length) break;
-      if (!batch || fragment > batch.last) {
-        batch = await pending;
-        if (batch.error) throw batch.error;
-        pending = fetchBatch(batch.last + 1, signal);
+  if (mode === 'cmaf') {
+    while (frames < RATE / 2 && !signal.aborted) {
+      if (packet >= packets.length) {
+        if (fragment >= index.references.length) break;
+        if (!batch || fragment > batch.last) {
+          batch = await pending;
+          if (batch.error) throw batch.error;
+          pending = fetchBatch(batch.last + 1, signal);
+        }
+        const ref = index.references[fragment++];
+        const bytes = batch.bytes.subarray(ref.byteRangeStart - batch.start, ref.byteRangeEnd + 1 - batch.start);
+        packets = parseCmafFragment(bytes, init.trackId, init);
+        packet = 0;
       }
-      const ref = index.references[fragment++];
-      const bytes = batch.bytes.subarray(ref.byteRangeStart - batch.start, ref.byteRangeEnd + 1 - batch.start);
-      packets = parseCmafFragment(bytes, init.trackId, init);
-      packet = 0;
+      const sample = packets[packet++];
+      if (sample.ptsSamples + sample.durationSamples <= target - .16 * RATE) continue;
+      collect(decoder.pushPacket(sample.bytes, {
+        ptsSamples: sample.ptsSamples, discontinuity: firstPacket, preroll: false,
+      }));
+      firstPacket = false;
     }
-    const sample = packets[packet++];
-    if (sample.ptsSamples + sample.durationSamples <= target - .16 * RATE) continue;
-    collect(decoder.pushPacket(sample.bytes, {
-      ptsSamples: sample.ptsSamples, discontinuity: firstPacket, preroll: false,
+    const eof = fragment === index.references.length && packet >= packets.length;
+    if (eof) {
+      let status;
+      do {
+        status = decoder.flush();
+        collect(status);
+      } while (status !== 3);
+    }
+    return { chunks, eof };
+  }
+
+  const samples = mp4Track.samples;
+  while (frames < RATE / 2 && !signal.aborted) {
+    if (mp4Sample >= samples.length) break;
+    if (!batch || mp4Sample > batch.last) {
+      batch = await pending;
+      if (batch.error) throw batch.error;
+      pending = fetchBatch(batch.last + 1, signal);
+    }
+    const s = samples[mp4Sample++];
+    const ptsSamples = Math.round(s.ptsSamples * (RATE / timescale));
+    const bytes = batch.bytes.subarray(s.offset - batch.start, s.offset + s.size - batch.start);
+    collect(decoder.pushPacket(bytes, {
+      ptsSamples, discontinuity: firstPacket, preroll: false,
     }));
     firstPacket = false;
   }
-  const eof = fragment === index.references.length && packet >= packets.length;
+  const eof = mp4Sample >= samples.length;
   if (eof) {
     let status;
     do {
@@ -143,9 +224,12 @@ self.onmessage = ({ data }) => {
     if (data.type !== 'next') seek(data.position, signal);
     const { chunks, eof } = await decodeNext(signal);
     if (signal.aborted) return;
+    const earliest = mode === 'cmaf' ? index.earliestPresentationTime : 0;
+    const startSec = mode === 'cmaf' ? (target - earliest) / RATE : target / RATE;
+    const totalSec = mode === 'cmaf' ? duration / RATE : duration / timescale;
     self.postMessage({
-      generation: data.generation, chunks, eof, objects: verified, duration: duration / RATE,
-      position: (target - index.earliestPresentationTime) / RATE,
+      generation: data.generation, chunks, eof, objects: verified,
+      sampleRate: RATE, duration: totalSec, position: startSec,
     }, chunks.map(chunk => chunk.buffer));
   }).catch(() => {
     if (!signal.aborted) self.postMessage({ generation, error: true });

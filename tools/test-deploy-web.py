@@ -82,6 +82,18 @@ class WebDeployTests(unittest.TestCase):
             publisher.deploy(self.source, self.target)
         self.assertFalse((self.source / binary).exists())
 
+    def test_av3a_decoder_assets_deploy_when_referenced(self):
+        root = Path(self.temp.name)
+        binary = Path('av3a-v0.1.0/wasm/av3a_wasm.wasm')
+        vendor = root / 'web' / 'vendor' / binary
+        vendor.parent.mkdir(parents=True)
+        vendor.write_bytes(b'av3a fixture wasm')
+        (self.source / 'app.js').write_bytes(b'window.av3a = "av3a-v0.1.0/";')
+        with patch.object(publisher, 'ROOT', root):
+            publisher.deploy(self.source, self.target)
+        self.assertEqual((self.target / binary).read_bytes(), b'av3a fixture wasm')
+        self.assertFalse((self.source / binary).exists())
+
     def test_compression_failure_keeps_live_files_untouched(self):
         publisher.deploy(self.source, self.target)
         before = {p.name: p.read_bytes() for p in self.target.iterdir()}

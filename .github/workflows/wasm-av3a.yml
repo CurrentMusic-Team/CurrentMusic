@@ -1,0 +1,69 @@
+name: 构建 AV3A WASM 解码器
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master, 'feat/*']
+    paths:
+      - 'wasm/av3a-wasm/**'
+      - '.github/workflows/wasm-av3a.yml'
+  pull_request:
+    paths:
+      - 'wasm/av3a-wasm/**'
+      - '.github/workflows/wasm-av3a.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-av3a-wasm:
+    name: 编译并校验 av3a_wasm.wasm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 安装 binaryen (wasm-opt)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binaryen
+
+      - name: 拉取固定版本的 1254qwer/avs3a-rust 并准备纯 MIT 构建目录
+        run: |
+          UPSTREAM_DIR=/tmp/avs3a-rust-upstream
+          rm -rf "$UPSTREAM_DIR"
+          git clone --filter=blob:none https://github.com/1254qwer/avs3a-rust.git "$UPSTREAM_DIR"
+          git -C "$UPSTREAM_DIR" checkout c3dee09e746ce35fef288ce185007f69f9aec14d
+          mkdir -p /tmp/avs3a-assets
+          cp "$UPSTREAM_DIR"/assets/*.bin /tmp/avs3a-assets/
+          python3 wasm/av3a-wasm/scripts/prepare-upstream.py "$UPSTREAM_DIR" wasm/av3a-wasm/vendor-avs3a
+
+      - name: 编译 av3a_wasm.wasm（SIMD128）并优化
+        run: |
+          RUSTFLAGS="-C target-feature=+simd128" cargo build --manifest-path wasm/av3a-wasm/Cargo.toml --release --target wasm32-unknown-unknown
+          RAW=wasm/av3a-wasm/target/wasm32-unknown-unknown/release/av3a_wasm.wasm
+          mkdir -p /tmp/av3a-out
+          wasm-opt -O3 --enable-simd "$RAW" -o /tmp/av3a-out/av3a_wasm.wasm
+          (cd /tmp/av3a-out && sha256sum av3a_wasm.wasm > SHA256SUMS)
+          ls -lh /tmp/av3a-out/av3a_wasm.wasm
+
+      - name: 运行 Node WASM 冒烟与资产初始化测试
+        run: |
+          node wasm/av3a-wasm/tests/smoke-and-bench.mjs /tmp/av3a-out/av3a_wasm.wasm /tmp/av3a-assets
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: av3a-wasm-v0.1.0
+          path: |
+            /tmp/av3a-out/av3a_wasm.wasm
+            /tmp/av3a-out/SHA256SUMS
+          retention-days: 30

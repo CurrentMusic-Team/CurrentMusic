@@ -60,3 +60,7 @@ venv/
 /build/
 /app/build/
 /local.properties
+
+# AV3A WASM upstream checkout & build cache (prepared in CI)
+/wasm/av3a-wasm/vendor-avs3a/
+/wasm/av3a-wasm/target/

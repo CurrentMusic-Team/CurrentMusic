@@ -1,4 +1,5 @@
 import { auth, call, settings } from './api.js';
+import { supportsBinauralAudio } from './binaural-audio.js';
 
 const TRACK_ID = /^[a-f0-9]{32}-[1-9][0-9]{0,14}$/;
 export const KUGOU_QUALITIES = [
@@ -48,7 +49,17 @@ export async function resolveKugouSong(song, level, supportsDolby = false) {
     const result = await kugouRequest('playback.resolve', { id: song.kugou_id, quality, supportsDolby });
     if (result.provider === 'bilibili') {
       const { bilibiliMediaUrl } = await import('./bilibili.js');
-      return { ...result, url: bilibiliMediaUrl(result.url), level: 'dolby', type: result.format, br: result.bitrate, autoSpatial: 'dolby' };
+      const nativeEc3 = typeof Audio !== 'undefined' && !!new Audio().canPlayType?.('audio/mp4; codecs="ec-3"');
+      const useOpenJoc = !nativeEc3 && !window.NativeApi && settings.spatialWeb && supportsBinauralAudio();
+      return {
+        ...result,
+        url: bilibiliMediaUrl(result.url),
+        level: 'dolby',
+        type: result.format,
+        br: result.bitrate,
+        ...(useOpenJoc ? { binaural: true, decoder: 'openjoc' } : {}),
+        autoSpatial: 'dolby',
+      };
     }
     return { url: kugouMediaUrl(result.url), provider: 'kugou', level: result.quality, type: result.format, br: result.bitrate };
   } catch (error) {

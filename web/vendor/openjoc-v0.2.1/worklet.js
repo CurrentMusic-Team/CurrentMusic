@@ -1,9 +1,8 @@
-const PCM_RATE = 48000;
-
 class CurrentMusicBinauralOutput extends AudioWorkletProcessor {
   constructor() {
     super();
     this.generation = 0;
+    this.pcmRate = 48000;
     this.queue = [];
     this.offset = 0;
     this.played = 0;
@@ -13,8 +12,16 @@ class CurrentMusicBinauralOutput extends AudioWorkletProcessor {
     this.eof = false;
     this.port.onmessage = ({ data }) => {
       switch (data.type) {
+        case 'format':
+          if (Number.isFinite(data.sampleRate) && data.sampleRate > 0) {
+            this.pcmRate = data.sampleRate;
+          }
+          break;
         case 'reset':
           this.generation = data.generation;
+          if (Number.isFinite(data.sampleRate) && data.sampleRate > 0) {
+            this.pcmRate = data.sampleRate;
+          }
           this.queue = [];
           this.offset = this.played = 0;
           this.eof = this.running = false;
@@ -61,7 +68,7 @@ class CurrentMusicBinauralOutput extends AudioWorkletProcessor {
   process(_, outputs) {
     if (!this.running) return true;
     const [left, right] = outputs[0];
-    const step = PCM_RATE / sampleRate * this.rate;
+    const step = this.pcmRate / sampleRate * this.rate;
     for (let i = 0; i < left.length && this.queue.length; i++) {
       const chunk = this.queue[0];
       const frame = Math.floor(this.offset);

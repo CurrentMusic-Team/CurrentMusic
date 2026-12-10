@@ -1,15 +1,65 @@
-// Web-only playback of the JOC track rendered through OpenJOC's binaural output.
-const RATE = 48000;
-const PREROLL = 4 * RATE;
-const LOOKAHEAD = 10 * RATE;
-const assets = 'openjoc-v0.2.1/';
+// Web-only playback of spatial audio streams (OpenJOC / AV3A) via Worker + AudioWorklet.
+const DEFAULT_RATE = 48000;
+const PREROLL_SEC = 4;
+const LOOKAHEAD_SEC = 10;
+const OPENJOC_ASSETS = 'openjoc-v0.2.1/';
+// Minimal WASM module using i32x4.splat to probe browser SIMD128 support.
+const WASM_SIMD_PROBE = new Uint8Array([
+  0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 10, 9, 1, 7, 0, 65, 0, 253, 17, 26, 11,
+]);
+
+let sharedContext = null;
+let simdCache = null;
+const loadedWorklets = new WeakMap();
 
 export function supportsBinauralAudio() {
-  return !window.NativeApi && window.isSecureContext && !!window.WebAssembly && !!window.Worker &&
-    !!window.AudioWorkletNode && !!window.AudioContext && 'audioWorklet' in AudioContext.prototype;
+  return typeof window !== 'undefined' && !window.NativeApi && window.isSecureContext &&
+    !!window.WebAssembly && !!window.Worker && !!window.AudioWorkletNode &&
+    !!window.AudioContext && 'audioWorklet' in AudioContext.prototype;
 }
 
-export class BinauralAudio extends EventTarget {
+export function supportsWasmSimd() {
+  if (simdCache !== null) return simdCache;
+  try {
+    simdCache = typeof WebAssembly !== 'undefined' && typeof WebAssembly.validate === 'function' &&
+      WebAssembly.validate(WASM_SIMD_PROBE);
+  } catch {
+    simdCache = false;
+  }
+  return simdCache;
+}
+
+function getSharedContext() {
+  if (!sharedContext || sharedContext.state === 'closed') {
+    sharedContext = new AudioContext({ latencyHint: 'playback' });
+  }
+  return sharedContext;
+}
+
+export function unlockSpatialAudio() {
+  if (!supportsBinauralAudio()) return;
+  try {
+    const context = getSharedContext();
+    if (context.state === 'suspended' || context.state === 'interrupted') {
+      const pending = context.resume();
+      if (pending?.catch) pending.catch(() => {});
+    }
+  } catch { /* Resume will be retried when play() runs. */ }
+}
+
+async function ensureWorkletModule(context, workletUrl) {
+  let set = loadedWorklets.get(context);
+  if (!set) {
+    set = new Set();
+    loadedWorklets.set(context, set);
+  }
+  const key = String(workletUrl);
+  if (set.has(key)) return;
+  await context.audioWorklet.addModule(workletUrl);
+  set.add(key);
+}
+
+export class SpatialWorkletAudio extends EventTarget {
   paused = true;
   ended = false;
   seeking = false;
@@ -30,35 +80,54 @@ export class BinauralAudio extends EventTarget {
   _rate = 1;
   playRequest = 0;
 
-  constructor() {
+  constructor({
+    assets = OPENJOC_ASSETS,
+    workletFile = 'worklet.js',
+    workerFile = 'worker.js',
+    processorName = 'cm-binaural-output',
+    sampleRate = DEFAULT_RATE,
+    timeoutMs = 35000,
+    openPayload = {},
+  } = {}) {
     super();
-    const context = this.context = new AudioContext({ latencyHint: 'playback' });
+    this.assets = assets;
+    this.workletFile = workletFile;
+    this.workerFile = workerFile;
+    this.processorName = processorName;
+    this.pcmRate = sampleRate;
+    this.timeoutMs = timeoutMs;
+    this.openPayload = openPayload;
+    const context = this.context = getSharedContext();
     this.gain = context.createGain();
     this.gain.connect(context.destination);
-    // The caller creates the context in the synchronous audio quality click handler.
-    this.unlocked = context.resume();
+    // Reused context may already be running; resume inside the click stack if suspended.
+    this.unlocked = context.state === 'running' ? Promise.resolve() : context.resume();
     this.unlocked.catch(() => {});
     this.prepared = new Promise(resolve => { this.finishPrepare = resolve; });
   }
 
-  prepare(url, position) {
+  get prerollFrames() { return PREROLL_SEC * this.pcmRate; }
+  get lookaheadFrames() { return LOOKAHEAD_SEC * this.pcmRate; }
+
+  prepare(url, position = 0) {
     this.src = url;
-    this.timer = setTimeout(() => this.fail(), 35000);
+    this.currentSrc = url;
+    this.timer = setTimeout(() => this.fail(), this.timeoutMs);
     this.loadDecoder(position).catch(() => this.fail());
     return this.prepared;
   }
 
   async loadDecoder(position) {
-    const folder = new URL(assets, document.baseURI);
-    await this.context.audioWorklet.addModule(new URL('worklet.js', folder));
+    const folder = new URL(this.assets, document.baseURI);
+    await ensureWorkletModule(this.context, new URL(this.workletFile, folder));
     if (this.disposed || this.error) return;
-    this.output = new AudioWorkletNode(this.context, 'cm-binaural-output', {
+    this.output = new AudioWorkletNode(this.context, this.processorName, {
       numberOfInputs: 0, outputChannelCount: [2],
     });
     this.output.connect(this.gain);
     this.output.port.onmessage = ({ data }) => this.onOutput(data);
     this.output.onprocessorerror = () => this.fail();
-    this.worker = new Worker(new URL('worker.js', folder), { type: 'module' });
+    this.worker = new Worker(new URL(this.workerFile, folder), { type: 'module' });
     this.worker.onmessage = ({ data }) => this.onDecode(data);
     this.worker.onerror = () => this.fail();
     this.reset(position, 'open');
@@ -70,8 +139,14 @@ export class BinauralAudio extends EventTarget {
     this.eof = this.ended = this.rendering = false;
     this.busy = true;
     this.generation++;
-    this.send({ type: 'reset', generation: this.generation });
-    this.worker.postMessage({ type, url: this.src, position, generation: this.generation });
+    this.send({ type: 'reset', generation: this.generation, sampleRate: this.pcmRate });
+    this.worker.postMessage({
+      ...this.openPayload,
+      type,
+      url: this.src,
+      position,
+      generation: this.generation,
+    });
     if (!this.paused) this.notify('waiting');
   }
 
@@ -79,6 +154,10 @@ export class BinauralAudio extends EventTarget {
     if (data.generation !== this.generation || this.error || this.disposed) return;
     if (data.error) { this.fail(); return; }
     this.busy = false;
+    if (Number.isFinite(data.sampleRate) && data.sampleRate > 0 && data.sampleRate !== this.pcmRate) {
+      this.pcmRate = data.sampleRate;
+      this.send({ type: 'format', sampleRate: this.pcmRate });
+    }
     this.origin = data.position;
     this.duration = data.duration;
     this.eof = data.eof;
@@ -90,7 +169,7 @@ export class BinauralAudio extends EventTarget {
       this.finishPlayback();
       return;
     }
-    if (this.received - this.played >= PREROLL || this.eof) {
+    if (this.received - this.played >= this.prerollFrames || this.eof) {
       if (!this.readyState) {
         this.readyState = 4;
         this.unlocked.then(() => {
@@ -136,7 +215,8 @@ export class BinauralAudio extends EventTarget {
   }
 
   pump() {
-    if (this.eof || this.busy || this.error || this.disposed || this.received - this.played >= LOOKAHEAD) return;
+    if (this.eof || this.busy || this.error || this.disposed ||
+        this.received - this.played >= this.lookaheadFrames) return;
     this.busy = true;
     this.worker.postMessage({ type: 'next', generation: this.generation });
   }
@@ -144,7 +224,7 @@ export class BinauralAudio extends EventTarget {
   runOutput() {
     if (this.paused || this.rendering || this.seeking || this.error || this.disposed) return;
     const available = this.received - this.played;
-    if (available < PREROLL && !(this.eof && available > 0)) return;
+    if (available < this.prerollFrames && !(this.eof && available > 0)) return;
     this.rendering = true;
     this.send({ type: 'run', value: true });
     this.notify('playing');
@@ -153,7 +233,7 @@ export class BinauralAudio extends EventTarget {
   send(message) { this.output?.port.postMessage(message); }
   notify(type) { this.dispatchEvent(new Event(type)); }
 
-  get currentTime() { return Math.min(this.duration || Infinity, this.origin + this.played / RATE); }
+  get currentTime() { return Math.min(this.duration || Infinity, this.origin + this.played / this.pcmRate); }
   set currentTime(seconds) {
     if (!this.worker || this.error || !Number.isFinite(seconds)) return;
     this.notify('seeking');
@@ -161,10 +241,10 @@ export class BinauralAudio extends EventTarget {
     this.reset(Math.max(0, Math.min(seconds, this.duration)), 'seek');
   }
 
-  // Align the prepared stream to the point AAC reached during setup.
+  // Align the prepared stream to the position reached during seamless quality swap.
   align(seconds) {
-    const frames = Math.round((seconds - this.origin) * RATE);
-    if (frames >= 0 && frames < this.received && (this.eof || this.received - frames >= RATE / 2)) {
+    const frames = Math.round((seconds - this.origin) * this.pcmRate);
+    if (frames >= 0 && frames < this.received && (this.eof || this.received - frames >= this.pcmRate / 2)) {
       this.played = frames;
       this.send({ type: 'skip', frames });
       this.pump();
@@ -175,7 +255,7 @@ export class BinauralAudio extends EventTarget {
 
   get buffered() {
     const start = this.origin;
-    const end = Math.min(this.duration, start + this.received / RATE);
+    const end = Math.min(this.duration, start + this.received / this.pcmRate);
     return { length: end > start ? 1 : 0, start: () => start, end: () => end };
   }
 
@@ -191,7 +271,7 @@ export class BinauralAudio extends EventTarget {
   }
 
   async play() {
-    if (this.error || this.disposed) throw new Error('OpenJOC playback unavailable');
+    if (this.error || this.disposed) throw new Error('Spatial WASM playback unavailable');
     const request = ++this.playRequest;
     await this.context.resume();
     if (!this.paused || this.disposed || this.error || request !== this.playRequest) return;
@@ -228,6 +308,12 @@ export class BinauralAudio extends EventTarget {
     this.worker?.terminate();
     this.output?.port.close();
     this.output?.disconnect();
-    this.context.close().catch(() => {});
+    this.gain?.disconnect();
+  }
+}
+
+export class BinauralAudio extends SpatialWorkletAudio {
+  constructor() {
+    super({ assets: OPENJOC_ASSETS, processorName: 'cm-binaural-output', sampleRate: DEFAULT_RATE });
   }
 }

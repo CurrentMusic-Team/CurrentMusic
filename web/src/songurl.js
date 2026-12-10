@@ -1,19 +1,29 @@
-// 播放地址解析（阶段二）：三级回退，解决「地区受限 / 已下架」的曲目播放
+// 播放地址解析（含 OpenJOC / AV3A 软解与三级回退）：
 //
 //   1) 项目路由 /ncm/song/url —— 服务端按客户端能力并行探测音质，必要时匹配
 //   2) /song/url/match        —— 兼容旧服务端
 //   3) /song/url              —— 老接口，兜底
 //   4) /check/music           —— 都失败时判断「是版权不可播还是网络问题」，给出准确文案
 import { network, sourceIdentity } from './network.js';
-import { api } from './api.js';
+import { api, settings } from './api.js';
 import { isKugouSong, resolveKugouSong } from './kugou.js';
 import { bilibiliMediaUrl, isBilibiliSong, resolveBilibiliSong } from './bilibili.js';
+import { supportsBinauralAudio } from './binaural-audio.js';
+import { av3aCapabilities, supportsAv3aAudio } from './av3a-audio.js';
 
-// EC-3 解码能力由当前浏览器报告。实际输出由系统和音频设备决定。
-function supportsDolby() {
+// EC-3 原生解码能力由当前浏览器报告；若不支持则在网页端启用 OpenJOC 软件双耳渲染。
+export function supportsNativeDolby() {
   if (typeof Audio === 'undefined') return false;
   const support = new Audio().canPlayType?.('audio/mp4; codecs="ec-3"');
   return support === 'probably' || support === 'maybe';
+}
+
+export function supportsOpenJocDolby() {
+  return settings.spatialWeb && supportsBinauralAudio();
+}
+
+function supportsDolby() {
+  return supportsNativeDolby() || supportsOpenJocDolby();
 }
 
 /** 把上游三种不同的响应形状统一成 { url, type, level }。 */
@@ -33,8 +43,6 @@ function pickUrl(d) {
  * @param {string} level 音质档（auto 时由服务端择优）
  * @param {string} [immerse] 仅 sky 生效：c51(5.1) / ste(环绕立体声)
  * @param {object} [opts] 透传给后端的开关：{ refresh:true 重拿地址、host: 指定 CDN 边缘 }
- *   常规请求固定带 alts（响应含 host/hosts 已验证可换边缘）——线路优选
- *   （player.js lineBest）靠它判断「锁定的最优线」对当前对象是否适用。
  * @returns {Promise<{url:string,type:string,level:string,host?:string,hosts?:string[]}>}
  */
 export async function resolveSongUrl(meta, level, immerse, opts) {
@@ -79,19 +87,32 @@ async function resolveCurrentMusicUrl(meta, level, immerse, opts) {
 
   // 1) 主路径：服务端 SVIP 档位择优
   try {
-    // immerse 必须一起传：音效「沉浸环绕声·环绕」就是 sky + immerseType=ste，
-    // 漏传会静默降级成默认的 c51(5.1) 流。
     const options = { alts: true, allowBilibili: true, ...opts };
     if (level === 'auto' && options.supportsDolby === undefined) options.supportsDolby = supportsDolby();
+    if ((level === 'auto' && options.supportsVivid !== false) || level === 'vivid') {
+      const caps = supportsAv3aAudio() ? await av3aCapabilities() : null;
+      if (caps?.enabled) {
+        options.av3aReady = true;
+        options.av3aAssets = caps.assets;
+      } else if (level === 'auto') {
+        options.supportsVivid = false;
+      } else {
+        throw new Error('当前环境暂不支持臻音全景声软件解码');
+      }
+    }
     const info = await api.songUrl(id, level, immerse, options);
     const url = pickUrl(info);
-    // 透传上游字段：sr/bits/ch（文件头解析出的真实规格，客户端据此提示高解析度档位）、
-    // br/size/md5（展示与缓存判断）、host（卡顿上报要指名是哪条 CDN 线）——
-    // 曾经只挑 url/type/level，导致规格信息丢失。
-    const autoSpatial = level === 'auto' && ((info?.level === 'dolby' && options.supportsDolby) ||
-      (info?.level === 'vivid' && options.supportsVivid !== false)) ? info.level : '';
+    const resultLevel = (info && info.level) || level || 'auto';
+    const openjoc = resultLevel === 'dolby' && !info?.nativeAtmos && !supportsNativeDolby() && supportsOpenJocDolby();
+    const av3a = resultLevel === 'vivid' && supportsAv3aAudio() && !!options.av3aReady;
+    const autoSpatial = level === 'auto' && ((resultLevel === 'dolby' && options.supportsDolby) ||
+      (resultLevel === 'vivid' && options.supportsVivid !== false)) ? resultLevel : '';
     if (url) return Object.assign({}, info, {
-      url: info?.provider === 'bilibili' ? bilibiliMediaUrl(url) : url, type: (info && info.type) || 'mp3', level: (info && info.level) || level || 'auto',
+      url: info?.provider === 'bilibili' ? bilibiliMediaUrl(url) : url,
+      type: (info && info.type) || 'mp3',
+      level: resultLevel,
+      ...(openjoc ? { binaural: true, decoder: 'openjoc' } : {}),
+      ...(av3a ? { av3a: true, decoder: 'av3a', av3aAssets: options.av3aAssets } : {}),
       autoSpatial,
     });
     lastErr = new Error('该音质档位无可用地址');

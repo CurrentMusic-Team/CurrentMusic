@@ -8,6 +8,8 @@ const LS = {
   quality: 'cm.quality',
   theme: 'cm.theme',
   likeMode: 'cm.likeMode',
+  spatialWeb: 'cm.spatialWeb',
+  spatialRender: 'cm.spatialRender',
 };
 
 const DEFAULT_BASE = 'https://music.20110208.xyz/cm';
@@ -47,6 +49,13 @@ export const settings = {
   set likeMode(v) { localStorage.setItem(LS.likeMode, ['auto', 'ncm', 'local'].includes(v) ? v : 'auto'); },
   get theme() { return localStorage.getItem(LS.theme) || 'auto'; },
   set theme(v) { localStorage.setItem(LS.theme, v); },
+  get spatialWeb() { return localStorage.getItem(LS.spatialWeb) !== '0'; },
+  set spatialWeb(v) { localStorage.setItem(LS.spatialWeb, v ? '1' : '0'); },
+  get spatialRender() {
+    const v = localStorage.getItem(LS.spatialRender) || 'binaural';
+    return v === 'stereo' ? 'stereo' : 'binaural';
+  },
+  set spatialRender(v) { localStorage.setItem(LS.spatialRender, v === 'stereo' ? 'stereo' : 'binaural'); },
 };
 
 // ---------- 账号本地存储（支持多账号切换） ----------

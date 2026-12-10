@@ -1,8 +1,10 @@
 # 播放音源与灰色曲目匹配
 
 `GET /cm/ncm/song/url?id=<歌曲ID>&level=auto` 仅供已登录用户调用。
-优先使用网易云 `/song/url/v1`；官方取址失败后，再调用上游文档中的
+默认先使用网易云 `/song/url/v1`；官方取址失败后，再调用上游文档中的
 [`/song/url/match`](https://music.20110208.xyz/docs#/?id=直接获取灰色歌曲链接)。
+支持可选查询参数 `match`：省略或 `match=1` 时保持服务端自动回退；`match=0` 仅执行官方取址，不可用时立即返回 `502` 与 `code: "official_unavailable"`；`match=only` 跳过官方探测直接执行匹配音源，失败返回 `502` 与 `code: "playback_match_failed"`。
+Web 客户端利用这两个参数在取流失败时按 **当前源 → YouTube Music（`ytmusic`）→ 匹配音源（`match=only`）** 的顺序回退（网易云曲目在全部失败后继续尝试旧版 `/song/url` 与 `/check/music` 诊断）。
 普通可播放曲目不触发第三方匹配，不向匹配接口发送服务端或用户 Cookie。
 默认匹配链包含落月公共 API 的 QQ 音源；它会通过公开歌曲资料匹配同一首录音，
 再调用当前取址接口。指定档位无可用地址，或 `auto` 未选出可用档位时，自动进入此流程。
@@ -16,7 +18,7 @@
 - `level` 默认是 `auto`。后端依次选择 `dolby` → `vivid` → `jymaster` → `sky` → `jyeffect` → `hires` → `lossless` → `exhigh` → `higher` → `standard` 中第一个可用的档位。
 - 客户端用 `supportsDolby=1` 声明杜比播放能力。设备或曲目缺少杜比支持时，服务端默认尝试臻音全景声。客户端可传 `supportsVivid=0` 跳过臻音。正数 `maxBr` 只考虑常规档位，并按名义码率筛选，`higher` 的边界为 192000 bps。显式请求档位按指定档取址，例如 `level=jymaster`。
 - 候选必须包含完整音源和对应的实际档位。上游降档、缺少实际档位、只有试听或音频头校验失败时继续下一档。两档全景声必须通过严格的音频头校验。响应的 `level` 表示实际选中的档位。
-- 当前 Web 根据播放器报告的 EC-3 能力声明杜比支持。自动选中的杜比发生播放错误时，网页会为当前歌曲尝试臻音。臻音播放失败时继续尝试常规档位。
+- Web 端优先使用浏览器原生 EC-3 / Android Atmos 解码；非原生浏览器开启「Web 空间音频软解」后，分别通过 **OpenJOC WASM** 解码 `dolby`（E-AC-3 JOC，支持 CMAF 与经典 MP4）与 **AV3A WASM** 解码 `vivid`（需浏览器支持 WASM SIMD128 且服务端通过 `CM_AV3A_ASSETS_DIR` 开放 `/cm/spatial/av3a/capabilities`）。任一软件解码器初始化或播放失败时，自动降档回退至下一顺位（`dolby` → `vivid` → 常规最高音质）。
 
 ## RealIP
 
