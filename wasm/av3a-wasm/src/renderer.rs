@@ -335,10 +335,8 @@ fn fill_source_positions(
                     out[ch_idx] = (az, el, gain, false);
                 }
             }
-        } else if let Some(stat) = frame_meta.static_metadata()
-            && let Some(basic) = stat.basic()
-        {
-            for ch in basic.channels.iter() {
+        } else if let Some(stat) = frame_meta.static_metadata() {
+            for ch in stat.basic.channels.iter() {
                 let idx = usize::from(ch.index);
                 if idx >= ch_count {
                     continue;

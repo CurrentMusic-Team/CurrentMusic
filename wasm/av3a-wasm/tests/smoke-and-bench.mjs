@@ -88,7 +88,7 @@ if (!samplePath) {
 }
 
 const { parseClassicMp4Track, loadMoovBox } = await import(
-  new URL('../../web/vendor/openjoc-v0.2.1/mp4-stbl.js', import.meta.url)
+  new URL('../../../web/vendor/av3a-v0.1.0/mp4-stbl.js', import.meta.url)
 );
 const fileBuf = new Uint8Array(fs.readFileSync(samplePath));
 const moov = await loadMoovBox(fileBuf, fileBuf.length, async (s, e) => fileBuf.subarray(s, e + 1));
@@ -104,6 +104,7 @@ let inputChannels = 0;
 
 for (let i = 0; i < maxFrames; i++) {
   const s = track.samples[i];
+  if (s.offset + s.size > fileBuf.length) break;
   const frameBytes = fileBuf.subarray(s.offset, s.offset + s.size);
   const inPtr = ex.av3a_wasm_alloc(frameBytes.length);
   new Uint8Array(ex.memory.buffer, inPtr, frameBytes.length).set(frameBytes);

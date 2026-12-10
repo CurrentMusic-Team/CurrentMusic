@@ -51,7 +51,7 @@ jobs:
           RUSTFLAGS="-C target-feature=+simd128" cargo build --manifest-path wasm/av3a-wasm/Cargo.toml --release --target wasm32-unknown-unknown
           RAW=wasm/av3a-wasm/target/wasm32-unknown-unknown/release/av3a_wasm.wasm
           mkdir -p /tmp/av3a-out
-          wasm-opt -O3 --enable-simd "$RAW" -o /tmp/av3a-out/av3a_wasm.wasm
+          wasm-opt -O3 --enable-simd --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-multivalue "$RAW" -o /tmp/av3a-out/av3a_wasm.wasm
           (cd /tmp/av3a-out && sha256sum av3a_wasm.wasm > SHA256SUMS)
           ls -lh /tmp/av3a-out/av3a_wasm.wasm
 
