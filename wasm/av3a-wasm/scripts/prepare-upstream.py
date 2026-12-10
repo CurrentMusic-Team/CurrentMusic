@@ -216,7 +216,7 @@ def patch_mc_core(path: Path) -> None:
                 prepared
                     .take()
                     .expect("every active channel has prepared neural data"),
-                random.clone(),
+                random,
             ) {
                 Ok(decoded) => {
                     *diagnostics = Some(decoded.diagnostics());
@@ -298,7 +298,11 @@ pub fn builtin_model_bytes() -> &'static [u8; BUILTIN_MODEL_LEN] {
 }
 
 pub fn builtin_neural_model() -> Result<&'static NeuralModel, ModelError> {
-    let bytes = BUILTIN_MODEL_BYTES.get().ok_or(ModelError::InvalidMagic)?;
+    let bytes = BUILTIN_MODEL_BYTES.get().ok_or(ModelError::UnexpectedEof {
+        position: 0,
+        requested: BUILTIN_MODEL_LEN,
+        available: 0,
+    })?;
     match BUILTIN_MODEL.get_or_init(|| {
         NeuralModel::from_bytes(&bytes[..], NeuralModelType::Hyper, ModelEncoding::Plain)
     }) {
