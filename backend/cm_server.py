@@ -921,9 +921,13 @@ class PlaybackMatchError(cm_ncm.NcmError):
     """官方和匹配音源均未解析成功。"""
 
 
+class OfficialPlaybackError(cm_ncm.NcmError):
+    """仅请求官方音源时未解析成功。"""
+
+
 def resolve_play_url(ncm_id, level="auto", immerse=None, real_ip=None,
                      max_br=0, refresh=False, alts=False, want_host="", supports_dolby=False,
-                     cn_ip=False, *, supports_vivid=True):
+                     cn_ip=False, *, supports_vivid=True, match_mode="auto"):
     """官方音源优先；失败后仅下发经过严格音频校验的灰色曲目匹配结果。
 
     ``cn_ip`` 只在**落雪直链**路径启用：官方取址改走上游 randomCNIP（固定国内 IP），
@@ -938,12 +942,14 @@ def resolve_play_url(ncm_id, level="auto", immerse=None, real_ip=None,
     supports_vivid = supports_vivid and spatial_allowed
     capability = _audio_capability_key(supports_dolby, supports_vivid)
     key = f"smatch:v2:{ncm_id}:{ip_key}:{source}{capability}"
-    try:
-        return _resolve_official_play_url(ncm_id, level, immerse, real_ip, max_br, refresh, alts, want_host,
-                                          supports_dolby=supports_dolby, cn_ip=cn_ip,
-                                          supports_vivid=supports_vivid)
-    except cm_ncm.NcmError:
-        pass
+    if match_mode != "only":
+        try:
+            return _resolve_official_play_url(ncm_id, level, immerse, real_ip, max_br, refresh, alts, want_host,
+                                              supports_dolby=supports_dolby, cn_ip=cn_ip,
+                                              supports_vivid=supports_vivid)
+        except cm_ncm.NcmError as exc:
+            if match_mode == "none":
+                raise OfficialPlaybackError(str(exc) or "官方音源暂不可用") from None
     cached = None if refresh else cm_db.cache_get(key)
     if cached:
         out = json.loads(cached)
@@ -2323,7 +2329,17 @@ def respond_play_url(handler, q, *, cn_ip=False, uid=0):
         level = "lossless"
     supports_dolby = _truthy(q.get('supportsDolby', '0'))
     max_br = q.get('maxBr') or q.get('maxbr') or 0
-    if (uid and not cn_ip and level == 'auto' and supports_dolby and not cm_stream.quantize_max_br(max_br)
+    match_param = (q.get("match") or "").strip().lower()
+    if cn_ip:
+        match_mode = "auto"
+    elif match_param in ("0", "false", "none", "off"):
+        match_mode = "none"
+    elif match_param == "only":
+        match_mode = "only"
+    else:
+        match_mode = "auto"
+    if (match_mode != "only" and uid and not cn_ip and level == 'auto' and supports_dolby
+            and not cm_stream.quantize_max_br(max_br)
             and _truthy(q.get('allowBilibili')) and cm_bilibili.playback_enabled()):
         real_ip = cm_ncm_gateway.client_ip(handler)
         native = _verify_auto_audio(ncm_id, 'dolby', _probe_one(ncm_id, 'dolby', real_ip, False, None))
@@ -2346,7 +2362,10 @@ def respond_play_url(handler, q, *, cn_ip=False, uid=0):
             supports_dolby=supports_dolby,
             supports_vivid=_truthy(q.get("supportsVivid", "1")),
             cn_ip=cn_ip,
+            match_mode=match_mode,
         )
+    except OfficialPlaybackError as e:
+        return jresp(handler, 502, {"error": str(e), "code": "official_unavailable"})
     except PlaybackMatchError as e:
         if cn_ip:
             # LX 令牌仅用于当前取链路由。在这里完成 Web 的旧版官方取址兜底。
@@ -3581,7 +3600,7 @@ def route(handler, method):
             ("GET", "/ncmbind/likelist", "Bearer", "绑定账号红心列表 {ids}；refresh=1 强制同步，短期合并已成功写入但上游尚未收敛的红心意图"),
             ("GET", "/daily", "可选登录", "每日推荐"),
             ("GET", "/ncm/search", "公开", "网易云搜索代理，透传 NGINX 提供的用户 RealIP 并按用户 IP 隔离缓存；单曲首屏可含 catalogSongs（公开专辑精确匹配，不计入上游分页）。type=lyric 按歌词搜索（1006），songs 含命中行及前后文 lyric/lyricContext，分页使用 totals.song/hasMore.song；失败通过 lyricContextStatus 明示。详见 /api-docs/reference/guide-search-catalog/ 与 /api-docs/reference/guide-search-lyrics-api/"),
-            ("GET", "/ncm/song/url", "Bearer", "播放地址解析（**仅限注册用户**；自动音质先尝试设备支持的杜比，随后默认尝试臻音，支持通过 supportsVivid=0 跳过臻音；level / maxBr 码率上限 / refresh 卡顿换线 / alts 候选边缘；透传用户 RealIP；官方取址失败或仅有试听时自动匹配，成功结果 level=matched 并附完整音频校验信息；落雪取链在匹配失败后还会尝试旧版官方取址（level=legacy）；无可用地址返回 502 与 code=playback_match_failed。详见 /api-docs/reference/guide-playback-sources/）"),
+            ("GET", "/ncm/song/url", "Bearer", "播放地址解析（**仅限注册用户**；自动音质先尝试设备支持的杜比，随后默认尝试臻音，支持通过 supportsVivid=0 跳过臻音；level / maxBr 码率上限 / refresh 卡顿换线 / alts 候选边缘；透传用户 RealIP；可选 match=0 仅查官方并在不可用时返回 code=official_unavailable，match=only 跳过官方直接运行灰色曲目匹配；默认自动先官方后匹配，成功结果 level=matched 并附完整音频校验信息；落雪取链在匹配失败后还会尝试旧版官方取址（level=legacy）；无可用地址返回 502 与 code=playback_match_failed。详见 /api-docs/reference/guide-playback-sources/）"),
             ("GET", "/ncm/song/detail", "公开", "歌曲详情（ids=逗号分隔，最多 100；分享落地页与客户端使用）"),
             ("GET", "/song/qualities", "公开", "歌曲音质文件资料（含沉浸声变体；不保证可播放）；详见 /api-docs/reference/guide-song-insights-api/"),
             ("GET", "/song/chorus", "公开", "播放器高潮（副歌）区间。按网易云歌曲 id 返回 segments，startMs/endMs 均为毫秒。没有区间时返回空数组。详见 /api-docs/reference/guide-song-insights-api/"),
