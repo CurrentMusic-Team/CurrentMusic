@@ -146,7 +146,7 @@ internal fun BoxScope.ArtworkMist(artwork: String) {
 @Composable
 internal fun LiquidGlassCapsule(
     modifier: Modifier = Modifier,
-    shape: Shape = CircleShape,
+    shape: RoundedCornerShape = CircleShape,
     content: @Composable BoxScope.() -> Unit
 ) {
     val colors = MaterialTheme.colorScheme

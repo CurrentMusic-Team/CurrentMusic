@@ -59,7 +59,8 @@ internal fun NowPlayingScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         PlayerBackground(track, snapshot.playing, appearance)
-        val split = maxWidth >= 600.dp
+        val screenWidth = maxWidth
+        val split = screenWidth >= 600.dp
         val lyricRequest = remember(track.key) { PlayerLyricRequest(context, track) }
         val document = Load(lyricRequest to lyricRequest.query, lyricRequest.revision) {
             val parts = lyricRequest.query.split('\n', limit = 2)
@@ -192,7 +193,7 @@ internal fun NowPlayingScreen(
                             ) {
                                 PlayerTransport(
                                     snapshot, position, model, queue, loggedIn, qqAuthorized, login,
-                                    openQueue = { sheet = PlayerSheet.QUEUE }, compact = maxWidth < 380.dp
+                                    openQueue = { sheet = PlayerSheet.QUEUE }, compact = screenWidth < 380.dp
                                 )
                                 Surface(
                                     shape = CircleShape,
