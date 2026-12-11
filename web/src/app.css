@@ -286,6 +286,26 @@ body.no-mini #out { bottom: calc(var(--cm-nav-h) + max(env(safe-area-inset-botto
   width: 1em; height: 1em; flex-shrink: 0; vertical-align: -0.125em;
 }
 .cm-pl-ic > svg { width: 100%; height: 100%; display: block; }
+.cm-ic,
+.cm-mdui-ic {
+  font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+.mi.cm-ic { vertical-align: -0.15em; }
+.cm-ic[hidden],
+.cm-mdui-ic[hidden] { display: none !important; }
+.cm-ic > .cm-ic-svg,
+.cm-mdui-ic > .cm-ic-svg {
+  width: 1em;
+  height: 1em;
+  display: block;
+  flex-shrink: 0;
+}
 
 /* ---------- MD3 涟漪（事件委托生成 .cm-rip，置于内容层之下） ---------- */
 .cm-song, .cm-quick, .cm-setting, .cm-qm-item, .cm-pl-pick-item,
@@ -1003,7 +1023,7 @@ h2 .cm-ncmbadge { position: static; vertical-align: 4px; background: var(--cm-pr
 .pl-name { font-size: calc(19px * var(--cm-fs, 1)); font-weight: 750; }
 .pl-artist { font-size: calc(12px * var(--cm-fs, 1)); opacity: .8; margin-top: 3px; }
 .pl-stats { display: flex; gap: 12px; font-size: calc(11px * var(--cm-fs, 1)); opacity: .85; margin-top: 6px; min-height: 16px; }
-.pl-ctrl { display: flex; gap: 18px; align-items: center; margin: 8px 0 2px; }
+.pl-ctrl { display: flex; width: 100%; justify-content: space-between; gap: 0; align-items: center; margin: 8px 0 2px; }
 .pl-ctrl .material-icons-outlined,
 .pl-ctrl .cm-pl-ic { font-size: calc(22px * var(--cm-fs, 1)); }
 .pl-progress-stack { width: 100%; }
@@ -1073,7 +1093,7 @@ h2 .cm-ncmbadge { position: static; vertical-align: 4px; background: var(--cm-pr
 /* 卡顿提示：waiting/stalled 时出现，位置就在进度条下方（不挤动控件布局） */
 .pl-stall { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 3px; font-size: calc(11px * var(--cm-fs, 1)); opacity: .85; }
 .pl-stall[hidden] { display: none; }
-.pl-transport { display: flex; align-items: center; gap: 26px; margin: 2px 0 28px; }   /* 底部留白加大：控件整体上移，视觉更协调 */
+.pl-transport { display: flex; width: 100%; align-items: center; justify-content: space-evenly; gap: 16px; margin: 2px 0 28px; }   /* 底部留白加大：控件整体上移，视觉更协调 */
 .pl-transport .material-icons-outlined { font-size: calc(38px * var(--cm-fs, 1)); }
 .pl-transport .huge .material-icons-outlined { font-size: calc(62px * var(--cm-fs, 1)); }
 /* Apple 风走带图标（SVG，仿 SF Symbols）：尺寸与原先的 Material 图标一致，
@@ -1616,8 +1636,6 @@ html[data-ui-preset="soaringbird"] .cm-hot-chart { --chart-accent: var(--accent)
   .cm-profile-stat > * + * { margin-left: 14px; }
   .cm-setting > * + * { margin-left: 12px; }
   .pl-stats > * + * { margin-left: 12px; }
-  .pl-ctrl > * + * { margin-left: 18px; }
-  .pl-transport > * + * { margin-left: 26px; }
   .cmt-more-loading > * + * { margin-left: 10px; }
   .cmt-item > * + * { margin-left: 12px; }
   .cmt-head > * + * { margin-left: 6px; }
@@ -4689,7 +4707,7 @@ html[data-ui-preset="cmx"] .pl-name {
 }
 html[data-ui-preset="cmx"] .pl-artist { font-size: calc(15px * var(--cm-fs, 1)); opacity: .68; margin-top: 4px; }
 html[data-ui-preset="cmx"] .pl-stats { opacity: .55; }
-html[data-ui-preset="cmx"] .pl-ctrl { justify-content: flex-start; gap: 16px; }
+html[data-ui-preset="cmx"] .pl-ctrl { width: 100%; justify-content: space-between; gap: 0; }
 /* 滚动歌词不跟 CMX 改样式：沿用简约玻璃/基础播放页的居中滚动与字号。 */
 html[data-ui-preset="cmx"] .pl-quality {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
@@ -4697,7 +4715,8 @@ html[data-ui-preset="cmx"] .pl-quality {
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
 }
 html[data-ui-preset="cmx"] .pl-transport {
-  justify-content: center;      /* pl-left 是 stretch，不给 justify 会整排贴左 */
+  width: 100%;
+  justify-content: space-evenly;
   margin-top: 8px; margin-bottom: 22px;
 }
 
@@ -4743,7 +4762,7 @@ html[data-ui-preset="cmx"] body.player-open #mini { visibility: hidden; }
   html[data-ui-preset="cmx"] .pl-artist { font-size: calc(13px * var(--cm-fs, 1)); }
   html[data-ui-preset="cmx"] .pl-stats { display: none; }
   html[data-ui-preset="cmx"] .pl-waveform { height: 26px; margin-top: 0; }
-  html[data-ui-preset="cmx"] .pl-transport { margin: 4px 0 6px; gap: 20px; }
+  html[data-ui-preset="cmx"] .pl-transport { margin: 4px 0 6px; gap: 12px; }
   html[data-ui-preset="cmx"] .pl-transport .material-icons-outlined { font-size: calc(30px * var(--cm-fs, 1)); }
   html[data-ui-preset="cmx"] .pl-transport .huge .material-icons-outlined { font-size: calc(52px * var(--cm-fs, 1)); }
   html[data-ui-preset="cmx"] .pl-transport .pl-btn svg { width: 30px; height: 30px; }
@@ -4759,9 +4778,9 @@ html[data-ui-preset="cmx"] body.player-open #mini { visibility: hidden; }
   html[data-ui-preset="cmx"] .pl-name { font-size: calc(24px * var(--cm-fs, 1)); }
   html[data-ui-preset="cmx"] .pl-artist { font-size: calc(13px * var(--cm-fs, 1)); margin-top: 2px; }
   html[data-ui-preset="cmx"] .pl-stats { display: none; }
-  html[data-ui-preset="cmx"] .pl-ctrl { margin: 4px 0 0; gap: 14px; }
+  html[data-ui-preset="cmx"] .pl-ctrl { margin: 4px 0 0; gap: 0; }
   html[data-ui-preset="cmx"] .pl-waveform { height: 26px; margin-top: 0; }
-  html[data-ui-preset="cmx"] .pl-transport { margin: 4px 0 4px; gap: 20px; }
+  html[data-ui-preset="cmx"] .pl-transport { margin: 4px 0 4px; gap: 12px; }
   html[data-ui-preset="cmx"] .pl-transport .material-icons-outlined { font-size: calc(30px * var(--cm-fs, 1)); }
   html[data-ui-preset="cmx"] .pl-transport .huge .material-icons-outlined { font-size: calc(52px * var(--cm-fs, 1)); }
   html[data-ui-preset="cmx"] .pl-transport .pl-btn svg { width: 30px; height: 30px; }
@@ -4793,8 +4812,8 @@ html[data-ui-preset="cmx"] body.player-open #mini { visibility: hidden; }
 }
 .pl-artist, .pl-stats { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-stats > * { flex-shrink: 0; }
-.pl-ctrl { max-width: 100%; min-width: 0; gap: min(18px, 2vw); }
-html[data-ui-preset="cmx"] .pl-ctrl { gap: min(16px, 2vw); }
+.pl-ctrl { width: 100%; max-width: 100%; min-width: 0; justify-content: space-between; gap: 0; }
+html[data-ui-preset="cmx"] .pl-ctrl { justify-content: space-between; gap: 0; }
 .pl-ctrl .pl-btn { padding-left: min(6px, 1vw); padding-right: min(6px, 1vw); }
 /* 极端矮窗口仍可滚动访问所有操作，避免遮罩把控件永久裁掉。 */
 .pl-left { overflow-y: auto; overflow-x: hidden; }
