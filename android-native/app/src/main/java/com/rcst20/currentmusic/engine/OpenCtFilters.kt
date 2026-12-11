@@ -1,6 +1,5 @@
 package com.rcst20.currentmusic.engine
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -35,15 +34,12 @@ internal fun CtFilterPill(
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val border = if (selected) BorderStroke(1.dp, colors.primary.copy(alpha = .36f))
-    else BorderStroke(0.75.dp, colors.outlineVariant.copy(alpha = .5f))
     Surface(
         onClick = onClick,
-        modifier = Modifier.heightIn(min = 40.dp).widthIn(max = 260.dp),
-        shape = RoundedCornerShape(50),
-        color = if (selected) colors.secondaryContainer else colors.surfaceContainerLow,
-        contentColor = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
-        border = border
+        modifier = Modifier.heightIn(min = 38.dp).widthIn(max = 260.dp),
+        shape = CircleShape,
+        color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
+        contentColor = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
     ) {
         Row(
             Modifier.padding(start = 14.dp, end = if (trailingIcon != null) 8.dp else 14.dp, top = 8.dp, bottom = 8.dp),
@@ -56,7 +52,7 @@ internal fun CtFilterPill(
             Text(
                 label,
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false)
             )
@@ -76,28 +72,25 @@ internal fun CtFilterPill(
 @Composable
 internal fun CtTabs(labels: List<String>, selected: String, onSelect: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val glass = LocalGlassEnabled.current
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = CtDimens.Page, vertical = 10.dp),
-        shape = RoundedCornerShape(18.dp),
-        color = colors.surfaceContainerLow.copy(alpha = if (glass) .84f else 1f),
-        border = BorderStroke(0.75.dp, colors.outlineVariant.copy(alpha = .55f))
+        modifier = Modifier.fillMaxWidth().padding(horizontal = CtDimens.Page, vertical = 8.dp),
+        shape = CircleShape,
+        color = colors.surfaceContainerLow
     ) {
         Row(Modifier.selectableGroup().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             labels.forEach { label ->
                 val active = label == selected
                 Surface(
                     Modifier.weight(1f).selectable(active, role = Role.Tab, onClick = { onSelect(label) }),
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (active) colors.secondaryContainer else Color.Transparent,
-                    contentColor = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant,
-                    border = if (active) BorderStroke(0.75.dp, colors.primary.copy(alpha = .32f)) else null
+                    shape = CircleShape,
+                    color = if (active) colors.primary else Color.Transparent,
+                    contentColor = if (active) colors.onPrimary else colors.onSurfaceVariant
                 ) {
-                    Box(Modifier.heightIn(min = 42.dp).padding(horizontal = 6.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.heightIn(min = 38.dp).padding(horizontal = 6.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
                         Text(
                             label,
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -118,16 +111,11 @@ internal fun CtRadioOptionRow(
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) colors.secondaryContainer else colors.surfaceContainerLow,
-        contentColor = if (selected) colors.onSecondaryContainer else colors.onSurface,
-        border = BorderStroke(
-            if (selected) 1.dp else 0.75.dp,
-            if (selected) colors.primary.copy(alpha = .36f) else colors.outlineVariant.copy(alpha = .45f)
-        )
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) colors.primaryContainer else colors.surfaceContainer
     ) {
         Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -135,10 +123,15 @@ internal fun CtRadioOptionRow(
                 Text(
                     title,
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected) colors.onPrimaryContainer else colors.onSurface
                 )
                 if (!subtitle.isNullOrBlank()) {
-                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (selected) colors.onPrimaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant
+                    )
                 }
             }
             RadioButton(selected, onClick = null)
@@ -158,7 +151,7 @@ internal fun CtChoiceMenu(title: String, options: Map<String, String>, value: St
         ) {
             item {
                 Text(
-                    title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+                    title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(bottom = 6.dp)
                 )
             }

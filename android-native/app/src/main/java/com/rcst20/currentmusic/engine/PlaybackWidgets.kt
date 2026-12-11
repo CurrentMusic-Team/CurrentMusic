@@ -5,20 +5,24 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -27,6 +31,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -56,16 +61,24 @@ internal fun PlaybackToggle(now: NowPlaying, model: EngineViewModel, loggedIn: B
         else -> R.drawable.ic_play to "播放"
     }
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        FilledIconButton(onClick = {
-            when {
-                !loggedIn -> login()
-                track.provider == Provider.QQ && !qqAuthorized -> model.openQq()
-                else -> model.toggle()
-            }
-        }, shape = CircleShape, modifier = Modifier.size((size - 6.dp).coerceAtLeast(48.dp)).apiHelp(ApiTopic.PLAYBACK)) {
+        FilledIconButton(
+            onClick = {
+                when {
+                    !loggedIn -> login()
+                    track.provider == Provider.QQ && !qqAuthorized -> model.openQq()
+                    else -> model.toggle()
+                }
+            },
+            shape = CircleShape,
+            modifier = Modifier.size((size - 6.dp).coerceAtLeast(40.dp)).apiHelp(ApiTopic.PLAYBACK)
+        ) {
             AnimatedContent(targetState = icon, transitionSpec = { fadeIn() togetherWith fadeOut() },
                 label = "playPauseIcon") { iconResource ->
-                Icon(painterResource(iconResource), description, Modifier.size(if (size >= 60.dp) 32.dp else 22.dp))
+                Icon(
+                    painterResource(iconResource),
+                    description,
+                    Modifier.size(if (size >= 60.dp) 30.dp else if (size >= 48.dp) 22.dp else 19.dp)
+                )
             }
         }
         if (now.loading && now.wantsPlay) {
@@ -109,17 +122,17 @@ internal fun PlaybackSeekBar(now: NowPlaying, clock: State<Long>, model: EngineV
                 current.track?.key == now.track?.key && current.knownDuration() > 0) model.seek(target)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(playbackTime(displayPosition), style = timeStyle, color = colors.onSurfaceVariant, maxLines = 1)
             Slider(value = if (durationMs > 0) shown else 0f, onValueChange = { if (durationMs > 0) preview = it },
                 interactionSource = input, enabled = enabled,
                 onValueChangeFinished = { preview?.let { seekCurrent(it.toLong()) }; preview = null },
                 valueRange = 0f..range, track = {
-                    Canvas(Modifier.fillMaxWidth().height(if (compact) 4.dp else 7.dp)) {
+                    Canvas(Modifier.fillMaxWidth().height(if (compact) 4.dp else 5.dp)) {
                         val round = CornerRadius(size.height / 2)
-                        drawRoundRect(colors.surfaceContainerHighest, cornerRadius = round)
+                        drawRoundRect(colors.onSurface.copy(alpha = 0.14f), cornerRadius = round)
                         val buffered = if (durationMs > 0) (now.buffered.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-                        drawRoundRect(colors.primary.copy(alpha = 0.22f), size = Size(size.width * buffered, size.height), cornerRadius = round)
+                        drawRoundRect(colors.primary.copy(alpha = 0.25f), size = Size(size.width * buffered, size.height), cornerRadius = round)
                         val playedWidth = size.width * progress
                         drawRoundRect(colors.primary, size = Size(playedWidth, size.height), cornerRadius = round)
                         for (segment in segments) {
@@ -135,7 +148,7 @@ internal fun PlaybackSeekBar(now: NowPlaying, clock: State<Long>, model: EngineV
                     stateDescription = stateText
                 }.apiHelp(ApiTopic.CHORUS))
             Text(if (durationMs > 0) playbackTime(durationMs) else "—:—", style = timeStyle, color = colors.onSurfaceVariant, maxLines = 1)
-            if (!compact) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            if (!compact) Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
                 if (segments.isNotEmpty()) {
                     val next = segments.firstOrNull { it.end > shown } ?: segments.first()
                     IconButton(onClick = { seekCurrent(next.start) }, enabled = enabled, modifier = Modifier.apiHelp(ApiTopic.CHORUS)) {
@@ -147,41 +160,83 @@ internal fun PlaybackSeekBar(now: NowPlaying, clock: State<Long>, model: EngineV
     }
 }
 
+/** Compact single-line 60dp floating liquid-glass MiniPlayer capsule with swipe-to-skip & hairline progress. */
 @Composable
-internal fun MiniPlayer(now: NowPlaying, model: EngineViewModel, open: () -> Unit, login: () -> Unit,
-    qqAuthorized: Boolean, loggedIn: Boolean, withNavigation: Boolean) {
+internal fun MiniPlayer(
+    now: NowPlaying, model: EngineViewModel, open: () -> Unit, login: () -> Unit,
+    qqAuthorized: Boolean, loggedIn: Boolean, withNavigation: Boolean
+) {
     val clock = rememberPlaybackPosition(now)
     val track = now.track ?: return
     val queue by model.queueState.collectAsStateWithLifecycle()
     var queueOpen by rememberSaveable { mutableStateOf(false) }
     var sleepOpen by rememberSaveable { mutableStateOf(false) }
     val dockInsets = if (withNavigation) Modifier else Modifier.navigationBarsPadding()
-    GlassPanel(Modifier.then(dockInsets).widthIn(max = 840.dp).fillMaxWidth()
-        .padding(horizontal = 12.dp, vertical = 4.dp), artwork = track.artwork) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-            val wide = maxWidth >= 640.dp && LocalDensity.current.fontScale <= 1.35f
-            val narrow = maxWidth < 360.dp
-            Column {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    MiniInfo(now, queue, track, Modifier.weight(1f), open)
-                    if (wide) {
-                        Box(Modifier.weight(1f)) { PlaybackSeekBar(now, clock, model, compact = true) }
-                        PreviousButton(now, queue, model)
-                        PlaybackToggle(now, model, loggedIn, qqAuthorized, login, 48.dp)
-                        NextButton(now, queue, model)
-                        QueueButton(queue) { queueOpen = true }
-                        PlayModeButton(queue, model)
-                    } else {
-                        if (!narrow) PreviousButton(now, queue, model)
-                        PlaybackToggle(now, model, loggedIn, qqAuthorized, login, 48.dp)
-                        NextButton(now, queue, model)
-                        QueueButton(queue) { queueOpen = true }
+    val durationMs = now.knownDuration()
+    val progress = if (durationMs > 0) (clock.value.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    var dragAccumulator by remember(track.key) { mutableFloatStateOf(0f) }
+
+    Box(
+        modifier = Modifier
+            .then(dockInsets)
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = if (withNavigation) 2.dp else 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        LiquidGlassCapsule(
+            modifier = Modifier
+                .widthIn(max = 680.dp)
+                .fillMaxWidth()
+                .pointerInput(track.key, queue.canNext, queue.canPrevious) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragAccumulator = 0f },
+                        onHorizontalDrag = { _, dragAmount -> dragAccumulator += dragAmount },
+                        onDragEnd = {
+                            if (dragAccumulator < -72f && queue.canNext) model.move(1, start = now.playing || now.loading)
+                            else if (dragAccumulator > 72f && (queue.canPrevious || now.position > 4_000)) {
+                                model.move(-1, start = now.playing || now.loading)
+                            }
+                            dragAccumulator = 0f
+                        }
+                    )
+                },
+            shape = RoundedCornerShape(22.dp)
+        ) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val wide = maxWidth >= 600.dp && LocalDensity.current.fontScale <= 1.35f
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        MiniInfo(now, queue, track, Modifier.weight(1f), open)
+                        if (wide) {
+                            Box(Modifier.weight(1f)) { PlaybackSeekBar(now, clock, model, compact = true) }
+                            PreviousButton(now, queue, model, 20.dp)
+                            PlaybackToggle(now, model, loggedIn, qqAuthorized, login, 44.dp)
+                            NextButton(now, queue, model, 20.dp)
+                            QueueButton(queue) { queueOpen = true }
+                            PlayModeButton(queue, model)
+                        } else {
+                            PlaybackToggle(now, model, loggedIn, qqAuthorized, login, 44.dp)
+                            NextButton(now, queue, model, 20.dp)
+                        }
                     }
-                }
-                if (!wide) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (narrow) PreviousButton(now, queue, model)
-                    Box(Modifier.weight(1f)) { PlaybackSeekBar(now, clock, model, compact = true) }
-                    PlayModeButton(queue, model)
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(2.5.dp)
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(progress)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    }
                 }
             }
         }
@@ -194,22 +249,33 @@ internal fun MiniPlayer(now: NowPlaying, model: EngineViewModel, open: () -> Uni
 private fun MiniInfo(now: NowPlaying, queue: QueueState, track: Track, modifier: Modifier, open: () -> Unit) {
     val notice = now.notice?.takeIf(String::isNotBlank) ?: queue.notice?.takeIf(String::isNotBlank)
     val error = if (now.notice?.isNotBlank() == true) now.noticeError else queue.noticeError
-    Row(modifier.heightIn(min = 54.dp).helpClickable(ApiTopic.PLAYBACK, onClickLabel = "展开播放器", onClick = open),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Cover(track.artwork, 40.dp)
-        Column(Modifier.weight(1f)) {
-            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+    Row(
+        modifier.heightIn(min = 48.dp).helpClickable(ApiTopic.PLAYBACK, onClickLabel = "展开播放器", onClick = open),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Cover(track.artwork, 42.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                track.title,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
             val status = notice ?: when {
                 now.loading -> "正在准备播放"
                 now.ready && now.stream != null -> listOf(track.artist, qualityName(now.stream.tier, now.stream.source))
                     .filter(String::isNotBlank).joinToString(" · ")
                 else -> track.artist.ifBlank { track.provider.label }
             }
-            Text(status, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+            Text(
+                status,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
                 color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.semantics { if (notice != null) liveRegion = LiveRegionMode.Polite })
+                modifier = Modifier.semantics { if (notice != null) liveRegion = LiveRegionMode.Polite }
+            )
         }
-        Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(18.dp).rotate(-90f))
     }
 }
 

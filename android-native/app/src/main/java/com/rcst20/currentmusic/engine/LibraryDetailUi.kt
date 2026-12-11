@@ -39,7 +39,7 @@ internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, ac
     val saved: (CloudPlaylist) -> Unit = { result ->
         details = result; edit = false; sharing = false; order = null; refresh()
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = shellContentPadding(extraTop = 4.dp, extraBottom = 24.dp)) {
         item { CoverHeader(details.name, details.description.ifBlank { details.sourceLabel }, details.cover) }
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

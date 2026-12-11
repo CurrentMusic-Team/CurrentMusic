@@ -73,7 +73,7 @@ internal fun CtChartPreview(tv: OpenCtViewModel, open: (CtVideo) -> Unit) {
             contentPadding = PaddingValues(horizontal = CtDimens.Page)
         ) {
             itemsIndexed(rows, key = { _, it -> it.value("id") + it.value("title") }) { index, item ->
-                val video = ctChart(item, "豆瓣")
+                val video = ctChartItem(item, "豆瓣")
                 CtPosterCard(
                     video, { open(video) },
                     Modifier.width(CtDimens.PosterWidth), showSource = false, rank = index + 1
@@ -96,7 +96,8 @@ internal fun CtDiscoverPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit, user: 
     var sort by rememberSaveable { mutableStateOf("active") }
     val focus = LocalFocusManager.current
     val dataKey = "$section|$chart|$type|$tag|$bangumi|$submitted|$sort"
-    Column(Modifier.fillMaxSize()) {
+    val shell = LocalShellPadding.current
+    Column(Modifier.fillMaxSize().padding(top = shell.calculateTopPadding())) {
         CtTabs(ctDiscoverSections, section) { section = it }
         when (section) {
             "热榜" -> CtChipStrip(ctHotLists, chart, change = { chart = it })
@@ -169,7 +170,8 @@ private fun CtDiscoverResults(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = ctPosterColumns(maxWidth)
         val cells = GridCells.Fixed(columns)
-        Column(Modifier.fillMaxSize()) {
+        val shell = LocalShellPadding.current
+    Column(Modifier.fillMaxSize().padding(top = shell.calculateTopPadding())) {
             if (busy && rows.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
             error?.let {
                 Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 8.dp)) { CtMessage(it, error = true) { reload() } }
@@ -177,7 +179,10 @@ private fun CtDiscoverResults(
             when {
                 rows.isEmpty() && busy -> LazyVerticalGrid(
                     cells,
-                    contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 14.dp),
+                    contentPadding = PaddingValues(
+                        start = CtDimens.Page, end = CtDimens.Page,
+                        top = 14.dp, bottom = LocalShellPadding.current.calculateBottomPadding() + 20.dp
+                    ),
                     horizontalArrangement = Arrangement.spacedBy(CtDimens.Gap),
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
@@ -188,7 +193,10 @@ private fun CtDiscoverResults(
                 }
                 else -> LazyVerticalGrid(
                     cells,
-                    contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 14.dp),
+                    contentPadding = PaddingValues(
+                        start = CtDimens.Page, end = CtDimens.Page,
+                        top = 14.dp, bottom = LocalShellPadding.current.calculateBottomPadding() + 20.dp
+                    ),
                     horizontalArrangement = Arrangement.spacedBy(CtDimens.Gap),
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
@@ -196,7 +204,7 @@ private fun CtDiscoverResults(
                         rows.distinctBy { it.value("id") + it.value("title") },
                         key = { _, item -> item.value("id") + item.value("title") }
                     ) { position, item ->
-                        val video = ctChart(item, if (section == "豆瓣" || section == "热榜" && chart.startsWith("douban_")) "豆瓣" else "评分")
+                        val video = ctChartItem(item, if (section == "豆瓣" || section == "热榜" && chart.startsWith("douban_")) "豆瓣" else "评分")
                         CtPosterCard(
                             video, { open(video) }, Modifier.fillMaxWidth(),
                             showSource = false, rank = when {
@@ -275,7 +283,8 @@ private fun CtDiscoverUsers(tv: OpenCtViewModel, submitted: String, sort: String
         catch (e: Exception) { error = e.message ?: "加载失败"; if (page > 0) more = false }
         finally { busy = false }
     }
-    Column(Modifier.fillMaxSize()) {
+    val shell = LocalShellPadding.current
+    Column(Modifier.fillMaxSize().padding(top = shell.calculateTopPadding())) {
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let {
             Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 8.dp)) { CtMessage(it, error = true) { reload() } }
@@ -286,7 +295,10 @@ private fun CtDiscoverUsers(tv: OpenCtViewModel, submitted: String, sort: String
             }
         }
         LazyColumn(
-            contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 12.dp),
+            contentPadding = PaddingValues(
+                start = CtDimens.Page, end = CtDimens.Page,
+                top = 12.dp, bottom = LocalShellPadding.current.calculateBottomPadding() + 20.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(rows.distinctBy { it.value("sub") }, key = { it.value("sub") }) { u ->
@@ -363,7 +375,7 @@ internal fun CtUserPage(sub: String, tv: OpenCtViewModel, open: (CtVideo) -> Uni
     }
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 14.dp),
+        contentPadding = shellContentPadding(horizontal = CtDimens.Page, extraTop = 10.dp, extraBottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (error != null) item { CtMessage(error!!, error = true) { retry++ } }
@@ -436,7 +448,7 @@ internal fun CtUserPage(sub: String, tv: OpenCtViewModel, open: (CtVideo) -> Uni
     }
 }
 
-private fun ctChart(o: JSONObject, ratingSource: String) = CtVideo(
+internal fun ctChartItem(o: JSONObject, ratingSource: String) = CtVideo(
     "", o.value("id"), o.value("title"), o.value("cover"),
     meta = if (o.optBoolean("isTv")) "剧集" else "", rating = ctRatingValue(o.value("rating")), ratingSource = ratingSource,
     subjectId = if (ratingSource == "豆瓣") o.value("id") else "",

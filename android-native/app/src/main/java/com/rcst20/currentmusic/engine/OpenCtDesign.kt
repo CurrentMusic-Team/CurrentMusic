@@ -7,10 +7,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -28,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -53,35 +52,35 @@ internal object CtDimens {
     val Page = 20.dp
     val Section = 24.dp
     val Gap = 12.dp
-    val CardRadius = 18.dp
+    val CardRadius = 20.dp
     val PosterRadius = 14.dp
     val HeroRadius = 16.dp
-    val PosterWidth = 136.dp
+    val PosterWidth = 132.dp
     val EpisodeHeight = 46.dp
 }
 
-/** A quiet cinema canvas with clear light/dark contrast; the music theme remains independent. */
+/** Pure obsidian dark cinema canvas and clean light canvas; borderless tonal hierarchy. */
 internal fun ctCinemaColors(dark: Boolean): ColorScheme = if (dark) Dark.copy(
-    primary = Color(0xFF9AC2FF), onPrimary = Color(0xFF0E2543),
-    primaryContainer = Color(0xFF213754), onPrimaryContainer = Color(0xFFDFECFF),
-    secondaryContainer = Color(0xFF283A52), onSecondaryContainer = Color(0xFFE3EEFF),
-    background = Color(0xFF101319), surface = Color(0xFF101319),
-    surfaceContainerLowest = Color(0xFF0B0E13), surfaceContainerLow = Color(0xFF181D26),
-    surfaceContainer = Color(0xFF1F2631), surfaceContainerHigh = Color(0xFF27303D),
-    surfaceContainerHighest = Color(0xFF313B4B), surfaceBright = Color(0xFF343E4E),
-    onSurfaceVariant = Color(0xFFAAB4C4), outlineVariant = Color(0xFF2F3A4A)
+    primary = Color(0xFF5DA9FF), onPrimary = Color(0xFF041A33),
+    primaryContainer = Color(0xFF1A3252), onPrimaryContainer = Color(0xFFDFECFF),
+    secondaryContainer = Color(0xFF1F2736), onSecondaryContainer = Color(0xFFE3EEFF),
+    background = Color(0xFF0A0B0E), surface = Color(0xFF0A0B0E),
+    surfaceContainerLowest = Color(0xFF060709), surfaceContainerLow = Color(0xFF13151B),
+    surfaceContainer = Color(0xFF1B1E26), surfaceContainerHigh = Color(0xFF242833),
+    surfaceContainerHighest = Color(0xFF2F3442), surfaceBright = Color(0xFF353B4B),
+    onSurface = Color(0xFFF5F6FA), onSurfaceVariant = Color(0xFF98A1B3), outlineVariant = Color(0xFF262B36)
 ) else Light.copy(
-    primary = Color(0xFF1F4D84), onPrimary = Color.White,
-    primaryContainer = Color(0xFFD9E7FA), onPrimaryContainer = Color(0xFF132D4F),
-    secondaryContainer = Color(0xFFD8E5F8), onSecondaryContainer = Color(0xFF15345C),
-    background = Color(0xFFF6F8FB), surface = Color(0xFFF6F8FB),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFECEFF5),
-    surfaceContainer = Color(0xFFE4E9F1), surfaceContainerHigh = Color(0xFFDCE3EE),
-    surfaceContainerHighest = Color(0xFFD3DCE9),
-    onSurfaceVariant = Color(0xFF5A6475), outlineVariant = Color(0xFFCCD5E3)
+    primary = Color(0xFF1A56A6), onPrimary = Color.White,
+    primaryContainer = Color(0xFFD9E7FA), onPrimaryContainer = Color(0xFF102A4F),
+    secondaryContainer = Color(0xFFE5ECF7), onSecondaryContainer = Color(0xFF162C4D),
+    background = Color(0xFFF6F7FA), surface = Color(0xFFF6F7FA),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White,
+    surfaceContainer = Color(0xFFECEFF5), surfaceContainerHigh = Color(0xFFE3E7F0),
+    surfaceContainerHighest = Color(0xFFD8DEE9),
+    onSurface = Color(0xFF12151C), onSurfaceVariant = Color(0xFF5C6577), outlineVariant = Color(0xFFDCE2EC)
 )
 
-internal fun ctRatingColor(dark: Boolean): Color = if (dark) Color(0xFFE9BE79) else Color(0xFF9A610C)
+internal fun ctRatingColor(dark: Boolean): Color = if (dark) Color(0xFFF2C46D) else Color(0xFF9A610C)
 
 internal enum class CtStatusTone { OK, WARN, ERROR, NEUTRAL }
 
@@ -110,7 +109,7 @@ internal fun CtStatusBadge(label: String, tone: CtStatusTone, modifier: Modifier
     }
 }
 
-/** Unified cinema surface card that respects the global glass toggle. */
+/** Borderless cinema surface card using tonal elevation instead of 1dp borders. */
 @Composable
 internal fun CtSurfaceCard(
     modifier: Modifier = Modifier,
@@ -120,16 +119,15 @@ internal fun CtSurfaceCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val glass = LocalGlassEnabled.current
-    val base = if (elevated) colors.surfaceContainer else colors.surfaceContainerLow
-    val container = if (glass) base.copy(alpha = if (colors.background.luminance() < .5f) .82f else .88f) else base
-    val border = BorderStroke(0.75.dp, colors.outlineVariant.copy(alpha = if (glass) .62f else .48f))
+    val light = colors.background.luminance() >= .5f
+    val container = if (elevated) colors.surfaceContainer else colors.surfaceContainerLow
+    val cardModifier = if (light) modifier.shadow(2.dp, shape, ambientColor = Color.Black.copy(alpha = .05f), spotColor = Color.Black.copy(alpha = .05f)) else modifier
     if (onClick != null) {
-        Surface(onClick = onClick, modifier = modifier, shape = shape, color = container, border = border) {
+        Surface(onClick = onClick, modifier = cardModifier, shape = shape, color = container) {
             Column(Modifier.fillMaxWidth(), content = content)
         }
     } else {
-        Surface(modifier = modifier, shape = shape, color = container, border = border) {
+        Surface(modifier = cardModifier, shape = shape, color = container) {
             Column(Modifier.fillMaxWidth(), content = content)
         }
     }
@@ -150,7 +148,7 @@ internal fun CtEmptyState(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .75f)) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
                 Icon(
                     painterResource(icon), null,
                     Modifier.padding(14.dp).size(26.dp),
@@ -167,7 +165,7 @@ internal fun CtEmptyState(
                 )
             }
             if (actionLabel != null && onAction != null) {
-                FilledTonalButton(onClick = onAction, modifier = Modifier.padding(top = 4.dp), shape = RoundedCornerShape(12.dp)) {
+                FilledTonalButton(onClick = onAction, modifier = Modifier.padding(top = 4.dp), shape = CircleShape) {
                     Text(actionLabel)
                 }
             }
@@ -185,14 +183,13 @@ internal fun CtSearchBar(
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
-    val glass = LocalGlassEnabled.current
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         modifier = modifier.fillMaxWidth(),
         singleLine = true,
-        shape = RoundedCornerShape(18.dp),
+        shape = CircleShape,
         leadingIcon = { Icon(painterResource(R.drawable.ic_search), null, Modifier.size(19.dp), tint = colors.onSurfaceVariant) },
         trailingIcon = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -207,10 +204,10 @@ internal fun CtSearchBar(
             }
         },
         colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = colors.surfaceContainerLow.copy(alpha = if (glass) .86f else 1f),
-            unfocusedContainerColor = colors.surfaceContainerLow.copy(alpha = if (glass) .76f else 1f),
-            focusedBorderColor = colors.primary.copy(alpha = .75f),
-            unfocusedBorderColor = colors.outlineVariant.copy(alpha = .65f)
+            focusedContainerColor = colors.surfaceContainer,
+            unfocusedContainerColor = colors.surfaceContainerLow,
+            focusedBorderColor = colors.primary.copy(alpha = .55f),
+            unfocusedBorderColor = Color.Transparent
         ),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { onSubmit() })
@@ -236,18 +233,22 @@ internal fun BoxScope.CtCoverAtmosphere(cover: String) {
     val dark = colors.background.luminance() < .5f
     val context = LocalContext.current
     val image = remember(context, cover) {
-        ImageRequest.Builder(context).data(OpenCtApi.image(cover)).size(224).crossfade(false).build()
+        ImageRequest.Builder(context).data(OpenCtApi.image(cover)).size(256).crossfade(false).build()
     }
     AsyncImage(
         image, null,
         Modifier.matchParentSize()
-            .then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(40.dp) else Modifier)
-            .alpha(if (dark) .34f else .14f),
+            .then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(44.dp) else Modifier)
+            .alpha(if (dark) .46f else .18f),
         contentScale = ContentScale.Crop
     )
     Box(
         Modifier.matchParentSize().background(
-            Brush.verticalGradient(listOf(colors.background.copy(alpha = .32f), colors.background.copy(alpha = .66f), colors.background))
+            Brush.verticalGradient(
+                0f to colors.background.copy(alpha = .24f),
+                0.55f to colors.background.copy(alpha = .72f),
+                1f to colors.background
+            )
         )
     )
 }
@@ -278,7 +279,7 @@ internal fun CtSectionHeader(title: String, modifier: Modifier = Modifier, trail
         modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Spacer(Modifier.weight(1f))
         trailing?.invoke()
     }
@@ -291,7 +292,7 @@ internal fun CtExpandableText(text: String, collapsedLines: Int = 4) {
     Column(Modifier.fillMaxWidth().animateContentSize()) {
         Text(
             text,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 26.sp),
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 25.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = if (expanded) Int.MAX_VALUE else collapsedLines,
             overflow = TextOverflow.Ellipsis,
@@ -305,7 +306,7 @@ internal fun CtExpandableText(text: String, collapsedLines: Int = 4) {
     }
 }
 
-/** Keep the full poster readable and put the name on the page, as in a media library. */
+/** Borderless cinema poster card with soft shadow, crisp metadata, and bottom progress ribbon. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun CtPosterCard(
@@ -325,30 +326,31 @@ internal fun CtPosterCard(
     val clickModifier = if (onLongClick != null) {
         Modifier.combinedClickable(onClick = click, onLongClick = onLongClick)
     } else Modifier.clickable(onClick = click)
-    Column(modifier.clip(RoundedCornerShape(CtDimens.PosterRadius)).then(clickModifier)) {
+    val posterShape = RoundedCornerShape(CtDimens.PosterRadius)
+    Column(modifier.clip(posterShape).then(clickModifier)) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(CtDimens.PosterRadius))
+                .shadow(6.dp, posterShape, ambientColor = Color.Black.copy(alpha = .28f), spotColor = Color.Black.copy(alpha = .28f))
+                .clip(posterShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f), RoundedCornerShape(CtDimens.PosterRadius))
         ) {
             Icon(
                 painterResource(R.drawable.ic_tv), null,
-                Modifier.align(Alignment.Center).size(30.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .42f)
+                Modifier.align(Alignment.Center).size(28.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .36f)
             )
             AsyncImage(OpenCtApi.image(video.cover), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             val badge = rank?.let { "#$it" } ?: progress?.let { "第 ${it.optInt("index") + 1} 集" }
             badge?.let {
                 val (badgeBg, badgeFg) = when (rank) {
-                    1 -> Color(0xFFD99B26) to Color(0xFF1A1200)
-                    2 -> Color(0xFF9EA9B8) to Color(0xFF10151C)
-                    3 -> Color(0xFFC17D47) to Color(0xFF1C0E04)
-                    else -> Color.Black.copy(alpha = .68f) to Color.White
+                    1 -> Color(0xFFE5AB35) to Color(0xFF1A1200)
+                    2 -> Color(0xFFB4BFCE) to Color(0xFF10151C)
+                    3 -> Color(0xFFCA834E) to Color(0xFF1C0E04)
+                    else -> Color.Black.copy(alpha = .66f) to Color.White
                 }
                 Surface(
-                    color = badgeBg, contentColor = badgeFg, shape = RoundedCornerShape(7.dp),
-                    modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
+                    color = badgeBg, contentColor = badgeFg, shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.align(Alignment.TopStart).padding(7.dp)
                 ) {
                     Text(
                         it,
@@ -361,20 +363,21 @@ internal fun CtPosterCard(
             topEndOverlay?.invoke(this)
             if (progress != null && progress.optLong("duration") > 0) {
                 Box(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(18.dp)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .55f))))
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(20.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .62f))))
                 )
                 LinearProgressIndicator(
                     progress = { (progress.optDouble("position") / progress.optDouble("duration")).toFloat().coerceIn(0f, 1f) },
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp),
-                    color = MaterialTheme.colorScheme.primary, trackColor = Color.White.copy(alpha = .24f)
+                    color = MaterialTheme.colorScheme.primary, trackColor = Color.White.copy(alpha = .22f)
                 )
             }
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 video.title,
-                style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 20.sp),
+                style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 19.sp),
+                fontWeight = FontWeight.SemiBold,
                 minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis
             )
             if (sourceCount != null) Text(
@@ -401,7 +404,7 @@ internal fun CtRatingBadge(video: CtVideo) {
     Text(
         "★ ${video.ratingSource} ${video.rating}",
         style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         color = ctRatingColor(dark)
     )
 }
@@ -418,12 +421,11 @@ internal fun CtMediaBadges(video: String, audio: String, actual: Boolean = false
         labels.forEach { label ->
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = RoundedCornerShape(7.dp),
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+                shape = RoundedCornerShape(8.dp)
             ) {
                 Text(
                     label, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
         }
@@ -466,9 +468,8 @@ internal fun CtEpisodeCell(
             contentDescription = if (count == 1) "播放正片" else "播放第 ${index + 1} 集"
         },
         shape = RoundedCornerShape(12.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-        border = if (selected) null else BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp),
@@ -508,7 +509,7 @@ internal fun CtEpisodeSheet(
     GlassSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = CtDimens.Page, vertical = 8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("共 $count 集", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(14.dp))
@@ -518,7 +519,7 @@ internal fun CtEpisodeSheet(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 20.dp)
+                contentPadding = PaddingValues(bottom = 24.dp)
             ) {
                 items(count, key = { it }) { index ->
                     CtEpisodeCell(index, count, index == selected, { onSelect(index) }, Modifier.fillMaxWidth())

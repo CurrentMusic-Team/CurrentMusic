@@ -1,30 +1,40 @@
 package com.rcst20.currentmusic.engine
 
 import android.content.Context
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.foundation.interaction.DragInteraction
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /** Lyrics are normalized in start-time order. Equal starts select the last line. */
 private fun activeLyricIndex(lines: List<LyricLine>, time: Long): Int {
@@ -99,7 +109,7 @@ internal fun LyricPage(track: Track, clock: State<Long>, model: EngineViewModel,
             }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val inset = if (maxWidth >= 400.dp) 24.dp else 12.dp
+            val inset = if (maxWidth >= 400.dp) 24.dp else 14.dp
             val anchor = with(LocalDensity.current) { (maxHeight * 0.30f).roundToPx() }
             LaunchedEffect(current, follow, anchor, lines) {
                 if (follow && current >= 0 && anchor > 0) {
@@ -107,25 +117,62 @@ internal fun LyricPage(track: Track, clock: State<Long>, model: EngineViewModel,
                     else scroll.animateScrollToItem(current, -anchor)
                 }
             }
-            LazyColumn(Modifier.fillMaxSize(), state = scroll,
-                contentPadding = PaddingValues(start = inset, end = inset, top = 8.dp,
-                    bottom = if (lines.isEmpty()) 8.dp else maxHeight * 0.65f),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.08f to Color.Black,
+                                0.88f to Color.Black,
+                                1f to Color.Transparent
+                            ),
+                            blendMode = BlendMode.DstIn
+                        )
+                    },
+                state = scroll,
+                contentPadding = PaddingValues(start = inset, end = inset, top = 20.dp,
+                    bottom = if (lines.isEmpty()) 20.dp else maxHeight * 0.65f),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
                 itemsIndexed(lines, key = { index, line -> "$index:${line.start}" }) { index, line ->
                     val active = index == current
-                    Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
-                        selected = active
-                        if (active) stateDescription = "当前歌词"
-                    }.helpClickable(topic, onClickLabel = "跳转到此句") {
-                        val now = model.now.value
-                        if (now.track?.key == track.key && now.connected && now.knownDuration() > 0 &&
-                            model.seek((line.start - offset).coerceAtLeast(0))) follow = true
-                    }.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val lineAlpha by animateFloatAsState(
+                        targetValue = if (active) 1f else 0.44f,
+                        animationSpec = tween(260),
+                        label = "lyric-alpha"
+                    )
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .alpha(lineAlpha)
+                            .semantics {
+                                selected = active
+                                if (active) stateDescription = "当前歌词"
+                            }
+                            .helpClickable(topic, onClickLabel = "跳转到此句") {
+                                val now = model.now.value
+                                if (now.track?.key == track.key && now.connected && now.knownDuration() > 0 &&
+                                    model.seek((line.start - offset).coerceAtLeast(0))) follow = true
+                            }
+                            .padding(vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         LyricText(line, active, clock, offset)
-                        if (line.translation.isNotBlank()) Text(line.translation, style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (line.romanization.isNotBlank()) Text(line.romanization, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (line.translation.isNotBlank()) Text(
+                            line.translation,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (line.romanization.isNotBlank()) Text(
+                            line.romanization,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
                 if (lines.isEmpty()) item {
@@ -180,18 +227,23 @@ internal fun LyricPage(track: Track, clock: State<Long>, model: EngineViewModel,
 @Composable
 private fun LyricText(line: LyricLine, active: Boolean, clock: State<Long>, offset: Int) {
     val colors = MaterialTheme.colorScheme
-    val style = MaterialTheme.typography.titleLarge
+    val style = if (active) MaterialTheme.typography.headlineSmall.copy(fontSize = 23.sp, lineHeight = 31.sp)
+    else MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 25.sp)
     if (active && line.words.isNotEmpty()) {
         val time = clock.value + offset
         val text = buildAnnotatedString {
             for (word in line.words) {
                 val progress = ((time - word.start).toFloat() / (word.end - word.start).coerceAtLeast(1)).coerceIn(0f, 1f)
-                withStyle(SpanStyle(color = lerp(colors.onSurfaceVariant, colors.primary, progress))) { append(word.text) }
+                withStyle(SpanStyle(color = lerp(colors.onSurfaceVariant, colors.onSurface, progress))) { append(word.text) }
             }
         }
-        Text(text, style = style, fontWeight = FontWeight.SemiBold)
+        Text(text, style = style, fontWeight = FontWeight.Bold)
     } else {
-        Text(line.text, style = style, color = if (active) colors.primary else colors.onSurfaceVariant,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+        Text(
+            line.text,
+            style = style,
+            color = if (active) colors.onSurface else colors.onSurfaceVariant,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+        )
     }
 }

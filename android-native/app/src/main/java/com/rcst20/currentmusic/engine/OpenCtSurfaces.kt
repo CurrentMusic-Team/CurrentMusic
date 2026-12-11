@@ -2,6 +2,7 @@ package com.rcst20.currentmusic.engine
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -42,10 +43,9 @@ internal fun OpenCtVideoOverlay(modifier: Modifier = Modifier, content: @Composa
     MaterialTheme(colorScheme = Dark) {
         Surface(
             modifier = modifier,
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
-            color = Color.Black.copy(alpha = .82f),
+            shape = RoundedCornerShape(20.dp),
+            color = Color(0xFF10131A).copy(alpha = .88f),
             contentColor = Color.White,
-            border = androidx.compose.foundation.BorderStroke(0.75.dp, Color.White.copy(alpha = .16f)),
             content = content
         )
     }

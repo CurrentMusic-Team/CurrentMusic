@@ -158,6 +158,8 @@ be imported without installing the Qt GUI stack.
   (Apache-2.0), https://github.com/androidx/androidx.
 - OkHttp and MockWebServer (Apache-2.0), https://github.com/square/okhttp.
 - Coil 2.7.0 (Apache-2.0), https://github.com/coil-kt/coil.
+- Haze 2.2.0 (`haze`, `haze-blur`, `haze-glass`, Apache-2.0), https://github.com/chrisbanes/haze.
+  The license notice is included in the APK under `assets/licenses/haze-Apache-2.0.txt`.
 - JUnit 4 (EPL-1.0) and JSON-java (public domain), test dependencies.
 
 - Android vector icons adapted from Lucide 0.468.0 (ISC; Feather-derived icons MIT),

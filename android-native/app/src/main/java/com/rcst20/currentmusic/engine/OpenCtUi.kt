@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -16,8 +19,12 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -29,12 +36,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 private enum class CtTab(val label: String, val icon: Int) {
-    HOME("首页", R.drawable.ic_home), DISCOVER("发现", R.drawable.ic_explore), FAVORITES("收藏", R.drawable.ic_library), MINE("我的", R.drawable.ic_user)
+    HOME("首页", R.drawable.ic_home),
+    DISCOVER("发现", R.drawable.ic_explore),
+    FAVORITES("收藏", R.drawable.ic_library),
+    MINE("我的", R.drawable.ic_user)
 }
 
 @Composable
@@ -65,9 +77,6 @@ internal fun OpenCtScreen(
     val clearSearchSubject = { searchSubjectRaw = ""; tv.clearSourceSwitch() }
     var details by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val selected = details.lastOrNull()
-    val shellCover = remember(selected) {
-        selected?.let { runCatching { CtVideo.parse(JSONObject(it)).cover }.getOrNull() }.orEmpty()
-    }
     var screenOwner by rememberSaveable { mutableLongStateOf(state.owner) }
     var profile by rememberSaveable { mutableStateOf("") }
     var authMode by rememberSaveable { mutableStateOf(AuthMode.PASSWORD) }
@@ -85,8 +94,6 @@ internal fun OpenCtScreen(
         if (screenOwner != state.owner) { details = emptyList(); profile = ""; route = ""; searchSubjectRaw = ""; screenOwner = state.owner }
         if (state.owner > 0) { runCatching { tv.sources() }.onFailure { tv.message(it.message) }; tv.syncNow() }
     }
-    // Login and registration share the Current account. Offer CurrentTV cloud sync once per account,
-    // and let the existing consent dialog collect the actual scope grant or cancellation.
     LaunchedEffect(account.user?.id, account.checking, state.owner, state.connected) {
         val user = account.user ?: return@LaunchedEffect
         val store = tv.store ?: return@LaunchedEffect
@@ -104,91 +111,106 @@ internal fun OpenCtScreen(
         }
     }
     BackHandler(selected != null || route.isNotBlank() || profile.isNotBlank(), back)
+
     MaterialTheme(colorScheme = ctCinemaColors(dark), shapes = EngineShapes, typography = EngineTypography) {
-        CompositionLocalProvider(LocalGlassEnabled provides appearance.glass, LocalCoverMistEnabled provides appearance.mist) {
+        val hazeState = rememberHazeState()
+        val density = LocalDensity.current
+        val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
+        val subpage = route.isNotBlank() || selected != null || profile.isNotBlank()
+        val showDock = !subpage && account.user != null && !keyboardVisible
+        var headerHeightPx by remember { mutableIntStateOf(0) }
+        var dockHeightPx by remember { mutableIntStateOf(0) }
+        val navBottomFallback = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val shellTop = with(density) { headerHeightPx.toDp() }
+        val shellBottom = if (showDock) with(density) { dockHeightPx.toDp() }.coerceAtLeast(88.dp) else navBottomFallback
+        val dockTabs = remember {
+            CtTab.entries.map { DockTab(it.name, it.label, it.icon) }
+        }
+
+        CompositionLocalProvider(
+            LocalGlassEnabled provides appearance.glass,
+            LocalCoverMistEnabled provides appearance.mist,
+            LocalHazeState provides hazeState,
+            LocalShellPadding provides PaddingValues(top = shellTop, bottom = shellBottom)
+        ) {
             ApiHelpHost(ApiTopic.OVERVIEW) {
-                val subpage = route.isNotBlank() || selected != null || profile.isNotBlank()
-                OpenCtScaffold(
-                    modifier = Modifier.background(MaterialTheme.colorScheme.background).imePadding(),
-                    bottomBar = {
-                        if (!subpage && account.user != null && WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
-                            GlassPanel(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                NavigationBar(containerColor = Color.Transparent, windowInsets = WindowInsets(0, 0, 0, 0)) {
-                                    CtTab.entries.forEach { item ->
-                                        NavigationBarItem(
-                                            selected = tab == item,
-                                            onClick = { tab = item },
-                                            icon = { Icon(painterResource(item.icon), null) },
-                                            label = { Text(item.label, style = MaterialTheme.typography.labelMedium, fontWeight = if (tab == item) FontWeight.SemiBold else FontWeight.Normal) },
-                                            colors = NavigationBarItemDefaults.colors(
-                                                indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-                                                selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                Surface(
+                    modifier = Modifier.fillMaxSize().imePadding(),
+                    color = MaterialTheme.colorScheme.background,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        if (selected != null && account.user != null && !account.checking) {
+                            key(state.owner, selected) {
+                                val video = tv.restoreSubject(CtVideo.parse(JSONObject(selected)))
+                                if (video.isCatalog) CtCatalogDetailPage(
+                                    video, tv, open,
+                                    onSources = { details = emptyList(); route = "sources" },
+                                    onSearch = search,
+                                    onBack = back
+                                )
+                                else CtDetailPage(video, tv, onBack = back)
+                            }
+                        } else {
+                            Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
+                                if (account.checking || (account.user != null && (state.owner != account.user.id || screenOwner != state.owner))) {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                                } else if (account.user == null) {
+                                    Box(Modifier.fillMaxSize()) {
+                                        AccountPanel(
+                                            account, qq, authMode, { music.clearChallenge(); authMode = it }, music,
+                                            devices = {}, platform = {}, accountCenter = {}, editProfile = {}, library = {}, brand = "OpenCT"
                                         )
+                                    }
+                                } else key(state.owner) {
+                                    when {
+                                        profile.isNotBlank() -> CtUserPage(profile, tv, open)
+                                        route == "search" -> CtSearchPage(tv, open, sources = { route = "sources" }, subject = searchSubject, clearSubject = clearSearchSubject)
+                                        route == "sources" -> CtSourcesPage(tv)
+                                        route == "live" -> CtLivePage(tv)
+                                        route == "history" -> CtHistoryPage(tv, open)
+                                        route == "settings" -> CtSettingsPage(tv, music, account.user, appearance, sources = { route = "sources" }, history = { route = "history" })
+                                        tab == CtTab.HOME -> saved.SaveableStateProvider("home-${state.owner}") {
+                                            CtHomePage(tv, account.user, open, live = { route = "live" }, sources = { route = "sources" }, history = { route = "history" }, discover = { tab = CtTab.DISCOVER })
+                                        }
+                                        tab == CtTab.DISCOVER -> saved.SaveableStateProvider("discover-${state.owner}") { CtDiscoverPage(tv, open) { profile = it } }
+                                        tab == CtTab.FAVORITES -> CtFavoritesPage(tv, open)
+                                        else -> CtMinePage(tv, account.user, history = { route = "history" }, live = { route = "live" }, sources = { route = "sources" }, settings = { route = "settings" }, profile = { profile = it })
                                     }
                                 }
                             }
-                        }
-                    }
-                ) { padding ->
-                    Column(Modifier.fillMaxSize().padding(padding)) {
-                        GlassPanel(
-                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                            artwork = OpenCtApi.image(shellCover)
-                        ) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(start = if (subpage) 4.dp else 12.dp, end = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
+
+                            ProgressiveBlurHeader(
+                                Modifier.align(Alignment.TopCenter).onSizeChanged { headerHeightPx = it.height }
                             ) {
-                                if (subpage) IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_back), "返回") }
+                                if (subpage) {
+                                    IconButton(onClick = back) {
+                                        Icon(painterResource(R.drawable.ic_back), "返回")
+                                    }
+                                }
                                 ModePicker(AppMode.OpenCT, changeMode)
                                 Spacer(Modifier.weight(1f))
                                 if (account.user != null) {
-                                    if (route != "search" || selected != null || profile.isNotBlank()) {
-                                        IconButton(onClick = { search("") }) { Icon(painterResource(R.drawable.ic_search), "搜索影视") }
+                                    if (route != "search" || profile.isNotBlank()) {
+                                        IconButton(onClick = { search("") }) {
+                                            Icon(painterResource(R.drawable.ic_search), "搜索影视")
+                                        }
                                     }
-                                    if (route != "settings" || selected != null || profile.isNotBlank()) {
+                                    if (route != "settings" || profile.isNotBlank()) {
                                         IconButton(onClick = { route = "settings"; details = emptyList(); profile = "" }) {
                                             Icon(painterResource(R.drawable.ic_settings), "OpenCT 设置")
                                         }
                                     }
                                 }
                             }
-                        }
-                        if (account.checking || (account.user != null && (state.owner != account.user.id || screenOwner != state.owner))) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                        } else if (account.user == null) {
-                            Box(Modifier.fillMaxSize()) {
-                                AccountPanel(
-                                    account, qq, authMode, { music.clearChallenge(); authMode = it }, music,
-                                    devices = {}, platform = {}, accountCenter = {}, editProfile = {}, library = {}, brand = "OpenCT"
+
+                            if (showDock) {
+                                FloatingNavDock(
+                                    tabs = dockTabs,
+                                    selectedId = tab.name,
+                                    onSelect = { picked -> tab = CtTab.valueOf(picked.id) },
+                                    modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { dockHeightPx = it.height }
                                 )
-                            }
-                        } else key(state.owner) {
-                            when {
-                                selected != null -> {
-                                    val video = tv.restoreSubject(CtVideo.parse(JSONObject(selected)))
-                                    if (video.isCatalog) CtCatalogDetailPage(
-                                        video, tv, open,
-                                        onSources = { details = emptyList(); route = "sources" }, onSearch = search
-                                    )
-                                    else CtDetailPage(video, tv)
-                                }
-                                profile.isNotBlank() -> CtUserPage(profile, tv, open)
-                                route == "search" -> CtSearchPage(tv, open, sources = { route = "sources" }, subject = searchSubject, clearSubject = clearSearchSubject)
-                                route == "sources" -> CtSourcesPage(tv)
-                                route == "live" -> CtLivePage(tv)
-                                route == "history" -> CtHistoryPage(tv, open)
-                                route == "settings" -> CtSettingsPage(tv, music, account.user, appearance, sources = { route = "sources" }, history = { route = "history" })
-                                tab == CtTab.HOME -> saved.SaveableStateProvider("home-${state.owner}") {
-                                    CtHomePage(tv, account.user, open, live = { route = "live" }, sources = { route = "sources" }, history = { route = "history" }, discover = { tab = CtTab.DISCOVER })
-                                }
-                                tab == CtTab.DISCOVER -> saved.SaveableStateProvider("discover-${state.owner}") { CtDiscoverPage(tv, open) { profile = it } }
-                                tab == CtTab.FAVORITES -> CtFavoritesPage(tv, open)
-                                else -> CtMinePage(tv, account.user, history = { route = "history" }, live = { route = "live" }, sources = { route = "sources" }, settings = { route = "settings" }, profile = { profile = it })
                             }
                         }
                     }
@@ -221,7 +243,7 @@ internal fun OpenCtScreen(
 @Composable
 internal fun CtBody(content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = CtDimens.Page, vertical = 16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(shellContentPadding(horizontal = CtDimens.Page, extraTop = 12.dp, extraBottom = 24.dp)),
         verticalArrangement = Arrangement.spacedBy(14.dp), content = content
     )
 }
@@ -230,10 +252,9 @@ internal fun CtBody(content: @Composable ColumnScope.() -> Unit) {
 internal fun CtMessage(text: String, error: Boolean = false, retry: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         color = if (error) colors.errorContainer else colors.surfaceContainerLow,
-        contentColor = if (error) colors.onErrorContainer else colors.onSurface,
-        border = BorderStroke(0.75.dp, if (error) colors.error.copy(alpha = .35f) else colors.outlineVariant.copy(alpha = .5f))
+        contentColor = if (error) colors.onErrorContainer else colors.onSurface
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -251,22 +272,147 @@ internal fun CtMessage(text: String, error: Boolean = false, retry: (() -> Unit)
 }
 
 @Composable
-private fun CtQuickEntryTile(icon: Int, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun CtQuickShortcutPill(icon: Int, label: String, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    CtSurfaceCard(modifier = modifier, onClick = onClick, shape = RoundedCornerShape(16.dp)) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = colors.surfaceContainerLow
+    ) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(shape = CircleShape, color = colors.secondaryContainer.copy(alpha = .85f)) {
-                Icon(
-                    painterResource(icon), null,
-                    Modifier.padding(9.dp).size(18.dp),
-                    tint = colors.onSecondaryContainer
+            Icon(painterResource(icon), null, Modifier.size(16.dp), tint = colors.primary)
+            Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun CtHeroBanner(
+    items: List<JSONObject>?,
+    error: String?,
+    onRetry: () -> Unit,
+    open: (CtVideo) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.background.luminance() < .5f
+    val bannerHeight = 356.dp
+    if (items == null && error == null) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(bannerHeight)
+                .background(colors.surfaceContainerLow)
+        )
+        return
+    }
+    val featured = items.orEmpty().take(5).map { ctChartItem(it, "豆瓣") }
+    if (featured.isEmpty()) return
+    val pagerState = rememberPagerState(pageCount = { featured.size })
+    Box(Modifier.fillMaxWidth().height(bannerHeight)) {
+        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+            val video = featured[page]
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clickable { open(video) }
+            ) {
+                AsyncImage(
+                    model = OpenCtApi.image(video.cover),
+                    contentDescription = video.title,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
                 )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to colors.background.copy(alpha = if (dark) .56f else .72f),
+                                0.34f to Color.Transparent,
+                                0.65f to colors.background.copy(alpha = .76f),
+                                1f to colors.background
+                            )
+                        )
+                )
+                Column(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = CtDimens.Page, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            color = colors.primary.copy(alpha = if (dark) .22f else .14f),
+                            contentColor = colors.primary,
+                            shape = CircleShape
+                        ) {
+                            Text(
+                                "本周热映 #${page + 1}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        CtRatingBadge(video)
+                    }
+                    Text(
+                        video.title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = { open(video) },
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
+                        ) {
+                            Icon(painterResource(R.drawable.ic_play), null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("查看详情", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        }
+                        if (video.year.isNotBlank()) {
+                            Text(
+                                video.year,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
-            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (featured.size > 1) {
+            Row(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = CtDimens.Page, bottom = 28.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                repeat(featured.size) { index ->
+                    val selected = pagerState.currentPage == index
+                    Box(
+                        Modifier
+                            .width(if (selected) 16.dp else 6.dp)
+                            .height(6.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) colors.primary else colors.onSurfaceVariant.copy(alpha = .45f))
+                    )
+                }
+            }
         }
     }
 }
@@ -276,15 +422,27 @@ private fun CtContinueCard(video: CtVideo, progress: JSONObject, onClick: () -> 
     val duration = progress.optLong("duration")
     val position = progress.optLong("position")
     val ratio = if (duration > 0) (position.toDouble() / duration.toDouble()).toFloat().coerceIn(0f, 1f) else 0f
-    CtSurfaceCard(modifier = Modifier.width(240.dp), onClick = onClick, shape = RoundedCornerShape(18.dp)) {
+    val posterShape = RoundedCornerShape(12.dp)
+    CtSurfaceCard(modifier = Modifier.width(248.dp), onClick = onClick, shape = RoundedCornerShape(18.dp)) {
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.width(62.dp).height(92.dp).clip(RoundedCornerShape(11.dp))
+                Modifier.width(62.dp).height(92.dp)
+                    .shadow(6.dp, posterShape, ambientColor = Color.Black.copy(alpha = .24f))
+                    .clip(posterShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f), RoundedCornerShape(11.dp))
             ) {
-                Icon(painterResource(R.drawable.ic_tv), null, Modifier.align(Alignment.Center).size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f))
+                Icon(painterResource(R.drawable.ic_tv), null, Modifier.align(Alignment.Center).size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .42f))
                 AsyncImage(OpenCtApi.image(video.cover), video.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                Box(
+                    Modifier
+                        .align(Alignment.Center)
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = .58f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(painterResource(R.drawable.ic_play), null, Modifier.size(13.dp), tint = Color.White)
+                }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(video.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -298,7 +456,7 @@ private fun CtContinueCard(video: CtVideo, progress: JSONObject, onClick: () -> 
                     )
                     LinearProgressIndicator(
                         progress = { ratio },
-                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)),
+                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
                         color = MaterialTheme.colorScheme.primary,
                         trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                     )
@@ -324,32 +482,33 @@ private fun CtHomePage(
         Triple(R.drawable.ic_chart, "点播源", sources),
         Triple(R.drawable.ic_clock, "观看历史", history)
     )
+    var hotData by remember { mutableStateOf<List<JSONObject>?>(null) }
+    var hotError by remember { mutableStateOf<String?>(null) }
+    var hotRetry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(hotRetry) {
+        hotError = null
+        try {
+            hotData = tv.api.call("/api/hot-list", mapOf("id" to "douban_movie_weekly"))
+                .optJSONArray("items")?.objects().orEmpty().take(12)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { hotError = e.message }
+    }
+    val shell = LocalShellPadding.current
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(top = 0.dp, bottom = shell.calculateBottomPadding() + 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        item(key = "welcome") {
-            Column(Modifier.padding(horizontal = CtDimens.Page), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("你好，${user.name}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                Text("今天想看点什么？", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+        item(key = "hero") {
+            CtHeroBanner(hotData, hotError, { hotRetry++ }, open)
         }
         item(key = "shortcuts") {
-            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = CtDimens.Page)) {
-                val twoRows = maxWidth < 360.dp || LocalDensity.current.fontScale > 1.25f
-                if (twoRows) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        entries.chunked(2).forEach { pair ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                pair.forEach { (icon, label, action) -> CtQuickEntryTile(icon, label, action, Modifier.weight(1f)) }
-                            }
-                        }
-                    }
-                } else {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        entries.forEach { (icon, label, action) -> CtQuickEntryTile(icon, label, action, Modifier.weight(1f)) }
-                    }
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = CtDimens.Page)
+            ) {
+                items(entries, key = { it.second }) { (icon, label, action) ->
+                    CtQuickShortcutPill(icon, label, action)
                 }
             }
         }
@@ -362,9 +521,9 @@ private fun CtHomePage(
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("开启 CurrentTV 云同步", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text("跨设备同步收藏、观看进度与常用源。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("跨设备同步收藏、观看进度与常用源（${user.name}）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    FilledTonalButton(onClick = { tv.connect() }, enabled = !state.busy, shape = RoundedCornerShape(12.dp)) {
+                    FilledTonalButton(onClick = { tv.connect() }, enabled = !state.busy, shape = CircleShape) {
                         Text(if (state.busy) "连接中…" else "连接")
                     }
                 }
@@ -398,7 +557,31 @@ private fun CtHomePage(
                 CtSectionHeader("热门电影", Modifier.padding(horizontal = CtDimens.Page)) {
                     TextButton(onClick = discover) { Text("查看全部") }
                 }
-                CtChartPreview(tv, open)
+                hotError?.let {
+                    Box(Modifier.padding(horizontal = CtDimens.Page)) { CtMessage(it, error = true) { hotRetry++ } }
+                }
+                if (hotData == null && hotError == null) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(CtDimens.Gap),
+                        contentPadding = PaddingValues(horizontal = CtDimens.Page)
+                    ) {
+                        items(4) { CtPosterSkeleton(Modifier.width(CtDimens.PosterWidth)) }
+                    }
+                }
+                hotData?.let { rows ->
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(CtDimens.Gap),
+                        contentPadding = PaddingValues(horizontal = CtDimens.Page)
+                    ) {
+                        itemsIndexed(rows, key = { _, it -> it.value("id") + it.value("title") }) { index, item ->
+                            val video = ctChartItem(item, "豆瓣")
+                            CtPosterCard(
+                                video, { open(video) },
+                                Modifier.width(CtDimens.PosterWidth), showSource = false, rank = index + 1
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -406,6 +589,7 @@ private fun CtHomePage(
 
 @Composable
 internal fun CtVideoRow(video: CtVideo, progress: JSONObject? = null, click: () -> Unit, remove: (() -> Unit)? = null) {
+    val posterShape = RoundedCornerShape(10.dp)
     CtSurfaceCard(onClick = click, modifier = Modifier.fillMaxWidth()) {
         Row(
             Modifier.padding(12.dp),
@@ -413,15 +597,16 @@ internal fun CtVideoRow(video: CtVideo, progress: JSONObject? = null, click: () 
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Box(
-                Modifier.width(64.dp).height(96.dp).clip(RoundedCornerShape(10.dp))
+                Modifier.width(64.dp).height(96.dp)
+                    .shadow(4.dp, posterShape, ambientColor = Color.Black.copy(alpha = .2f))
+                    .clip(posterShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f), RoundedCornerShape(10.dp))
             ) {
-                Icon(painterResource(R.drawable.ic_tv), null, Modifier.align(Alignment.Center).size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f))
+                Icon(painterResource(R.drawable.ic_tv), null, Modifier.align(Alignment.Center).size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .42f))
                 AsyncImage(OpenCtApi.image(video.cover), video.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(video.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(video.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (video.sourceName.isNotBlank()) {
                     Text(ctSourceLabel(video.sourceName), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -435,7 +620,7 @@ internal fun CtVideoRow(video: CtVideo, progress: JSONObject? = null, click: () 
                     if (duration > 0) {
                         LinearProgressIndicator(
                             progress = { (position.toDouble() / duration.toDouble()).toFloat().coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)),
+                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
                             color = MaterialTheme.colorScheme.primary,
                             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                         )
@@ -462,14 +647,15 @@ private fun CtFavoritesPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit) {
     val favorites = remember(state.revision) { tv.store?.map("favorites").orEmpty().map(CtVideo::parse) }
     var managing by rememberSaveable { mutableStateOf(false) }
     var removing by remember { mutableStateOf<CtVideo?>(null) }
+    val shell = LocalShellPadding.current
     LaunchedEffect(favorites.isEmpty()) { if (favorites.isEmpty()) managing = false }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(top = shell.calculateTopPadding())) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = CtDimens.Page, vertical = 12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = CtDimens.Page, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("收藏与追剧", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                Text("收藏与追剧", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text(
                     if (managing) "点击海报右上角移除收藏" else "共 ${favorites.size} 部 · 长按海报可快速移出",
                     style = MaterialTheme.typography.bodySmall,
@@ -477,7 +663,7 @@ private fun CtFavoritesPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit) {
                 )
             }
             if (favorites.isNotEmpty()) {
-                FilledTonalButton(onClick = { managing = !managing }, shape = RoundedCornerShape(12.dp)) {
+                FilledTonalButton(onClick = { managing = !managing }, shape = CircleShape) {
                     Text(if (managing) "完成" else "管理")
                 }
             }
@@ -490,7 +676,10 @@ private fun CtFavoritesPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit) {
             BoxWithConstraints(Modifier.weight(1f)) {
                 LazyVerticalGrid(
                     GridCells.Fixed(ctPosterColumns(maxWidth)),
-                    contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 8.dp),
+                    contentPadding = PaddingValues(
+                        start = CtDimens.Page, end = CtDimens.Page,
+                        top = 8.dp, bottom = shell.calculateBottomPadding() + 20.dp
+                    ),
                     horizontalArrangement = Arrangement.spacedBy(CtDimens.Gap),
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
@@ -535,13 +724,13 @@ private fun CtHistoryPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit) {
     var clear by remember { mutableStateOf(false) }
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 14.dp),
+        contentPadding = shellContentPadding(horizontal = CtDimens.Page, extraTop = 10.dp, extraBottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "header") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("观看历史", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                    Text("观看历史", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text("共 ${rows.size} 条记录", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (rows.isNotEmpty()) TextButton(onClick = { clear = true }) { Text("清空") }
@@ -569,16 +758,16 @@ private fun CtMinePage(
     val watchCount = remember(state.revision) { tv.store?.map("watch")?.size ?: 0 }
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 14.dp),
+        contentPadding = shellContentPadding(horizontal = CtDimens.Page, extraTop = 10.dp, extraBottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         item(key = "profile") {
-            CtSurfaceCard(shape = RoundedCornerShape(22.dp)) {
+            CtSurfaceCard(shape = RoundedCornerShape(24.dp)) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         CtAvatar(json("nickname" to user.name, "avatar" to user.avatar, "avatarDecoration" to user.avatarDecoration), 66)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(user.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(user.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (user.bio.isNotBlank()) {
                                 Text(user.bio, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             } else {
@@ -586,13 +775,13 @@ private fun CtMinePage(
                             }
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .24f))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(favCount.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Text("收藏追剧", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Box(Modifier.width(1.dp).height(28.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f)))
+                        Box(Modifier.width(1.dp).height(28.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = .24f)))
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(watchCount.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Text("观看记录", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -610,7 +799,7 @@ private fun CtMinePage(
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = CircleShape
                         ) { Text("查看我的观影主页") }
                     }
                 }
@@ -628,11 +817,11 @@ private fun CtMinePage(
                         Text(state.sync, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (!state.connected) {
-                        Button(onClick = { tv.connect() }, enabled = !state.busy, shape = RoundedCornerShape(12.dp)) {
+                        Button(onClick = { tv.connect() }, enabled = !state.busy, shape = CircleShape) {
                             Text(if (state.busy) "连接中…" else "连接云同步")
                         }
                     } else {
-                        FilledTonalButton(onClick = { scope.launch { tv.syncNow() } }, shape = RoundedCornerShape(12.dp)) {
+                        FilledTonalButton(onClick = { scope.launch { tv.syncNow() } }, shape = CircleShape) {
                             Text("立即同步")
                         }
                     }
@@ -645,11 +834,11 @@ private fun CtMinePage(
         item(key = "menu") {
             CtSettingsGroup("常用功能") {
                 CtSettingsRow("观看历史", "继续观看并管理播放进度", R.drawable.ic_clock, onClick = history)
-                HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
+                CtSettingsDivider()
                 CtSettingsRow("电视直播", "管理自定义 M3U 源与频道探活", R.drawable.ic_tv, onClick = live)
-                HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
+                CtSettingsDivider()
                 CtSettingsRow("点播源管理", "启用来源、测速与恢复隔离源", R.drawable.ic_chart, onClick = sources)
-                HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
+                CtSettingsDivider()
                 CtSettingsRow("设置与数据管理", "外观、同步、备份与记录清理", R.drawable.ic_settings, onClick = settings)
             }
         }

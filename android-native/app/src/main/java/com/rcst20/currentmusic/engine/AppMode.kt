@@ -5,22 +5,35 @@ import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -81,24 +94,66 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
     }
 }
 
+/** Segmented liquid-glass capsule switcher for instant OpenCT (影视) <-> OpenCM (音乐) toggling. */
 @Composable
 internal fun ModePicker(mode: AppMode, change: (AppMode) -> Unit, modifier: Modifier = Modifier) {
-    var expanded by remember { mutableStateOf(false) }
-    Box(modifier) {
-        Row(Modifier.clickable(role = Role.Button, onClickLabel = "切换应用模式") { expanded = !expanded }
-            .heightIn(min = 48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(mode.name, style = MaterialTheme.typography.titleLarge)
-            Icon(painterResource(if (expanded) R.drawable.ic_triangle_up else R.drawable.ic_triangle_down),
-                if (expanded) "收起模式菜单" else "展开模式菜单", Modifier.padding(start = 6.dp).size(16.dp))
-        }
-        DropdownMenu(expanded, { expanded = false }) {
-            AppMode.entries.forEach { item ->
-                DropdownMenuItem(text = { Column {
-                    Text(item.name)
-                    Text(if (item == AppMode.OpenCM) "音乐" else "影视 · CurrentTV", style = MaterialTheme.typography.bodySmall)
-                } }, leadingIcon = { Icon(painterResource(if (item == AppMode.OpenCM) R.drawable.ic_music else R.drawable.ic_tv), null) },
-                    trailingIcon = { if (mode == item) Text("当前") },
-                    onClick = { expanded = false; if (item != mode) change(item) })
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.background.luminance() < 0.5f
+    val glass = LocalGlassEnabled.current
+    val trackColor = if (glass) {
+        if (dark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
+    } else colors.surfaceContainerHigh
+    val borderColor = if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f)
+    Row(
+        modifier = modifier
+            .height(40.dp)
+            .clip(CircleShape)
+            .background(trackColor)
+            .border(0.5.dp, borderColor, CircleShape)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AppMode.entries.forEach { item ->
+            val active = item == mode
+            val label = if (item == AppMode.OpenCT) "影视" else "音乐"
+            val icon = if (item == AppMode.OpenCT) R.drawable.ic_tv else R.drawable.ic_music
+            val pillColor by animateColorAsState(
+                targetValue = if (active) colors.primary else Color.Transparent,
+                animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                label = "mode-pill"
+            )
+            val contentColor by animateColorAsState(
+                targetValue = if (active) colors.onPrimary else colors.onSurfaceVariant,
+                animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                label = "mode-fg"
+            )
+            val interaction = remember { MutableInteractionSource() }
+            Row(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(pillColor)
+                    .semantics { this.selected = active }
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Tab,
+                        onClickLabel = "切换到$label",
+                        onClick = { if (!active) change(item) }
+                    )
+                    .padding(horizontal = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(15.dp), tint = contentColor)
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    color = contentColor,
+                    maxLines = 1
+                )
             }
         }
     }

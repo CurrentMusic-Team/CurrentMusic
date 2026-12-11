@@ -108,9 +108,10 @@ internal fun DiscoverPage(provider: Provider, model: EngineViewModel, search: (S
     open: (CatalogEntry) -> Unit, home: () -> Unit) {
     var retry by remember(provider) { mutableIntStateOf(0) }
     val data = Load(provider, retry) { model.discover(provider) }
+    val shell = LocalShellPadding.current
     Column(Modifier.fillMaxSize()) {
         PlatformLocation(provider, home)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = shell.calculateBottomPadding() + 20.dp)) {
             if (data.pending || data.error != null) item { LoadNotice(data.pending, data.error) { retry++ } }
             val content = data.data
             if (content != null) {
@@ -158,7 +159,7 @@ internal fun CatalogSearchResults(query: String, provider: Provider, category: C
     val result = Load(listOf(query, provider, category, request, pageLimit), retry) {
         loadPages(pageLimit) { model.find(provider, category, query, it) }
     }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalShellPadding.current.calculateBottomPadding() + 20.dp)) {
         if (result.pending || result.error != null) item { LoadNotice(result.pending, result.error) { retry++ } }
         result.data?.let { page ->
             items(page.items) { CatalogRow(it, open) }
@@ -173,7 +174,7 @@ internal fun CatalogDetailPage(entry: CatalogEntry, model: EngineViewModel, acti
     var pageLimit by remember(entry) { mutableIntStateOf(1) }
     var retry by remember { mutableIntStateOf(0) }
     val result = Load(entry to pageLimit, retry) { loadPages(pageLimit) { model.detail(entry, it) } }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = shellContentPadding(extraTop = 4.dp, extraBottom = 24.dp)) {
         item { CoverHeader(entry.name, entry.description.ifBlank { entry.provider.label }, entry.artwork) }
         if (result.pending || result.error != null) item { LoadNotice(result.pending, result.error) { retry++ } }
         result.data?.let { page ->
@@ -329,7 +330,7 @@ internal fun PlatformAccountPage(provider: Provider, user: User?, model: EngineV
             finally { request = false }
         }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(shellContentPadding(horizontal = 16.dp, extraTop = 8.dp, extraBottom = 24.dp)), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (state.pending || state.error != null) {
             LoadNotice(state.pending, state.error) { refresh++ }
         }
@@ -383,7 +384,7 @@ internal fun CommunityPage(user: User?, model: EngineViewModel) {
     var limit by remember(user) { mutableIntStateOf(1) }
     var expanded by remember { mutableStateOf<CommunityPost?>(null) }
     val result = Load(user to limit, retry) { loadPages(limit, model::community) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = LocalShellPadding.current.calculateBottomPadding() + 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (result.pending || result.error != null) item { LoadNotice(result.pending, result.error) { retry++ } }
         result.data?.let { page ->

@@ -33,7 +33,7 @@ internal fun CtSourcesPage(tv: OpenCtViewModel) {
     val enabledCount = state.sources.count { tv.enabled(it) }
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 14.dp),
+        contentPadding = shellContentPadding(horizontal = CtDimens.Page, extraTop = 10.dp, extraBottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "header") {
@@ -132,7 +132,8 @@ internal fun CtLivePage(tv: OpenCtViewModel) {
         }
     }
     val filtered = channels.filter { (group.isEmpty() || it.group == group) && (query.isBlank() || it.name.contains(query, true)) }
-    Column(Modifier.fillMaxSize()) {
+    val shell = LocalShellPadding.current
+    Column(Modifier.fillMaxSize().padding(top = shell.calculateTopPadding())) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = CtDimens.Page, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -214,7 +215,10 @@ internal fun CtLivePage(tv: OpenCtViewModel) {
         }
         LazyColumn(
             Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 8.dp),
+            contentPadding = PaddingValues(
+                start = CtDimens.Page, end = CtDimens.Page,
+                top = 8.dp, bottom = shell.calculateBottomPadding() + 20.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(filtered, key = { it.group + "|" + it.name }) { channel ->

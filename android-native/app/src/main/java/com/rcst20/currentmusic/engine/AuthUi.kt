@@ -39,7 +39,7 @@ internal fun AccountPanel(
 ) {
     val user = state.user
     if (user != null && !state.checking) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(shellContentPadding(horizontal = 16.dp, extraTop = 8.dp, extraBottom = 24.dp)),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             ProfileOverview(user, state, qq, model, editProfile, library, accountCenter, devices, platform)
@@ -56,9 +56,10 @@ internal fun AccountPanel(
     val selectMode: (AuthMode) -> Unit = { focus.clearFocus(); changeMode(it) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxHeight < 500.dp
+        val shell = LocalShellPadding.current
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, top = if (compact) 12.dp else 28.dp, bottom = 28.dp),
+                .padding(start = 20.dp, end = 20.dp, top = shell.calculateTopPadding() + if (compact) 12.dp else 24.dp, bottom = shell.calculateBottomPadding() + 28.dp),
                 verticalArrangement = Arrangement.spacedBy(if (compact) 18.dp else 24.dp)) {
                 if (state.checking) {
                     CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(24.dp))

@@ -102,13 +102,16 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
     home: () -> Unit, onBind: (Provider) -> Unit, actions: (Track, String) -> Unit) {
     var sharedOpen by remember { mutableStateOf(false) }
     if (sharedOpen) SharedPlaylistDialog({ sharedOpen = false }) { sharedOpen = false; open(it) }
+    val shell = LocalShellPadding.current
     if (user == null) {
-        GlassPanel(Modifier.fillMaxWidth().padding(12.dp)) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(painterResource(R.drawable.ic_library), null, tint = MaterialTheme.colorScheme.primary)
-                Text("登录后查看账号中的歌单和收藏。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = login, modifier = Modifier.apiHelp(ApiTopic.LOGIN)) { ActionLabel(R.drawable.ic_login, "登录") }
-                TextButton(onClick = { sharedOpen = true }, modifier = Modifier.apiHelp(ApiTopic.SHARE_PLAYLIST)) { ActionLabel(R.drawable.ic_link, "打开分享歌单") }
+        Box(Modifier.fillMaxSize().padding(shellContentPadding(horizontal = 12.dp, extraTop = 12.dp))) {
+            GlassPanel(Modifier.fillMaxWidth()) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(painterResource(R.drawable.ic_library), null, tint = MaterialTheme.colorScheme.primary)
+                    Text("登录后查看账号中的歌单和收藏。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = login, modifier = Modifier.apiHelp(ApiTopic.LOGIN)) { ActionLabel(R.drawable.ic_login, "登录") }
+                    TextButton(onClick = { sharedOpen = true }, modifier = Modifier.apiHelp(ApiTopic.SHARE_PLAYLIST)) { ActionLabel(R.drawable.ic_link, "打开分享歌单") }
+                }
             }
         }
         return
@@ -157,7 +160,7 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
         val tracks = if (favorites && effectiveSource != null) libraryPages(key to revision, Track::key) { offset ->
             client.favorites(provider, requireNotNull(effectiveSource), offset)
         } else null
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = shellContentPadding(extraTop = 4.dp, extraBottom = 24.dp)) {
             item {
                 GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {

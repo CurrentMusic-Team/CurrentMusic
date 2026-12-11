@@ -20,16 +20,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.imageLoader
-import coil.request.SuccessResult
 import coil.request.ImageRequest
+import coil.request.SuccessResult
 import coil.size.Size
 import coil.transform.Transformation
 import kotlinx.coroutines.Dispatchers
@@ -83,15 +84,60 @@ private class BackdropBlur(private val radius: Int) : Transformation {
     }
 }
 
+/** Extracts a vibrant primary hue and a contrasting secondary hue from a 32x32 artwork sample. */
+private fun extractMeshColors(bitmap: Bitmap): Pair<Color, Color>? {
+    val buckets = IntArray(12)
+    val sumR = LongArray(12)
+    val sumG = LongArray(12)
+    val sumB = LongArray(12)
+    val hsv = FloatArray(3)
+    var fallbackR = 0L; var fallbackG = 0L; var fallbackB = 0L; var fallbackN = 0
+    for (y in 0 until bitmap.height) {
+        for (x in 0 until bitmap.width) {
+            val p = bitmap.getPixel(x, y)
+            val r = p ushr 16 and 255
+            val g = p ushr 8 and 255
+            val b = p and 255
+            fallbackR += r; fallbackG += g; fallbackB += b; fallbackN++
+            android.graphics.Color.RGBToHSV(r, g, b, hsv)
+            val sat = hsv[1]; val valB = hsv[2]
+            if (sat >= 0.22f && valB in 0.16f..0.95f) {
+                val bucket = ((hsv[0] / 30f).toInt()).coerceIn(0, 11)
+                val weight = ((sat * 2.5f + valB) * 10f).toInt().coerceAtLeast(1)
+                buckets[bucket] += weight
+                sumR[bucket] += r.toLong() * weight
+                sumG[bucket] += g.toLong() * weight
+                sumB[bucket] += b.toLong() * weight
+            }
+        }
+    }
+    val best = buckets.indices.maxByOrNull { buckets[it] } ?: -1
+    if (best < 0 || buckets[best] == 0) {
+        if (fallbackN == 0) return null
+        val avg = Color((255 shl 24) or ((fallbackR / fallbackN).toInt() shl 16) or ((fallbackG / fallbackN).toInt() shl 8) or (fallbackB / fallbackN).toInt())
+        return avg to avg
+    }
+    fun bucketColor(idx: Int): Color {
+        val w = buckets[idx].coerceAtLeast(1)
+        return Color((255 shl 24) or ((sumR[idx] / w).toInt() shl 16) or ((sumG[idx] / w).toInt() shl 8) or (sumB[idx] / w).toInt())
+    }
+    val primary = bucketColor(best)
+    val secondaryIdx = buckets.indices
+        .filter { kotlin.math.min(kotlin.math.abs(it - best), 12 - kotlin.math.abs(it - best)) >= 2 && buckets[it] > 0 }
+        .maxByOrNull { buckets[it] } ?: best
+    return primary to bucketColor(secondaryIdx)
+}
+
 @Composable
 internal fun BoxScope.PlayerBackground(track: Track, playing: Boolean, appearance: PlayerAppearance) {
     val colors = MaterialTheme.colorScheme
+    val dark = colors.background.luminance() < 0.5f
     val glass = LocalGlassEnabled.current
     val context = LocalContext.current
-    Box(Modifier.matchParentSize().background(colors.surface))
+    Box(Modifier.matchParentSize().background(if (dark) Color(0xFF090A0E) else colors.surface))
     if (appearance.mode == PlayerBackdrop.SOLID) return
     if (appearance.mode == PlayerBackdrop.FLOW) {
-        val tint by produceState<Color?>(null, track.artwork) {
+        val palette by produceState<Pair<Color, Color>?>(null, track.artwork) {
             value = null
             val url = track.artwork.toHttpUrlOrNull()?.takeIf { it.isHttps && it.username.isBlank() && it.password.isBlank() }
             if (url != null) try {
@@ -99,11 +145,7 @@ internal fun BoxScope.PlayerBackground(track: Track, playing: Boolean, appearanc
                     val result = context.imageLoader.execute(ImageRequest.Builder(context).data(url.toString()).size(32).allowHardware(false).build())
                     val bitmap = ((result as? SuccessResult)?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
                         ?: return@withContext null
-                    var r = 0L; var g = 0L; var b = 0L; var n = 0
-                    for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) {
-                        val p = bitmap.getPixel(x, y); r += p ushr 16 and 255; g += p ushr 8 and 255; b += p and 255; n++
-                    }
-                    if (n == 0) null else Color((255 shl 24) or (r / n).toInt().shl(16) or (g / n).toInt().shl(8) or (b / n).toInt())
+                    extractMeshColors(bitmap)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { /* Album colour is decorative, never a playback dependency. */ }
@@ -114,17 +156,44 @@ internal fun BoxScope.PlayerBackground(track: Track, playing: Boolean, appearanc
                 val initial = value
                 val start = android.os.SystemClock.elapsedRealtime()
                 while (true) withFrameNanos {
-                    value = (initial + (android.os.SystemClock.elapsedRealtime() - start) / 12000f * appearance.speed) % 1f
+                    value = (initial + (android.os.SystemClock.elapsedRealtime() - start) / 14000f * appearance.speed) % 1f
                 }
             }
         }
+        val c1 = palette?.first ?: colors.primary
+        val c2 = palette?.second ?: colors.tertiary
         Canvas(Modifier.matchParentSize()) {
-            drawRect(Brush.linearGradient(listOf(colors.tertiaryContainer, colors.surface, colors.primaryContainer)))
             val angle = phase * Math.PI * 2
-            val center = androidx.compose.ui.geometry.Offset(
-                size.width * (0.5f + kotlin.math.sin(angle).toFloat() * 0.25f),
-                size.height * (0.4f + kotlin.math.cos(angle).toFloat() * 0.2f))
-            drawRect(Brush.radialGradient(listOf((tint ?: colors.primary).copy(alpha = 0.28f), Color.Transparent), center, size.maxDimension * 0.7f))
+            val p1 = Offset(
+                size.width * (0.28f + kotlin.math.sin(angle).toFloat() * 0.18f),
+                size.height * (0.26f + kotlin.math.cos(angle).toFloat() * 0.14f)
+            )
+            val p2 = Offset(
+                size.width * (0.76f - kotlin.math.cos(angle).toFloat() * 0.18f),
+                size.height * (0.64f + kotlin.math.sin(angle).toFloat() * 0.16f)
+            )
+            val p3 = Offset(
+                size.width * (0.45f + kotlin.math.sin(angle + 2.1).toFloat() * 0.16f),
+                size.height * (0.85f + kotlin.math.cos(angle + 2.1).toFloat() * 0.10f)
+            )
+            drawRect(
+                Brush.radialGradient(
+                    listOf(c1.copy(alpha = if (dark) 0.36f else 0.18f), Color.Transparent),
+                    center = p1, radius = size.maxDimension * 0.72f
+                )
+            )
+            drawRect(
+                Brush.radialGradient(
+                    listOf(c2.copy(alpha = if (dark) 0.28f else 0.14f), Color.Transparent),
+                    center = p2, radius = size.maxDimension * 0.68f
+                )
+            )
+            drawRect(
+                Brush.radialGradient(
+                    listOf(c1.copy(alpha = if (dark) 0.18f else 0.10f), Color.Transparent),
+                    center = p3, radius = size.maxDimension * 0.62f
+                )
+            )
         }
         return
     }
@@ -141,7 +210,7 @@ internal fun BoxScope.PlayerBackground(track: Track, playing: Boolean, appearanc
     AsyncImage(request, null, contentScale = ContentScale.Crop,
         modifier = Modifier.matchParentSize().then(if (Build.VERSION.SDK_INT >= 31 && amount > 0) Modifier.blur((amount * 0.65f).dp) else Modifier))
     Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
-        colors.surface.copy(alpha = 0.66f), colors.surface.copy(alpha = 0.8f), colors.surface.copy(alpha = 0.94f)))))
+        colors.surface.copy(alpha = 0.56f), colors.surface.copy(alpha = 0.76f), colors.surface.copy(alpha = 0.92f)))))
 }
 
 @Composable

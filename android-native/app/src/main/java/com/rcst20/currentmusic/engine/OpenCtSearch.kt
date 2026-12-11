@@ -91,7 +91,8 @@ internal fun CtSearchPage(
     } else rawResults
     val showCandidates = candidates.isNotEmpty() && (!state.searched || word.trim() != state.query.trim())
 
-    Column(Modifier.fillMaxSize()) {
+    val shell = LocalShellPadding.current
+    Column(Modifier.fillMaxSize().padding(top = shell.calculateTopPadding())) {
         CtSearchBar(
             value = word,
             onValueChange = { value ->
@@ -120,7 +121,10 @@ internal fun CtSearchPage(
         if (word.isBlank()) {
             LazyColumn(
                 Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 14.dp),
+                contentPadding = PaddingValues(
+                    start = CtDimens.Page, end = CtDimens.Page,
+                    top = 14.dp, bottom = shell.calculateBottomPadding() + 20.dp
+                ),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 item(key = "history") {
@@ -246,7 +250,10 @@ internal fun CtSearchPage(
                     BoxWithConstraints(Modifier.weight(1f)) {
                         LazyVerticalGrid(
                             GridCells.Fixed(ctPosterColumns(maxWidth)),
-                            contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 12.dp),
+                            contentPadding = PaddingValues(
+                                start = CtDimens.Page, end = CtDimens.Page,
+                                top = 12.dp, bottom = shell.calculateBottomPadding() + 20.dp
+                            ),
                             horizontalArrangement = Arrangement.spacedBy(CtDimens.Gap),
                             verticalArrangement = Arrangement.spacedBy(18.dp)
                         ) {

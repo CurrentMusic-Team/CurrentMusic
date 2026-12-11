@@ -61,7 +61,7 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
         if (state.connected) try { public = tv.api.call("/users/me", token = tv.syncToken()).optJSONObject("user")?.optBoolean("publicSquare", true) }
         catch (e: CancellationException) { throw e } catch (_: Exception) { public = null }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = CtDimens.Page, vertical = 20.dp),
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = shellContentPadding(horizontal = CtDimens.Page, extraTop = 12.dp, extraBottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp)) {
         item(key = "account") {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {

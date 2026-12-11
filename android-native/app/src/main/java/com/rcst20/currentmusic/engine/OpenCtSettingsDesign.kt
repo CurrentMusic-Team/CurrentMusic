@@ -6,6 +6,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -14,8 +15,8 @@ import androidx.compose.ui.unit.dp
 internal fun CtSettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
-        GlassPanel(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+            fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
+        CtSurfaceCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { content() }
         }
     }
@@ -23,16 +24,16 @@ internal fun CtSettingsGroup(title: String, content: @Composable ColumnScope.() 
 
 @Composable
 internal fun CtSettingsDivider() {
-    HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
+    HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .24f))
 }
 
 @Composable
 internal fun CtSettingsRow(title: String, description: String, icon: Int, danger: Boolean = false, onClick: () -> Unit) {
     val tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    Surface(onClick = onClick, color = androidx.compose.ui.graphics.Color.Transparent) {
+    Surface(onClick = onClick, color = Color.Transparent) {
         Row(Modifier.fillMaxWidth().heightIn(min = 66.dp).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Surface(shape = RoundedCornerShape(12.dp), color = tint.copy(alpha = .11f)) {
+            Surface(shape = RoundedCornerShape(12.dp), color = tint.copy(alpha = .12f)) {
                 Icon(painterResource(icon), null, Modifier.padding(9.dp).size(19.dp), tint = tint)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -47,7 +48,7 @@ internal fun CtSettingsRow(title: String, description: String, icon: Int, danger
 
 @Composable
 internal fun CtSettingsToggle(title: String, description: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
-    Surface(onClick = { change(!checked) }, enabled = enabled, color = androidx.compose.ui.graphics.Color.Transparent) {
+    Surface(onClick = { change(!checked) }, enabled = enabled, color = Color.Transparent) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {

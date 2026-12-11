@@ -9,7 +9,6 @@ package com.rcst20.currentmusic.engine
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -225,16 +224,15 @@ private fun CtStageActionPill(label: String, active: Boolean = false, onClick: (
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(50),
-        color = if (active) Color.White.copy(alpha = .24f) else Color.White.copy(alpha = .11f),
-        contentColor = Color.White,
-        border = BorderStroke(0.75.dp, Color.White.copy(alpha = if (active) .45f else .18f))
+        color = if (active) Color.White.copy(alpha = .26f) else Color.White.copy(alpha = .13f),
+        contentColor = Color.White
     ) {
         Text(
             label,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
         )
     }
 }

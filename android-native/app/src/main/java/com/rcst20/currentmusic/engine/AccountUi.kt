@@ -83,7 +83,7 @@ internal class AccountAction(private val scope: CoroutineScope) {
         modifier = Modifier.glassCard().helpClickable(topic, onClick = onClick))
 }
 @Composable internal fun AccountBody(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(shellContentPadding(horizontal = 16.dp, extraTop = 8.dp, extraBottom = 24.dp)),
         verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
 }
 private data class AccountLoaded(val data: JSONObject? = null, val error: String? = null)
@@ -130,13 +130,20 @@ internal fun AccountCenter(user: User, revision: Long, model: EngineViewModel, i
         if (section == AccountSection.AUTHORIZE) authorizationDone()
         section = AccountSection.OVERVIEW
     }
-    Column(Modifier.fillMaxSize()) {
-        if (section != AccountSection.OVERVIEW) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    val shell = LocalShellPadding.current
+    Column(Modifier.fillMaxSize().padding(top = shell.calculateTopPadding())) {
+        if (section != AccountSection.OVERVIEW) Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             IconButton(onClick = { if (section == AccountSection.AUTHORIZE) authorizationDone(); section = AccountSection.OVERVIEW },
                 modifier = Modifier.apiHelp(section.topic)) { Icon(painterResource(R.drawable.ic_back), "返回账号中心") }
             Text(section.title, style = MaterialTheme.typography.titleMedium)
         }
-        CompositionLocalProvider(LocalApiTopic provides section.topic) {
+        CompositionLocalProvider(
+            LocalApiTopic provides section.topic,
+            LocalShellPadding provides PaddingValues(top = 0.dp, bottom = shell.calculateBottomPadding())
+        ) {
             key(user.id, revision, section) {
                 when (section) {
                     AccountSection.OVERVIEW -> AccountBody {

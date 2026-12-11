@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.os.Bundle
-import android.os.SystemClock
 import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -13,49 +12,42 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -64,42 +56,40 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 class EngineApplication : Application(), ViewModelStoreOwner {
     override val viewModelStore = ViewModelStore()
@@ -127,8 +117,10 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class MainTab(val label: String, val icon: Int) {
-    HOME("首页", R.drawable.ic_home), DISCOVER("发现", R.drawable.ic_explore),
-    LIBRARY("歌单", R.drawable.ic_library), PROFILE("我的", R.drawable.ic_user)
+    HOME("首页", R.drawable.ic_home),
+    DISCOVER("发现", R.drawable.ic_explore),
+    LIBRARY("歌单", R.drawable.ic_library),
+    PROFILE("我的", R.drawable.ic_user)
 }
 
 private enum class Subpage { SEARCH, DEVICES, SETTINGS, PLATFORM, ACCOUNT, WELCOME }
@@ -252,150 +244,188 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
             tab == MainTab.LIBRARY -> ApiTopic.LIBRARY
             else -> ApiTopic.auth(mode)
         }
-        CompositionLocalProvider(LocalGlassEnabled provides appearance.glass, LocalCoverMistEnabled provides appearance.mist) {
-            ApiHelpHost(helpTopic) {
-                Scaffold(
-                    modifier = Modifier.engineBackdrop().imePadding(),
-                    containerColor = Color.Transparent,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    bottomBar = {
-                        val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-                        if (!playerOpen && !keyboardVisible && (!subpage || now.track != null)) Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                            if (now.track != null) {
-                                MiniPlayer(now, model, open = { playerOpen = true }, login = login,
-                                    qqAuthorized = qq.authorized, loggedIn = account.user != null, withNavigation = !subpage)
-                            }
-                            if (!subpage) {
-                                GlassPanel(Modifier.navigationBarsPadding().widthIn(max = 640.dp).fillMaxWidth()
-                                    .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
-                                    artwork = now.track?.artwork.orEmpty()) {
-                                    NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp,
-                                        windowInsets = WindowInsets(0, 0, 0, 0), modifier = Modifier.heightIn(min = 64.dp)) {
-                                        MainTab.entries.forEach { destination ->
-                                            NavigationBarItem(
-                                                selected = tab == destination,
-                                                onClick = {
-                                                    if (!account.busy) model.clearChallenge()
-                                                    tab = destination
-                                                },
-                                                icon = { Icon(painterResource(destination.icon), null) },
-                                                label = { Text(destination.label) },
-                                                colors = NavigationBarItemDefaults.colors(
-                                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant),
-                                                modifier = Modifier.apiHelp(when (destination) {
-                                                    MainTab.HOME, MainTab.DISCOVER -> ApiTopic.platform(catalog.provider)
-                                                    MainTab.LIBRARY -> ApiTopic.LIBRARY
-                                                    MainTab.PROFILE -> ApiTopic.ACCOUNT
-                                                }))
-                                        }
-                                    }
-                                }
-                            }
-                        }
+        val hazeState = rememberHazeState()
+        val density = LocalDensity.current
+        val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
+        val showBottomArea = !playerOpen && !keyboardVisible && (!subpage || now.track != null)
+        var headerHeightPx by remember { mutableIntStateOf(0) }
+        var bottomHeightPx by remember { mutableIntStateOf(0) }
+        val navBottomFallback = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val shellTop = with(density) { headerHeightPx.toDp() }
+        val shellBottom = if (showBottomArea) {
+            with(density) { bottomHeightPx.toDp() }.coerceAtLeast(if (!subpage) 84.dp else 72.dp)
+        } else navBottomFallback
+        val dockTabs = remember(catalog.provider) {
+            MainTab.entries.map { destination ->
+                DockTab(
+                    id = destination.name,
+                    label = destination.label,
+                    icon = destination.icon,
+                    helpTopic = when (destination) {
+                        MainTab.HOME, MainTab.DISCOVER -> ApiTopic.platform(catalog.provider)
+                        MainTab.LIBRARY -> ApiTopic.LIBRARY
+                        MainTab.PROFILE -> ApiTopic.ACCOUNT
                     }
-                ) { padding ->
-                    PlayerHost(expanded = playerOpen && now.track != null, player = {
+                )
+            }
+        }
+
+        CompositionLocalProvider(
+            LocalGlassEnabled provides appearance.glass,
+            LocalCoverMistEnabled provides appearance.mist,
+            LocalHazeState provides hazeState,
+            LocalShellPadding provides PaddingValues(top = shellTop, bottom = shellBottom)
+        ) {
+            ApiHelpHost(helpTopic) {
+                PlayerHost(
+                    expanded = playerOpen && now.track != null,
+                    player = {
                         BackHandler(onBack = back)
-                        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                        Box(Modifier.fillMaxSize()) {
                             playerState.SaveableStateProvider("player") {
                                 NowPlayingScreen(now, model, account.user != null, qq.authorized, back, login, trackActions)
                             }
                         }
-                    }) {
-                        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-                            Column(Modifier.widthIn(max = 900.dp).fillMaxSize()) {
-                                val title = when {
-                                    entry != null -> entry?.category?.label.orEmpty()
-                                    playlist != null -> if (playlist?.sharedView == true) "分享歌单" else "歌单"
-                                    route == Subpage.SEARCH -> "搜索"
-                                    route == Subpage.ACCOUNT -> "账号与安全"
-                                    route == Subpage.WELCOME -> "欢迎使用"
-                                    route == Subpage.DEVICES -> "设备管理"
-                                    route == Subpage.SETTINGS -> "设置"
-                                    route == Subpage.PLATFORM -> binding.label
-                                    tab == MainTab.HOME -> stringResource(R.string.app_name)
-                                    else -> tab.label
-                                }
-                                GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-                                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 3.dp, bottom = 3.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        if (subpage) FilledTonalIconButton(onClick = back, modifier = Modifier.apiHelp()) { Icon(painterResource(R.drawable.ic_back), "返回") }
-                                        if (!subpage && tab == MainTab.HOME) ModePicker(AppMode.OpenCM, changeMode, Modifier.weight(1f))
-                                        else Text(title, style = MaterialTheme.typography.titleLarge,
-                                            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        if (!subpage) {
-                                            if (tab != MainTab.HOME) FilledTonalIconButton(onClick = { openSearch("") }, modifier = Modifier.apiHelp(ApiTopic.platform(catalog.provider))) { Icon(painterResource(R.drawable.ic_search), "搜索") }
-                                            IconButton(onClick = { route = Subpage.SETTINGS }, modifier = Modifier.apiHelp(ApiTopic.THEME)) { Icon(painterResource(R.drawable.ic_settings), "设置") }
+                    }
+                ) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize().imePadding(),
+                        color = MaterialTheme.colorScheme.background,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ) {
+                        Box(Modifier.fillMaxSize()) {
+                            Box(Modifier.fillMaxSize().hazeSource(hazeState), contentAlignment = Alignment.TopCenter) {
+                                Column(Modifier.widthIn(max = 900.dp).fillMaxSize()) {
+                                    val catalogEntry = entry
+                                    val cloudPlaylist = playlist
+                                    when {
+                                        catalogEntry != null -> CatalogDetailPage(catalogEntry, model, trackActions)
+                                        cloudPlaylist != null -> CloudDetailPage(cloudPlaylist, model, actions = { track ->
+                                            if (account.user == null) login() else {
+                                                favoriteSource = if (cloudPlaylist.aggregate) "aggregate" else "native"
+                                                trackMenu = track
+                                            }
+                                        }, deleted = { playlist = null }, login = login)
+                                        route == Subpage.SEARCH -> SearchPanel(catalog, searchSeed, model, { entry = it }, trackActions, openHome)
+                                        route == Subpage.ACCOUNT -> account.user?.let { user ->
+                                            AccountCenter(user, account.revision, model, accountInitial, authorization,
+                                                welcome = { route = Subpage.WELCOME },
+                                                authorizationDone = { authorization = null; accountInitial = AccountSection.OVERVIEW })
+                                        }
+                                        route == Subpage.WELCOME -> account.user?.let { user ->
+                                            WelcomePage(user, security = {
+                                                preferences.edit().putBoolean("welcome.${user.id}", true).apply()
+                                                accountInitial = AccountSection.SECURITY; route = Subpage.ACCOUNT
+                                            }, complete = finishWelcome)
+                                        }
+                                        route == Subpage.DEVICES -> DevicesPage(account.user, model)
+                                        route == Subpage.PLATFORM -> PlatformAccountPage(binding, account.user, model)
+                                        route == Subpage.SETTINGS -> SettingsPage(model, appearance.theme, {
+                                            appearance.theme(it)
+                                        }, glass = appearance.glass, changeGlass = {
+                                            appearance.glass(it)
+                                        }, mist = appearance.mist, changeMist = {
+                                            appearance.mist(it)
+                                        }, signedIn = account.user != null, openAccount = openAccount, openDevices = {
+                                            devicesFromSettings = true
+                                            route = Subpage.DEVICES
+                                        }, openPlatform = { binding = it; route = Subpage.PLATFORM })
+                                        tab == MainTab.HOME -> HomePage(catalog.provider, account.user, model, { openSearch("") }, { entry = it },
+                                            library = { tab = MainTab.LIBRARY }, discover = { showCommunity = false; tab = MainTab.DISCOVER },
+                                            actions = trackActions)
+                                        tab == MainTab.DISCOVER -> Column(Modifier.fillMaxSize().padding(top = shellTop)) {
+                                            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                FilterChip(!showCommunity, { showCommunity = false },
+                                                    { ActionLabel(R.drawable.ic_explore, "音乐") }, modifier = Modifier.apiHelp(ApiTopic.platform(catalog.provider)))
+                                                FilterChip(showCommunity, { showCommunity = true },
+                                                    { ActionLabel(R.drawable.ic_messages, "动态") }, modifier = Modifier.apiHelp(ApiTopic.COMMUNITY))
+                                            }
+                                            if (showCommunity) CommunityPage(account.user, model)
+                                            else DiscoverPage(catalog.provider, model, openSearch, { entry = it }, openHome)
+                                        }
+                                        tab == MainTab.LIBRARY -> libraryState.SaveableStateProvider("library-${account.user?.id ?: 0}") {
+                                            CloudPage(account.user, model, login, { playlist = it }, home = openHome, onBind = {
+                                                binding = it
+                                                route = Subpage.PLATFORM
+                                            }, actions = { track, source ->
+                                                favoriteSource = source
+                                                trackMenu = track
+                                            })
+                                        }
+                                        tab == MainTab.PROFILE -> Box(Modifier.fillMaxSize()) {
+                                            AccountPanel(account, qq, mode, { model.clearChallenge(); mode = it }, model,
+                                                accountCenter = openAccount,
+                                                editProfile = { accountInitial = AccountSection.PROFILE; route = Subpage.ACCOUNT },
+                                                library = { tab = MainTab.LIBRARY },
+                                                devices = { devicesFromSettings = false; route = Subpage.DEVICES },
+                                                platform = { binding = it; route = Subpage.PLATFORM })
                                         }
                                     }
                                 }
-                                val catalogEntry = entry
-                                val cloudPlaylist = playlist
-                                when {
-                                    catalogEntry != null -> CatalogDetailPage(catalogEntry, model, trackActions)
-                                    cloudPlaylist != null -> CloudDetailPage(cloudPlaylist, model, actions = { track ->
-                                        if (account.user == null) login() else {
-                                            favoriteSource = if (cloudPlaylist.aggregate) "aggregate" else "native"
-                                            trackMenu = track
+                            }
+
+                            val title = when {
+                                entry != null -> entry?.category?.label.orEmpty()
+                                playlist != null -> if (playlist?.sharedView == true) "分享歌单" else "歌单"
+                                route == Subpage.SEARCH -> "搜索"
+                                route == Subpage.ACCOUNT -> "账号与安全"
+                                route == Subpage.WELCOME -> "欢迎使用"
+                                route == Subpage.DEVICES -> "设备管理"
+                                route == Subpage.SETTINGS -> "设置"
+                                route == Subpage.PLATFORM -> binding.label
+                                tab == MainTab.HOME -> stringResource(R.string.app_name)
+                                else -> tab.label
+                            }
+                            ProgressiveBlurHeader(
+                                Modifier.align(Alignment.TopCenter).onSizeChanged { headerHeightPx = it.height }
+                            ) {
+                                if (subpage) {
+                                    IconButton(onClick = back, modifier = Modifier.apiHelp()) {
+                                        Icon(painterResource(R.drawable.ic_back), "返回")
+                                    }
+                                }
+                                if (!subpage && tab == MainTab.HOME) {
+                                    ModePicker(AppMode.OpenCM, changeMode)
+                                    Spacer(Modifier.weight(1f))
+                                } else {
+                                    Text(
+                                        title,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (!subpage) {
+                                    if (tab != MainTab.HOME) {
+                                        IconButton(onClick = { openSearch("") }, modifier = Modifier.apiHelp(ApiTopic.platform(catalog.provider))) {
+                                            Icon(painterResource(R.drawable.ic_search), "搜索")
                                         }
-                                    }, deleted = { playlist = null }, login = login)
-                                    route == Subpage.SEARCH -> SearchPanel(catalog, searchSeed, model, { entry = it }, trackActions, openHome)
-                                    route == Subpage.ACCOUNT -> account.user?.let { user ->
-                                        AccountCenter(user, account.revision, model, accountInitial, authorization,
-                                            welcome = { route = Subpage.WELCOME },
-                                            authorizationDone = { authorization = null; accountInitial = AccountSection.OVERVIEW })
                                     }
-                                    route == Subpage.WELCOME -> account.user?.let { user ->
-                                        WelcomePage(user, security = {
-                                            preferences.edit().putBoolean("welcome.${user.id}", true).apply()
-                                            accountInitial = AccountSection.SECURITY; route = Subpage.ACCOUNT
-                                        }, complete = finishWelcome)
+                                    IconButton(onClick = { route = Subpage.SETTINGS }, modifier = Modifier.apiHelp(ApiTopic.THEME)) {
+                                        Icon(painterResource(R.drawable.ic_settings), "设置")
                                     }
-                                    route == Subpage.DEVICES -> DevicesPage(account.user, model)
-                                    route == Subpage.PLATFORM -> PlatformAccountPage(binding, account.user, model)
-                                    route == Subpage.SETTINGS -> SettingsPage(model, appearance.theme, {
-                                        appearance.theme(it)
-                                    }, glass = appearance.glass, changeGlass = {
-                                        appearance.glass(it)
-                                    }, mist = appearance.mist, changeMist = {
-                                        appearance.mist(it)
-                                    }, signedIn = account.user != null, openAccount = openAccount, openDevices = {
-                                        devicesFromSettings = true
-                                        route = Subpage.DEVICES
-                                    }, openPlatform = { binding = it; route = Subpage.PLATFORM })
-                                    tab == MainTab.HOME -> HomePage(catalog.provider, account.user, model, { openSearch("") }, { entry = it },
-                                        library = { tab = MainTab.LIBRARY }, discover = { showCommunity = false; tab = MainTab.DISCOVER },
-                                        actions = trackActions)
-                                    tab == MainTab.DISCOVER -> Column(Modifier.fillMaxSize()) {
-                                        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            FilterChip(!showCommunity, { showCommunity = false },
-                                                { ActionLabel(R.drawable.ic_explore, "音乐") }, modifier = Modifier.apiHelp(ApiTopic.platform(catalog.provider)))
-                                            FilterChip(showCommunity, { showCommunity = true },
-                                                { ActionLabel(R.drawable.ic_messages, "动态") }, modifier = Modifier.apiHelp(ApiTopic.COMMUNITY))
-                                        }
-                                        if (showCommunity) CommunityPage(account.user, model)
-                                        else DiscoverPage(catalog.provider, model, openSearch, { entry = it }, openHome)
+                                }
+                            }
+
+                            if (showBottomArea) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomHeightPx = it.height }
+                                ) {
+                                    if (now.track != null) {
+                                        MiniPlayer(now, model, open = { playerOpen = true }, login = login,
+                                            qqAuthorized = qq.authorized, loggedIn = account.user != null, withNavigation = !subpage)
                                     }
-                                    tab == MainTab.LIBRARY -> libraryState.SaveableStateProvider("library-${account.user?.id ?: 0}") {
-                                        CloudPage(account.user, model, login, { playlist = it }, home = openHome, onBind = {
-                                            binding = it
-                                            route = Subpage.PLATFORM
-                                        }, actions = { track, source ->
-                                            favoriteSource = source
-                                            trackMenu = track
-                                        })
-                                    }
-                                    tab == MainTab.PROFILE -> Box(Modifier.fillMaxSize()) {
-                                        AccountPanel(account, qq, mode, { model.clearChallenge(); mode = it }, model,
-                                            accountCenter = openAccount,
-                                            editProfile = { accountInitial = AccountSection.PROFILE; route = Subpage.ACCOUNT },
-                                            library = { tab = MainTab.LIBRARY },
-                                            devices = { devicesFromSettings = false; route = Subpage.DEVICES },
-                                            platform = { binding = it; route = Subpage.PLATFORM })
+                                    if (!subpage) {
+                                        FloatingNavDock(
+                                            tabs = dockTabs,
+                                            selectedId = tab.name,
+                                            onSelect = { picked ->
+                                                if (!account.busy) model.clearChallenge()
+                                                tab = MainTab.valueOf(picked.id)
+                                            }
+                                        )
                                     }
                                 }
                             }
@@ -433,62 +463,82 @@ private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (Th
     var libraryPreferences by remember(account.revision) { mutableStateOf(false) }
     val libraryClient = remember(account.revision) { model.libraryClient() }
     if (libraryPreferences && signedIn) LibraryPreferencesDialog(libraryClient, { libraryPreferences = false }, openPlatform)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        SectionTitle("外观")
-        GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-            Column {
-                FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ThemeChoice.entries.forEach { option ->
-                        FilterChip(theme == option, { change(option) }, { Text(option.label) }, modifier = Modifier.apiHelp(ApiTopic.THEME))
-                    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(shellContentPadding(horizontal = 16.dp, extraTop = 10.dp, extraBottom = 24.dp)),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        CtSettingsGroup("外观") {
+            FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ThemeChoice.entries.forEach { option ->
+                    FilterChip(theme == option, { change(option) }, { Text(option.label) }, modifier = Modifier.apiHelp(ApiTopic.THEME))
                 }
-                ListItem(headlineContent = { Text("毛玻璃效果") },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    supportingContent = { Text("面板、弹层与播放器使用半透明背景") },
-                    leadingContent = { Icon(painterResource(R.drawable.ic_disc), null) },
-                    trailingContent = {
-                        androidx.compose.material3.Switch(glass, changeGlass, modifier = Modifier.apiHelp(ApiTopic.THEME))
-                    })
-                ListItem(headlineContent = { Text("封面雾化") },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    supportingContent = { Text("使用当前封面生成模糊背景；关闭后保持纯色") },
-                    leadingContent = { Icon(painterResource(R.drawable.ic_tv), null) },
-                    trailingContent = {
-                        androidx.compose.material3.Switch(mist, changeMist, modifier = Modifier.apiHelp(ApiTopic.THEME))
-                    })
+            }
+            CtSettingsDivider()
+            ListItem(
+                headlineContent = { Text("毛玻璃效果") },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                supportingContent = { Text("悬浮胶囊、顶栏与播放器使用实时液态玻璃效果") },
+                leadingContent = { Icon(painterResource(R.drawable.ic_disc), null) },
+                trailingContent = {
+                    androidx.compose.material3.Switch(glass, changeGlass, modifier = Modifier.apiHelp(ApiTopic.THEME))
+                }
+            )
+            CtSettingsDivider()
+            ListItem(
+                headlineContent = { Text("封面雾化") },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                supportingContent = { Text("使用当前封面生成模糊氛围；关闭后保持纯色") },
+                leadingContent = { Icon(painterResource(R.drawable.ic_tv), null) },
+                trailingContent = {
+                    androidx.compose.material3.Switch(mist, changeMist, modifier = Modifier.apiHelp(ApiTopic.THEME))
+                }
+            )
+        }
+        CtSettingsGroup("播放") {
+            ListItem(
+                headlineContent = { Text("恢复播放队列") },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                supportingContent = { Text("按账号保存队列与进度，重开应用后点击播放继续") },
+                leadingContent = { Icon(painterResource(R.drawable.ic_library), null) },
+                trailingContent = {
+                    androidx.compose.material3.Switch(playback.restoreEnabled, model::setRestoreEnabled,
+                        enabled = signedIn, modifier = Modifier.apiHelp(ApiTopic.QUEUE))
+                },
+                modifier = Modifier.helpClickable(ApiTopic.QUEUE) { if (signedIn) model.setRestoreEnabled(!playback.restoreEnabled) }
+            )
+        }
+        if (signedIn) {
+            CtSettingsGroup("曲库") {
+                CtSettingsRow("歌单与收藏来源", "自动、平台歌单或流声聚合，跨端保存", R.drawable.ic_library) {
+                    libraryPreferences = true
+                }
             }
         }
-        SectionTitle("播放")
-        ListItem(headlineContent = { Text("恢复播放队列") },
-            supportingContent = { Text("按账号保存队列与进度，重开应用后点击播放继续") },
-            leadingContent = { Icon(painterResource(R.drawable.ic_library), null) },
-            trailingContent = { androidx.compose.material3.Switch(playback.restoreEnabled, model::setRestoreEnabled,
-                enabled = signedIn, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) },
-            modifier = Modifier.helpClickable(ApiTopic.QUEUE) { if (signedIn) model.setRestoreEnabled(!playback.restoreEnabled) })
-        if (signedIn) {
-            SectionTitle("曲库")
-            AccountEntry("歌单与收藏来源", "自动、平台歌单或流声聚合，跨端保存", R.drawable.ic_library,
-                ApiTopic.LIBRARY_PREFERENCES) { libraryPreferences = true }
+        CtSettingsGroup("应用") {
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) { UpdateEntry() }
         }
-        SectionTitle("应用")
-        UpdateEntry()
-        SectionTitle("开发者")
-        ListItem(headlineContent = { Text("流声引擎完整 API 文档") },
-            supportingContent = { Text("接入指南、全部接口、参数与调用示例") },
-            leadingContent = { Icon(painterResource(R.drawable.ic_book), null) },
-            trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) },
-            modifier = Modifier.helpClickable(ApiTopic.OVERVIEW) { context.openApiDocs() })
-        Text("长按功能入口，选择「如何调用它？」可直达对应章节。",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
-        if (signedIn) {
-            SectionTitle("账户与安全")
-            AccountEntry("账号与安全", "资料、密码、登录保护与应用授权", R.drawable.ic_shield, ApiTopic.ACCOUNT, openAccount)
-            ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                headlineContent = { Text("设备管理") },
-                leadingContent = { Icon(painterResource(R.drawable.ic_devices), null) },
+        CtSettingsGroup("开发者") {
+            ListItem(
+                headlineContent = { Text("流声引擎完整 API 文档") },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                supportingContent = { Text("接入指南、全部接口、参数与调用示例") },
+                leadingContent = { Icon(painterResource(R.drawable.ic_book), null) },
                 trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) },
-                modifier = Modifier.helpClickable(ApiTopic.DEVICES, onClick = openDevices))
+                modifier = Modifier.helpClickable(ApiTopic.OVERVIEW) { context.openApiDocs() }
+            )
+        }
+        Text(
+            "长按功能入口，选择「如何调用它？」可直达对应章节。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 6.dp)
+        )
+        if (signedIn) {
+            CtSettingsGroup("账户与安全") {
+                CtSettingsRow("账号与安全", "资料、密码、登录保护与应用授权", R.drawable.ic_shield, onClick = openAccount)
+                CtSettingsDivider()
+                CtSettingsRow("设备管理", "管理当前及其他登录会话", R.drawable.ic_devices, onClick = openDevices)
+            }
         }
     }
 }
@@ -501,7 +551,7 @@ private fun SearchPanel(
     var keyword by rememberSaveable(seed) { mutableStateOf(seed.ifBlank { state.query }) }
     var submitted by rememberSaveable(seed) { mutableStateOf(seed.ifBlank { state.query }) }
     var category by rememberSaveable(state.provider) { mutableStateOf(Category.SONG) }
-    var version by remember { mutableStateOf(0) }
+    var version by remember { mutableIntStateOf(0) }
     var suggestions by remember { mutableStateOf(emptyList<String>()) }
     val focus = LocalFocusManager.current
     val submit: (String) -> Unit = { input ->
@@ -522,56 +572,86 @@ private fun SearchPanel(
             catch (e: CancellationException) { throw e }
             catch (_: ApiError) { emptyList() }
     }
-    GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(value = keyword, onValueChange = { keyword = it.take(state.provider.searchLimit) },
-                placeholder = { Text("搜索歌曲、歌手、专辑") }, singleLine = true,
-                shape = RoundedCornerShape(28.dp),
+    val shell = LocalShellPadding.current
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxSize().padding(top = shell.calculateTopPadding())) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = keyword,
+                onValueChange = { keyword = it.take(state.provider.searchLimit) },
+                placeholder = { Text("搜索歌曲、歌手、专辑") },
+                singleLine = true,
+                shape = CircleShape,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = colors.surfaceContainer,
+                    unfocusedContainerColor = colors.surfaceContainerLow,
+                    focusedBorderColor = colors.primary.copy(alpha = 0.55f),
+                    unfocusedBorderColor = Color.Transparent
+                ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submit(keyword) }),
-                modifier = Modifier.weight(1f).testTag("search-input"))
-            FilledIconButton(onClick = { submit(keyword) }, enabled = keyword.isNotBlank(), modifier = Modifier.apiHelp(ApiTopic.platform(state.provider))) {
+                modifier = Modifier.weight(1f).testTag("search-input")
+            )
+            FilledIconButton(
+                onClick = { submit(keyword) },
+                enabled = keyword.isNotBlank(),
+                shape = CircleShape,
+                modifier = Modifier.size(48.dp).apiHelp(ApiTopic.platform(state.provider))
+            ) {
                 Icon(painterResource(R.drawable.ic_search), "执行搜索")
             }
         }
-    }
-    if (WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
-        PlatformLocation(state.provider, home)
-        SearchCategories(state.provider, category) { selected ->
-            category = selected
-            if (selected == Category.SONG && submitted.isNotBlank() && state.query != submitted) model.search(submitted)
-        }
-    }
-    if (suggestions.isNotEmpty()) {
-        LazyColumn(Modifier.fillMaxSize().testTag("search-suggestions")) {
-            items(suggestions.take(8)) { word ->
-                ListItem(headlineContent = { Text(word) }, leadingContent = { Icon(painterResource(R.drawable.ic_search), null) },
-                    modifier = Modifier.helpClickable { submit(word) })
+        if (WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
+            PlatformLocation(state.provider, home)
+            SearchCategories(state.provider, category) { selected ->
+                category = selected
+                if (selected == Category.SONG && submitted.isNotBlank() && state.query != submitted) model.search(submitted)
             }
         }
-        return
-    }
-    if (category != Category.SONG) {
-        CatalogSearchResults(submitted, state.provider, category, version, model, open)
-        return
-    }
-    if (!state.searched) return
-    LazyColumn(Modifier.fillMaxSize().testTag("search-results")) {
-        items(state.tracks, key = { "${it.provider}:${it.id}" }) { track ->
-            TrackRow(track, { model.choose(track) }, actions)
+        if (suggestions.isNotEmpty()) {
+            LazyColumn(
+                Modifier.fillMaxSize().testTag("search-suggestions"),
+                contentPadding = PaddingValues(bottom = shell.calculateBottomPadding() + 20.dp)
+            ) {
+                items(suggestions.take(8)) { word ->
+                    ListItem(
+                        headlineContent = { Text(word) },
+                        leadingContent = { Icon(painterResource(R.drawable.ic_search), null) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.helpClickable { submit(word) }
+                    )
+                }
+            }
+            return@Column
         }
-        item {
-            when {
-                state.busy -> Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(28.dp))
+        if (category != Category.SONG) {
+            CatalogSearchResults(submitted, state.provider, category, version, model, open)
+            return@Column
+        }
+        if (!state.searched) return@Column
+        LazyColumn(
+            Modifier.fillMaxSize().testTag("search-results"),
+            contentPadding = PaddingValues(bottom = shell.calculateBottomPadding() + 20.dp)
+        ) {
+            items(state.tracks, key = { "${it.provider}:${it.id}" }) { track ->
+                TrackRow(track, { model.choose(track) }, actions)
+            }
+            item {
+                when {
+                    state.busy -> Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(28.dp))
+                    }
+                    state.error != null -> Column(Modifier.padding(horizontal = 16.dp)) {
+                        Status(state.error, error = true)
+                        TextButton(onClick = { model.search(state.query, more = state.nextOffset != null) }, modifier = Modifier.apiHelp(ApiTopic.platform(state.provider))) { Text("重试搜索") }
+                    }
+                    state.tracks.isEmpty() -> Box(Modifier.padding(16.dp)) { Status("未找到歌曲") }
+                    state.nextOffset != null -> TextButton(onClick = { model.search(state.query, true) }, modifier = Modifier.apiHelp(ApiTopic.platform(state.provider))) { Text("加载更多") }
                 }
-                state.error != null -> Column(Modifier.padding(horizontal = 16.dp)) {
-                    Status(state.error, error = true)
-                    TextButton(onClick = { model.search(state.query, more = state.nextOffset != null) }, modifier = Modifier.apiHelp(ApiTopic.platform(state.provider))) { Text("重试搜索") }
-                }
-                state.tracks.isEmpty() -> Box(Modifier.padding(16.dp)) { Status("未找到歌曲") }
-                state.nextOffset != null -> TextButton(onClick = { model.search(state.query, true) }, modifier = Modifier.apiHelp(ApiTopic.platform(state.provider))) { Text("加载更多") }
             }
         }
     }
