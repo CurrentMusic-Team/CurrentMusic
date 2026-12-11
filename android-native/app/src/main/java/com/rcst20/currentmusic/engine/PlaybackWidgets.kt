@@ -48,8 +48,17 @@ internal fun playbackTime(position: Long): String {
 
 /** Both players use the same authorization and pending-play semantics. */
 @Composable
-internal fun PlaybackToggle(now: NowPlaying, model: EngineViewModel, loggedIn: Boolean,
-    qqAuthorized: Boolean, login: () -> Unit, size: Dp = 56.dp) {
+internal fun PlaybackToggle(
+    now: NowPlaying,
+    model: EngineViewModel,
+    loggedIn: Boolean,
+    qqAuthorized: Boolean,
+    login: () -> Unit,
+    size: Dp = 56.dp,
+    containerColor: Color = MaterialTheme.colorScheme.primary,
+    contentColor: Color = MaterialTheme.colorScheme.onPrimary,
+    indicatorColor: Color = containerColor
+) {
     val track = now.track ?: return
     val pending = now.loading && now.wantsPlay
     val active = now.playing || now.wantsPlay
@@ -70,6 +79,10 @@ internal fun PlaybackToggle(now: NowPlaying, model: EngineViewModel, loggedIn: B
                 }
             },
             shape = CircleShape,
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = containerColor,
+                contentColor = contentColor
+            ),
             modifier = Modifier.size((size - 6.dp).coerceAtLeast(40.dp)).apiHelp(ApiTopic.PLAYBACK)
         ) {
             AnimatedContent(targetState = icon, transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -82,14 +95,24 @@ internal fun PlaybackToggle(now: NowPlaying, model: EngineViewModel, loggedIn: B
             }
         }
         if (now.loading && now.wantsPlay) {
-            CircularProgressIndicator(Modifier.size(size).clearAndSetSemantics {}, strokeWidth = 2.dp)
+            CircularProgressIndicator(
+                Modifier.size(size).clearAndSetSemantics {},
+                color = indicatorColor,
+                strokeWidth = 2.dp
+            )
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PlaybackSeekBar(now: NowPlaying, clock: State<Long>, model: EngineViewModel, compact: Boolean = false) {
+internal fun PlaybackSeekBar(
+    now: NowPlaying,
+    clock: State<Long>,
+    model: EngineViewModel,
+    compact: Boolean = false,
+    immersive: Boolean = false
+) {
     val chorus by model.chorus.collectAsStateWithLifecycle()
     val stream = now.stream
     val durationMs = now.knownDuration()
@@ -116,6 +139,11 @@ internal fun PlaybackSeekBar(now: NowPlaying, clock: State<Long>, model: EngineV
         }
         val timeStyle = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
         val colors = MaterialTheme.colorScheme
+        val fg = LocalContentColor.current
+        val labelColor = if (immersive) fg.copy(alpha = 0.72f) else colors.onSurfaceVariant
+        val trackBg = if (immersive) fg.copy(alpha = 0.18f) else colors.onSurface.copy(alpha = 0.14f)
+        val trackBuffered = if (immersive) fg.copy(alpha = 0.34f) else colors.primary.copy(alpha = 0.25f)
+        val trackActive = if (immersive) fg else colors.primary
         fun seekCurrent(target: Long) {
             val current = model.now.value
             if (enabled && current.connected && current.generation == now.generation &&
@@ -123,18 +151,24 @@ internal fun PlaybackSeekBar(now: NowPlaying, clock: State<Long>, model: EngineV
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(playbackTime(displayPosition), style = timeStyle, color = colors.onSurfaceVariant, maxLines = 1)
+            Text(playbackTime(displayPosition), style = timeStyle, color = labelColor, maxLines = 1)
             Slider(value = if (durationMs > 0) shown else 0f, onValueChange = { if (durationMs > 0) preview = it },
                 interactionSource = input, enabled = enabled,
                 onValueChangeFinished = { preview?.let { seekCurrent(it.toLong()) }; preview = null },
+                colors = SliderDefaults.colors(
+                    thumbColor = trackActive,
+                    disabledThumbColor = fg.copy(alpha = 0.32f),
+                    activeTrackColor = Color.Transparent,
+                    inactiveTrackColor = Color.Transparent
+                ),
                 valueRange = 0f..range, track = {
                     Canvas(Modifier.fillMaxWidth().height(if (compact) 4.dp else 5.dp)) {
                         val round = CornerRadius(size.height / 2)
-                        drawRoundRect(colors.onSurface.copy(alpha = 0.14f), cornerRadius = round)
+                        drawRoundRect(trackBg, cornerRadius = round)
                         val buffered = if (durationMs > 0) (now.buffered.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-                        drawRoundRect(colors.primary.copy(alpha = 0.25f), size = Size(size.width * buffered, size.height), cornerRadius = round)
+                        drawRoundRect(trackBuffered, size = Size(size.width * buffered, size.height), cornerRadius = round)
                         val playedWidth = size.width * progress
-                        drawRoundRect(colors.primary, size = Size(playedWidth, size.height), cornerRadius = round)
+                        drawRoundRect(trackActive, size = Size(playedWidth, size.height), cornerRadius = round)
                         for (segment in segments) {
                             val left = size.width * segment.start.toFloat() / durationMs.toFloat()
                             val right = size.width * segment.end.toFloat() / durationMs.toFloat()
@@ -147,11 +181,19 @@ internal fun PlaybackSeekBar(now: NowPlaying, clock: State<Long>, model: EngineV
                     contentDescription = description
                     stateDescription = stateText
                 }.apiHelp(ApiTopic.CHORUS))
-            Text(if (durationMs > 0) playbackTime(durationMs) else "—:—", style = timeStyle, color = colors.onSurfaceVariant, maxLines = 1)
+            Text(if (durationMs > 0) playbackTime(durationMs) else "—:—", style = timeStyle, color = labelColor, maxLines = 1)
             if (!compact) Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
                 if (segments.isNotEmpty()) {
                     val next = segments.firstOrNull { it.end > shown } ?: segments.first()
-                    IconButton(onClick = { seekCurrent(next.start) }, enabled = enabled, modifier = Modifier.apiHelp(ApiTopic.CHORUS)) {
+                    IconButton(
+                        onClick = { seekCurrent(next.start) },
+                        enabled = enabled,
+                        colors = IconButtonDefaults.iconButtonColors(
+                            contentColor = fg,
+                            disabledContentColor = fg.copy(alpha = 0.32f)
+                        ),
+                        modifier = Modifier.apiHelp(ApiTopic.CHORUS)
+                    ) {
                         Icon(painterResource(R.drawable.ic_chorus), "播放副歌，从 ${playbackTime(next.start)} 开始")
                     }
                 }
@@ -282,23 +324,44 @@ private fun MiniInfo(now: NowPlaying, queue: QueueState, track: Track, modifier:
 @Composable
 internal fun PreviousButton(now: NowPlaying, queue: QueueState, model: EngineViewModel, iconSize: Dp = 24.dp) {
     val enabled = queue.canPrevious || (now.track != null && now.position > 4_000)
-    IconButton(onClick = { model.move(-1, start = now.playing || now.loading) }, enabled = enabled,
-        modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
+    val fg = LocalContentColor.current
+    IconButton(
+        onClick = { model.move(-1, start = now.playing || now.loading) },
+        enabled = enabled,
+        colors = IconButtonDefaults.iconButtonColors(
+            contentColor = fg,
+            disabledContentColor = fg.copy(alpha = 0.32f)
+        ),
+        modifier = Modifier.apiHelp(ApiTopic.QUEUE)
+    ) {
         Icon(painterResource(R.drawable.ic_previous), "上一首", Modifier.size(iconSize))
     }
 }
 
 @Composable
 internal fun NextButton(now: NowPlaying, queue: QueueState, model: EngineViewModel, iconSize: Dp = 24.dp) {
-    IconButton(onClick = { model.move(1, start = now.playing || now.loading) }, enabled = queue.canNext,
-        modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
+    val fg = LocalContentColor.current
+    IconButton(
+        onClick = { model.move(1, start = now.playing || now.loading) },
+        enabled = queue.canNext,
+        colors = IconButtonDefaults.iconButtonColors(
+            contentColor = fg,
+            disabledContentColor = fg.copy(alpha = 0.32f)
+        ),
+        modifier = Modifier.apiHelp(ApiTopic.QUEUE)
+    ) {
         Icon(painterResource(R.drawable.ic_next), "下一首", Modifier.size(iconSize))
     }
 }
 
 @Composable
 internal fun QueueButton(queue: QueueState, open: () -> Unit) {
-    IconButton(onClick = open, modifier = Modifier.apiHelp(ApiTopic.QUEUE)) {
+    val fg = LocalContentColor.current
+    IconButton(
+        onClick = open,
+        colors = IconButtonDefaults.iconButtonColors(contentColor = fg),
+        modifier = Modifier.apiHelp(ApiTopic.QUEUE)
+    ) {
         Icon(painterResource(R.drawable.ic_queue), "播放队列，共 ${queue.tracks.size} 首")
     }
 }

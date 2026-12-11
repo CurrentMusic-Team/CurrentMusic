@@ -281,7 +281,11 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
                     expanded = playerOpen && now.track != null,
                     player = {
                         BackHandler(onBack = back)
-                        Box(Modifier.fillMaxSize()) {
+                        Surface(
+                            Modifier.fillMaxSize(),
+                            color = MaterialTheme.colorScheme.background,
+                            contentColor = MaterialTheme.colorScheme.onBackground
+                        ) {
                             playerState.SaveableStateProvider("player") {
                                 NowPlayingScreen(now, model, account.user != null, qq.authorized, back, login, trackActions)
                             }

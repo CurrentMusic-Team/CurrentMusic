@@ -1,5 +1,6 @@
 package com.rcst20.currentmusic.engine
 
+import androidx.activity.ComponentActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -30,6 +31,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -40,6 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private enum class PlayerSheet { OPTIONS, QUALITY, QUEUE, SLEEP, BACKGROUND }
@@ -57,170 +60,243 @@ internal fun NowPlayingScreen(
     var sheet by rememberSaveable { mutableStateOf<PlayerSheet?>(null) }
     var showLyrics by rememberSaveable(track.key) { mutableStateOf(false) }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        PlayerBackground(track, snapshot.playing, appearance)
-        val screenWidth = maxWidth
-        val split = screenWidth >= 600.dp
-        val lyricRequest = remember(track.key) { PlayerLyricRequest(context, track) }
-        val document = Load(lyricRequest to lyricRequest.query, lyricRequest.revision) {
-            val parts = lyricRequest.query.split('\n', limit = 2)
-            model.lyrics(track, parts.first(), parts.getOrElse(1) { "" })
-        }
-        val margin = when {
-            maxWidth >= 900.dp -> 32.dp
-            maxWidth >= 680.dp -> 24.dp
-            maxWidth >= 360.dp -> 20.dp
-            else -> 10.dp
-        }
-        val minimumHeight = (if (split) 220.dp else 440.dp) + 96.dp * LocalDensity.current.fontScale
-        val viewport = if (maxHeight < minimumHeight) Modifier.verticalScroll(rememberScrollState()).height(minimumHeight)
-        else Modifier.fillMaxHeight()
+    val darkApp = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val immersiveStage = appearance.mode != PlayerBackdrop.SOLID
+    val fg = if (immersiveStage) Color(0xFFF7F8FC) else MaterialTheme.colorScheme.onBackground
+    val fgMuted = if (immersiveStage) Color(0xFFF7F8FC).copy(alpha = 0.68f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val pillBg = if (immersiveStage) Color.White.copy(alpha = 0.13f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    val playBg = if (immersiveStage) Color.White else MaterialTheme.colorScheme.onBackground
+    val playFg = if (immersiveStage) Color(0xFF0E1016) else MaterialTheme.colorScheme.background
 
-        Column(
-            Modifier
-                .align(Alignment.TopCenter)
-                .widthIn(max = 1240.dp)
-                .fillMaxWidth()
-                .then(viewport)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = margin)
-        ) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = close, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) {
-                    Icon(painterResource(R.drawable.ic_chevron), "收起播放器", Modifier.rotate(90f))
-                }
-                Column(
-                    Modifier.weight(1f).padding(horizontal = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        if (!split && showLyrics) "歌词" else "正在播放",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                    val subtitle = listOfNotNull(
-                        track.provider.label,
-                        queue.index.takeIf { it in queue.tracks.indices }?.let { "${it + 1} / ${queue.tracks.size}" }
-                    ).joinToString(" · ")
-                    Text(
-                        subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                }
-                IconButton(onClick = { sheet = PlayerSheet.OPTIONS }, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) {
-                    Icon(painterResource(R.drawable.ic_more), "更多播放选项")
-                }
+    val window = (context as? ComponentActivity)?.window
+    DisposableEffect(window, immersiveStage, darkApp) {
+        val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        if (controller != null && immersiveStage) {
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
+        }
+        onDispose {
+            if (controller != null) {
+                controller.isAppearanceLightStatusBars = !darkApp
+                controller.isAppearanceLightNavigationBars = !darkApp
             }
+        }
+    }
 
-            if (split) {
+    CompositionLocalProvider(LocalContentColor provides fg) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            PlayerBackground(track, snapshot.playing, appearance)
+            val screenWidth = maxWidth
+            val split = screenWidth >= 600.dp
+            val lyricRequest = remember(track.key) { PlayerLyricRequest(context, track) }
+            val document = Load(lyricRequest to lyricRequest.query, lyricRequest.revision) {
+                val parts = lyricRequest.query.split('\n', limit = 2)
+                model.lyrics(track, parts.first(), parts.getOrElse(1) { "" })
+            }
+            val margin = when {
+                maxWidth >= 900.dp -> 32.dp
+                maxWidth >= 680.dp -> 24.dp
+                maxWidth >= 360.dp -> 20.dp
+                else -> 10.dp
+            }
+            val minimumHeight = (if (split) 220.dp else 440.dp) + 96.dp * LocalDensity.current.fontScale
+            val viewport = if (maxHeight < minimumHeight) Modifier.verticalScroll(rememberScrollState()).height(minimumHeight)
+            else Modifier.fillMaxHeight()
+
+            Column(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .widthIn(max = 1240.dp)
+                    .fillMaxWidth()
+                    .then(viewport)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = margin)
+            ) {
                 Row(
-                    Modifier.fillMaxWidth().weight(1f).padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(margin),
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    IconButton(
+                        onClick = close,
+                        colors = IconButtonDefaults.iconButtonColors(contentColor = fg),
+                        modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)
+                    ) {
+                        Icon(painterResource(R.drawable.ic_chevron), "收起播放器", Modifier.rotate(90f))
+                    }
                     Column(
-                        Modifier.weight(1f).heightIn(max = 760.dp).fillMaxHeight(),
+                        Modifier.weight(1f).padding(horizontal = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            MetrolistCoverPane(track, snapshot, actions)
-                        }
-                        PlayerTransport(
-                            snapshot, position, model, queue, loggedIn, qqAuthorized, login,
-                            openQueue = { sheet = PlayerSheet.QUEUE }, compact = false
+                        Text(
+                            if (!split && showLyrics) "歌词" else "正在播放",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = fg,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        val subtitle = listOfNotNull(
+                            track.provider.label,
+                            queue.index.takeIf { it in queue.tracks.indices }?.let { "${it + 1} / ${queue.tracks.size}" }
+                        ).joinToString(" · ")
+                        Text(
+                            subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = fgMuted,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Box(Modifier.weight(1f).fillMaxHeight().padding(vertical = 8.dp)) {
-                        key(track.key) { LyricPage(track, position, model, lyricRequest, document) }
+                    IconButton(
+                        onClick = { sheet = PlayerSheet.OPTIONS },
+                        colors = IconButtonDefaults.iconButtonColors(contentColor = fg),
+                        modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)
+                    ) {
+                        Icon(painterResource(R.drawable.ic_more), "更多播放选项")
                     }
                 }
-            } else {
-                AnimatedContent(
-                    targetState = showLyrics,
-                    transitionSpec = {
-                        (fadeIn() + scaleIn(initialScale = 0.96f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.96f))
-                    },
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    label = "player-mode-view"
-                ) { lyricsMode ->
-                    if (lyricsMode) {
-                        Column(Modifier.fillMaxSize().padding(bottom = 8.dp)) {
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable { showLyrics = false }
-                                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Cover(track.artwork, 46.dp)
-                                Column(Modifier.weight(1f)) {
-                                    Text(track.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(track.artist.ifBlank { track.provider.label }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                FilledTonalIconButton(onClick = { showLyrics = false }, modifier = Modifier.size(36.dp), shape = CircleShape) {
-                                    Icon(painterResource(R.drawable.ic_disc), "返回封面", Modifier.size(18.dp))
-                                }
-                            }
-                            Box(Modifier.weight(1f).fillMaxWidth()) {
-                                key(track.key) { LyricPage(track, position, model, lyricRequest, document) }
+
+                if (split) {
+                    Row(
+                        Modifier.fillMaxWidth().weight(1f).padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(margin),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            Modifier.weight(1f).heightIn(max = 760.dp).fillMaxHeight(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                MetrolistCoverPane(track, snapshot, fg, fgMuted, pillBg, actions)
                             }
                             PlayerTransport(
                                 snapshot, position, model, queue, loggedIn, qqAuthorized, login,
-                                openQueue = { sheet = PlayerSheet.QUEUE }, compact = true
+                                openQueue = { sheet = PlayerSheet.QUEUE }, compact = false,
+                                playBg = playBg, playFg = playFg, fgMuted = fgMuted,
+                                immersive = immersiveStage
                             )
                         }
-                    } else {
-                        Column(
-                            Modifier.fillMaxSize().padding(bottom = 12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                MetrolistCoverPane(track, snapshot, actions)
-                            }
-                            Column(
-                                Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(14.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
+                        Box(Modifier.weight(1f).fillMaxHeight().padding(vertical = 8.dp)) {
+                            key(track.key) { LyricPage(track, position, model, lyricRequest, document) }
+                        }
+                    }
+                } else {
+                    AnimatedContent(
+                        targetState = showLyrics,
+                        transitionSpec = {
+                            (fadeIn() + scaleIn(initialScale = 0.96f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.96f))
+                        },
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        label = "player-mode-view"
+                    ) { lyricsMode ->
+                        if (lyricsMode) {
+                            Column(Modifier.fillMaxSize().padding(bottom = 8.dp)) {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable { showLyrics = false }
+                                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Cover(track.artwork, 46.dp)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            track.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = fg,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            track.artist.ifBlank { track.provider.label },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = fgMuted,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    FilledTonalIconButton(
+                                        onClick = { showLyrics = false },
+                                        modifier = Modifier.size(36.dp),
+                                        shape = CircleShape,
+                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                            containerColor = pillBg,
+                                            contentColor = fg
+                                        )
+                                    ) {
+                                        Icon(painterResource(R.drawable.ic_disc), "返回封面", Modifier.size(18.dp))
+                                    }
+                                }
+                                Box(Modifier.weight(1f).fillMaxWidth()) {
+                                    key(track.key) { LyricPage(track, position, model, lyricRequest, document) }
+                                }
                                 PlayerTransport(
                                     snapshot, position, model, queue, loggedIn, qqAuthorized, login,
-                                    openQueue = { sheet = PlayerSheet.QUEUE }, compact = screenWidth < 380.dp
+                                    openQueue = { sheet = PlayerSheet.QUEUE }, compact = true,
+                                    playBg = playBg, playFg = playFg, fgMuted = fgMuted,
+                                    immersive = immersiveStage
                                 )
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                            }
+                        } else {
+                            Column(
+                                Modifier.fillMaxSize().padding(bottom = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    MetrolistCoverPane(track, snapshot, fg, fgMuted, pillBg, actions)
+                                }
+                                Column(
+                                    Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    Row(
-                                        Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                    PlayerTransport(
+                                        snapshot, position, model, queue, loggedIn, qqAuthorized, login,
+                                        openQueue = { sheet = PlayerSheet.QUEUE }, compact = screenWidth < 380.dp,
+                                        playBg = playBg, playFg = playFg, fgMuted = fgMuted,
+                                        immersive = immersiveStage
+                                    )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = pillBg,
+                                        contentColor = fg
                                     ) {
-                                        TextButton(
-                                            onClick = { showLyrics = true },
-                                            shape = CircleShape,
-                                            modifier = Modifier.apiHelp(if (track.provider == Provider.BILIBILI) ApiTopic.BILIBILI_LYRICS else ApiTopic.LYRICS)
+                                        Row(
+                                            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(painterResource(R.drawable.ic_lyrics), null, Modifier.size(17.dp))
-                                            Spacer(Modifier.width(5.dp))
-                                            Text("歌词")
-                                        }
-                                        IconButton(onClick = { sheet = PlayerSheet.QUALITY }, modifier = Modifier.apiHelp(ApiTopic.QUALITY)) {
-                                            Icon(painterResource(R.drawable.ic_quality), "播放音质", Modifier.size(19.dp))
-                                        }
-                                        IconButton(onClick = { sheet = PlayerSheet.BACKGROUND }, modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND)) {
-                                            Icon(painterResource(R.drawable.ic_disc), "播放背景", Modifier.size(19.dp))
-                                        }
-                                        IconButton(onClick = { sheet = PlayerSheet.SLEEP }, modifier = Modifier.apiHelp(ApiTopic.SLEEP)) {
-                                            Icon(painterResource(R.drawable.ic_clock), "定时关闭", Modifier.size(19.dp))
+                                            TextButton(
+                                                onClick = { showLyrics = true },
+                                                shape = CircleShape,
+                                                colors = ButtonDefaults.textButtonColors(contentColor = fg),
+                                                modifier = Modifier.apiHelp(if (track.provider == Provider.BILIBILI) ApiTopic.BILIBILI_LYRICS else ApiTopic.LYRICS)
+                                            ) {
+                                                Icon(painterResource(R.drawable.ic_lyrics), null, Modifier.size(17.dp))
+                                                Spacer(Modifier.width(5.dp))
+                                                Text("歌词", fontWeight = FontWeight.Medium)
+                                            }
+                                            IconButton(
+                                                onClick = { sheet = PlayerSheet.QUALITY },
+                                                colors = IconButtonDefaults.iconButtonColors(contentColor = fg),
+                                                modifier = Modifier.apiHelp(ApiTopic.QUALITY)
+                                            ) {
+                                                Icon(painterResource(R.drawable.ic_quality), "播放音质", Modifier.size(19.dp))
+                                            }
+                                            IconButton(
+                                                onClick = { sheet = PlayerSheet.BACKGROUND },
+                                                colors = IconButtonDefaults.iconButtonColors(contentColor = fg),
+                                                modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND)
+                                            ) {
+                                                Icon(painterResource(R.drawable.ic_disc), "播放背景", Modifier.size(19.dp))
+                                            }
+                                            IconButton(
+                                                onClick = { sheet = PlayerSheet.SLEEP },
+                                                colors = IconButtonDefaults.iconButtonColors(contentColor = fg),
+                                                modifier = Modifier.apiHelp(ApiTopic.SLEEP)
+                                            ) {
+                                                Icon(painterResource(R.drawable.ic_clock), "定时关闭", Modifier.size(19.dp))
+                                            }
                                         }
                                     }
                                 }
@@ -270,7 +346,11 @@ private fun playbackQuality(now: NowPlaying, track: Track): String {
 }
 
 @Composable
-private fun MetrolistCoverPane(track: Track, now: NowPlaying, actions: (Track) -> Unit) {
+private fun MetrolistCoverPane(
+    track: Track, now: NowPlaying,
+    fg: Color, fgMuted: Color, pillBg: Color,
+    actions: (Track) -> Unit
+) {
     val coverScale by animateFloatAsState(
         targetValue = if (now.playing) 1f else 0.92f,
         animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
@@ -284,35 +364,48 @@ private fun MetrolistCoverPane(track: Track, now: NowPlaying, actions: (Track) -
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         track.title,
                         style = if (dense) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
+                        color = fg,
                         maxLines = 2, overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         track.artist.ifBlank { track.provider.label },
                         style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = fgMuted,
                         maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     val stream = now.stream?.takeIf { now.ready }
-                    if (stream != null) Text(
-                        listOf(stream.source.label, playbackQuality(now, track)).joinToString(" · "),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    if (stream != null) {
+                        Surface(
+                            shape = CircleShape,
+                            color = pillBg,
+                            modifier = Modifier.padding(top = 2.dp)
+                        ) {
+                            Text(
+                                listOf(stream.source.label, playbackQuality(now, track)).joinToString(" · "),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = fg.copy(alpha = 0.88f),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
                 IconButton(
                     onClick = { actions(track) },
+                    colors = IconButtonDefaults.iconButtonColors(contentColor = fg),
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        .background(pillBg)
                         .apiHelp(ApiTopic.FAVORITES)
                 ) {
-                    Icon(painterResource(R.drawable.ic_heart), "收藏与歌单", Modifier.size(20.dp))
+                    Icon(painterResource(R.drawable.ic_heart), "收藏与歌单", Modifier.size(20.dp), tint = fg)
                 }
             }
         }
@@ -347,7 +440,8 @@ private fun MetrolistCoverPane(track: Track, now: NowPlaying, actions: (Track) -
 @Composable
 private fun PlayerTransport(
     now: NowPlaying, position: State<Long>, model: EngineViewModel, queue: QueueState,
-    loggedIn: Boolean, qqAuthorized: Boolean, login: () -> Unit, openQueue: () -> Unit, compact: Boolean
+    loggedIn: Boolean, qqAuthorized: Boolean, login: () -> Unit, openQueue: () -> Unit, compact: Boolean,
+    playBg: Color, playFg: Color, fgMuted: Color, immersive: Boolean
 ) {
     Column(Modifier.widthIn(max = 520.dp).fillMaxWidth()) {
         val notice = now.notice?.takeIf(String::isNotBlank) ?: queue.notice?.takeIf(String::isNotBlank)
@@ -356,21 +450,24 @@ private fun PlayerTransport(
             Text(
                 notice,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (error) MaterialTheme.colorScheme.error else fgMuted,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
-        PlaybackSeekBar(now, position, model, compact = compact)
+        PlaybackSeekBar(now, position, model, compact = compact, immersive = true)
         Spacer(Modifier.height(6.dp))
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PlayModeButton(queue, model)
+            PlayModeButton(queue, model, immersive = immersive)
             PreviousButton(now, queue, model, 28.dp)
-            PlaybackToggle(now, model, loggedIn, qqAuthorized, login, 66.dp)
+            PlaybackToggle(
+                now, model, loggedIn, qqAuthorized, login, 66.dp,
+                containerColor = playBg, contentColor = playFg, indicatorColor = playBg
+            )
             NextButton(now, queue, model, 28.dp)
             QueueButton(queue, openQueue)
         }

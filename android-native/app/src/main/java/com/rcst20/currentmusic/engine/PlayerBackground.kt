@@ -84,7 +84,7 @@ private class BackdropBlur(private val radius: Int) : Transformation {
     }
 }
 
-/** Extracts a vibrant primary hue and a contrasting secondary hue from a 32x32 artwork sample. */
+/** Extracts a vibrant primary hue and a contrasting secondary hue, clamped for legible foreground contrast. */
 private fun extractMeshColors(bitmap: Bitmap): Pair<Color, Color>? {
     val buckets = IntArray(12)
     val sumR = LongArray(12)
@@ -111,15 +111,24 @@ private fun extractMeshColors(bitmap: Bitmap): Pair<Color, Color>? {
             }
         }
     }
+    fun clampMeshColor(argb: Int): Color {
+        val out = FloatArray(3)
+        android.graphics.Color.colorToHSV(argb, out)
+        out[1] = out[1].coerceIn(0.38f, 0.84f)
+        out[2] = out[2].coerceIn(0.34f, 0.72f)
+        return Color(android.graphics.Color.HSVToColor(255, out))
+    }
     val best = buckets.indices.maxByOrNull { buckets[it] } ?: -1
     if (best < 0 || buckets[best] == 0) {
         if (fallbackN == 0) return null
-        val avg = Color((255 shl 24) or ((fallbackR / fallbackN).toInt() shl 16) or ((fallbackG / fallbackN).toInt() shl 8) or (fallbackB / fallbackN).toInt())
+        val avgArgb = (255 shl 24) or ((fallbackR / fallbackN).toInt() shl 16) or ((fallbackG / fallbackN).toInt() shl 8) or (fallbackB / fallbackN).toInt()
+        val avg = clampMeshColor(avgArgb)
         return avg to avg
     }
     fun bucketColor(idx: Int): Color {
         val w = buckets[idx].coerceAtLeast(1)
-        return Color((255 shl 24) or ((sumR[idx] / w).toInt() shl 16) or ((sumG[idx] / w).toInt() shl 8) or (sumB[idx] / w).toInt())
+        val argb = (255 shl 24) or ((sumR[idx] / w).toInt() shl 16) or ((sumG[idx] / w).toInt() shl 8) or (sumB[idx] / w).toInt()
+        return clampMeshColor(argb)
     }
     val primary = bucketColor(best)
     val secondaryIdx = buckets.indices
@@ -131,11 +140,13 @@ private fun extractMeshColors(bitmap: Bitmap): Pair<Color, Color>? {
 @Composable
 internal fun BoxScope.PlayerBackground(track: Track, playing: Boolean, appearance: PlayerAppearance) {
     val colors = MaterialTheme.colorScheme
-    val dark = colors.background.luminance() < 0.5f
     val glass = LocalGlassEnabled.current
     val context = LocalContext.current
-    Box(Modifier.matchParentSize().background(if (dark) Color(0xFF090A0E) else colors.surface))
-    if (appearance.mode == PlayerBackdrop.SOLID) return
+    if (appearance.mode == PlayerBackdrop.SOLID) {
+        Box(Modifier.matchParentSize().background(colors.background))
+        return
+    }
+    Box(Modifier.matchParentSize().background(Color(0xFF0A0B0F)))
     if (appearance.mode == PlayerBackdrop.FLOW) {
         val palette by produceState<Pair<Color, Color>?>(null, track.artwork) {
             value = null
@@ -160,8 +171,8 @@ internal fun BoxScope.PlayerBackground(track: Track, playing: Boolean, appearanc
                 }
             }
         }
-        val c1 = palette?.first ?: colors.primary
-        val c2 = palette?.second ?: colors.tertiary
+        val c1 = palette?.first ?: Color(0xFF28558F)
+        val c2 = palette?.second ?: Color(0xFF3E3578)
         Canvas(Modifier.matchParentSize()) {
             val angle = phase * Math.PI * 2
             val p1 = Offset(
@@ -178,23 +189,32 @@ internal fun BoxScope.PlayerBackground(track: Track, playing: Boolean, appearanc
             )
             drawRect(
                 Brush.radialGradient(
-                    listOf(c1.copy(alpha = if (dark) 0.36f else 0.18f), Color.Transparent),
+                    listOf(c1.copy(alpha = 0.42f), Color.Transparent),
                     center = p1, radius = size.maxDimension * 0.72f
                 )
             )
             drawRect(
                 Brush.radialGradient(
-                    listOf(c2.copy(alpha = if (dark) 0.28f else 0.14f), Color.Transparent),
+                    listOf(c2.copy(alpha = 0.30f), Color.Transparent),
                     center = p2, radius = size.maxDimension * 0.68f
                 )
             )
             drawRect(
                 Brush.radialGradient(
-                    listOf(c1.copy(alpha = if (dark) 0.18f else 0.10f), Color.Transparent),
+                    listOf(c1.copy(alpha = 0.20f), Color.Transparent),
                     center = p3, radius = size.maxDimension * 0.62f
                 )
             )
         }
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.24f),
+                    0.45f to Color.Black.copy(alpha = 0.12f),
+                    1f to Color.Black.copy(alpha = 0.48f)
+                )
+            )
+        )
         return
     }
     val source: Any? = if (appearance.mode == PlayerBackdrop.CUSTOM) {
@@ -209,8 +229,15 @@ internal fun BoxScope.PlayerBackground(track: Track, playing: Boolean, appearanc
     }
     AsyncImage(request, null, contentScale = ContentScale.Crop,
         modifier = Modifier.matchParentSize().then(if (Build.VERSION.SDK_INT >= 31 && amount > 0) Modifier.blur((amount * 0.65f).dp) else Modifier))
-    Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
-        colors.surface.copy(alpha = 0.56f), colors.surface.copy(alpha = 0.76f), colors.surface.copy(alpha = 0.92f)))))
+    Box(
+        Modifier.matchParentSize().background(
+            Brush.verticalGradient(
+                0f to Color.Black.copy(alpha = 0.42f),
+                0.5f to Color.Black.copy(alpha = 0.56f),
+                1f to Color.Black.copy(alpha = 0.78f)
+            )
+        )
+    )
 }
 
 @Composable

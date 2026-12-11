@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -21,10 +22,16 @@ import androidx.compose.ui.unit.dp
 
 /** Long press is an action menu; help remains available inside it and to accessibility services. */
 @Composable
-internal fun PlayModeButton(state: QueueState, model: EngineViewModel, label: Boolean = false) {
+internal fun PlayModeButton(state: QueueState, model: EngineViewModel, label: Boolean = false, immersive: Boolean = false) {
     var menu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val title = if (state.heart) "心动 · ${state.mode.label}" else state.mode.label
+    val fg = LocalContentColor.current
+    val iconTint = when {
+        state.heart -> Color(0xFFFF5E7E)
+        immersive -> fg.copy(alpha = 0.88f)
+        else -> MaterialTheme.colorScheme.primary
+    }
     Row(Modifier.heightIn(min = 48.dp).clip(CircleShape).combinedClickable(
         role = Role.Button, onClick = model::cycleMode, onLongClick = { menu = true })
         .semantics {
@@ -35,8 +42,8 @@ internal fun PlayModeButton(state: QueueState, model: EngineViewModel, label: Bo
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
             Icon(painterResource(if (state.heart) R.drawable.ic_heart else state.mode.icon), null,
-                tint = MaterialTheme.colorScheme.primary)
-            if (state.heartBusy) CircularProgressIndicator(Modifier.size(34.dp), strokeWidth = 1.5.dp)
+                tint = iconTint)
+            if (state.heartBusy) CircularProgressIndicator(Modifier.size(34.dp), color = iconTint, strokeWidth = 1.5.dp)
         }
         if (label) Text(title, style = MaterialTheme.typography.labelLarge)
     }

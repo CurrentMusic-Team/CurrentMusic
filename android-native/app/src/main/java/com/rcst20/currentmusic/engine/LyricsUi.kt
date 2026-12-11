@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -91,21 +92,42 @@ internal fun LyricPage(track: Track, clock: State<Long>, model: EngineViewModel,
     LaunchedEffect(scroll) {
         scroll.interactionSource.interactions.collect { if (it is DragInteraction.Start) follow = false }
     }
+    val fg = LocalContentColor.current
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             val source = remember(document) { document?.sourceLabel() }
             Text(source ?: if (result.pending) "正在读取歌词" else "歌词",
                 style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            if (offset != 0) Text("偏移 ${if (offset > 0) "+" else ""}$offset ms",
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 4.dp))
-            TextButton(onClick = { follow = !follow }, enabled = lines.isNotEmpty(), modifier = Modifier.apiHelp(topic)) {
+                color = fg.copy(alpha = 0.68f), modifier = Modifier.weight(1f))
+            if (offset != 0) Surface(
+                shape = CircleShape,
+                color = fg.copy(alpha = 0.12f),
+                modifier = Modifier.padding(horizontal = 4.dp)
+            ) {
+                Text(
+                    "偏移 ${if (offset > 0) "+" else ""}$offset ms",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = fg.copy(alpha = 0.92f),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+            TextButton(
+                onClick = { follow = !follow },
+                enabled = lines.isNotEmpty(),
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = fg.copy(alpha = 0.88f),
+                    disabledContentColor = fg.copy(alpha = 0.32f)
+                ),
+                modifier = Modifier.apiHelp(topic)
+            ) {
                 Text(if (follow) "暂停跟随" else "回到当前")
             }
             IconButton(onClick = { options = true }, modifier = Modifier.apiHelp(topic)) {
-                Icon(painterResource(R.drawable.ic_settings),
-                    if (offset != 0) "歌词偏移与匹配，当前偏移 $offset 毫秒" else "歌词偏移与匹配")
+                Icon(
+                    painterResource(R.drawable.ic_settings),
+                    if (offset != 0) "歌词偏移与匹配，当前偏移 $offset 毫秒" else "歌词偏移与匹配",
+                    tint = fg.copy(alpha = 0.86f)
+                )
             }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -141,7 +163,7 @@ internal fun LyricPage(track: Track, clock: State<Long>, model: EngineViewModel,
                 itemsIndexed(lines, key = { index, line -> "$index:${line.start}" }) { index, line ->
                     val active = index == current
                     val lineAlpha by animateFloatAsState(
-                        targetValue = if (active) 1f else 0.44f,
+                        targetValue = if (active) 1f else 0.40f,
                         animationSpec = tween(260),
                         label = "lyric-alpha"
                     )
@@ -162,29 +184,37 @@ internal fun LyricPage(track: Track, clock: State<Long>, model: EngineViewModel,
                             .padding(vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        LyricText(line, active, clock, offset)
+                        LyricText(line, active, clock, offset, fg)
                         if (line.translation.isNotBlank()) Text(
                             line.translation,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = fg.copy(alpha = if (active) 0.78f else 0.56f)
                         )
                         if (line.romanization.isNotBlank()) Text(
                             line.romanization,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = fg.copy(alpha = if (active) 0.70f else 0.50f)
                         )
                     }
                 }
                 if (lines.isEmpty()) item {
                     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (result.pending) CircularProgressIndicator(Modifier.size(24.dp))
+                        if (result.pending) CircularProgressIndicator(Modifier.size(24.dp), color = fg)
                         else {
                             Text(result.error ?: document?.notice?.takeIf(String::isNotBlank)
                                 ?: if (document?.instrumental == true) "这是一首纯音乐" else "暂未取得可用歌词",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            TextButton(onClick = request::retry, modifier = Modifier.apiHelp(topic)) { ActionLabel(R.drawable.ic_refresh, "重新读取") }
-                            if (track.provider == Provider.BILIBILI) TextButton(onClick = { options = true }, modifier = Modifier.apiHelp(topic)) {
+                                color = fg.copy(alpha = 0.72f))
+                            TextButton(
+                                onClick = request::retry,
+                                colors = ButtonDefaults.textButtonColors(contentColor = fg),
+                                modifier = Modifier.apiHelp(topic)
+                            ) { ActionLabel(R.drawable.ic_refresh, "重新读取") }
+                            if (track.provider == Provider.BILIBILI) TextButton(
+                                onClick = { options = true },
+                                colors = ButtonDefaults.textButtonColors(contentColor = fg),
+                                modifier = Modifier.apiHelp(topic)
+                            ) {
                                 ActionLabel(R.drawable.ic_search, "修正歌名与歌手")
                             }
                         }
@@ -225,8 +255,7 @@ internal fun LyricPage(track: Track, clock: State<Long>, model: EngineViewModel,
 }
 
 @Composable
-private fun LyricText(line: LyricLine, active: Boolean, clock: State<Long>, offset: Int) {
-    val colors = MaterialTheme.colorScheme
+private fun LyricText(line: LyricLine, active: Boolean, clock: State<Long>, offset: Int, fg: Color) {
     val style = if (active) MaterialTheme.typography.headlineSmall.copy(fontSize = 23.sp, lineHeight = 31.sp)
     else MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 25.sp)
     if (active && line.words.isNotEmpty()) {
@@ -234,7 +263,7 @@ private fun LyricText(line: LyricLine, active: Boolean, clock: State<Long>, offs
         val text = buildAnnotatedString {
             for (word in line.words) {
                 val progress = ((time - word.start).toFloat() / (word.end - word.start).coerceAtLeast(1)).coerceIn(0f, 1f)
-                withStyle(SpanStyle(color = lerp(colors.onSurfaceVariant, colors.onSurface, progress))) { append(word.text) }
+                withStyle(SpanStyle(color = lerp(fg.copy(alpha = 0.36f), fg, progress))) { append(word.text) }
             }
         }
         Text(text, style = style, fontWeight = FontWeight.Bold)
@@ -242,7 +271,7 @@ private fun LyricText(line: LyricLine, active: Boolean, clock: State<Long>, offs
         Text(
             line.text,
             style = style,
-            color = if (active) colors.onSurface else colors.onSurfaceVariant,
+            color = fg,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
         )
     }
