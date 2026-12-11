@@ -34,6 +34,7 @@ import { initTopAccount } from './top-account.js';
 import { autoEnhanceAimoSegmented } from './aimo-segmented.js';
 import { initAimoDialogMotion } from './aimo-dialog.js';
 import { initAimoIcons } from './aimo-icons.js';
+import { initGlobalIcons } from './global-icons.js';
 
 initAimoDialogMotion();
 
@@ -294,6 +295,7 @@ function boot() {
   }
   initRipple();
   initImageFade();   // 全局图片加载动画（骨架微光 → 渐显）
+  initGlobalIcons(); // 全站统一 Lucide / Feather 矢量图标水合（早于首屏与路由渲染）
   warmDecorScales(); // 预热头像挂件比例表（本地缓存即时可用，后台校验版本号）
   window.__cmBooted = true;   // 供 index.html 的启动诊断判定
   initExpressiveLoading();

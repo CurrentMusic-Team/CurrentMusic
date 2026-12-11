@@ -34,7 +34,11 @@ export class BinauralAudio extends EventTarget {
     super();
     const context = this.context = new AudioContext({ latencyHint: 'playback' });
     this.gain = context.createGain();
-    this.gain.connect(context.destination);
+    this.analyser = context.createAnalyser();
+    this.analyser.fftSize = 256;
+    this.analyser.smoothingTimeConstant = 0.78;
+    this.gain.connect(this.analyser);
+    this.analyser.connect(context.destination);
     // The caller creates the context in the synchronous audio quality click handler.
     this.unlocked = context.resume();
     this.unlocked.catch(() => {});
@@ -228,6 +232,8 @@ export class BinauralAudio extends EventTarget {
     this.worker?.terminate();
     this.output?.port.close();
     this.output?.disconnect();
+    this.gain?.disconnect();
+    this.analyser?.disconnect();
     this.context.close().catch(() => {});
   }
 }

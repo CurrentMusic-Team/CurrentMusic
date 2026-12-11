@@ -93,6 +93,7 @@ export function createWaveform(canvas, opts) {
 
   function resize() {
     const rect = canvas.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return;
     const w = Math.max(40, Math.round(rect.width));
     const h = Math.max(14, Math.round(rect.height));
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
@@ -332,6 +333,21 @@ export function createWaveform(canvas, opts) {
 
   function stop() { if (raf) { cancelAnimationFrame(raf); raf = 0; } }
 
+  let resizeObserver = null;
+  if (typeof ResizeObserver !== 'undefined') {
+    const target = canvas.parentElement || canvas;
+    resizeObserver = new ResizeObserver(() => {
+      if (!alive || suspended) return;
+      const prevW = cssW, prevH = cssH;
+      resize();
+      if (cssW && (cssW !== prevW || cssH !== prevH)) {
+        if (playing && !reduced && !raf) start();
+        else draw();
+      }
+    });
+    resizeObserver.observe(target);
+  }
+
   /** 清空能量与峰值（回到静默基线）。level/peak 同批创建，这里统一判空。 */
   function resetLevels() {
     if (level) level.fill(0);
@@ -390,6 +406,6 @@ export function createWaveform(canvas, opts) {
     peaks() { return peak ? Array.prototype.slice.call(peak) : []; },
     start, stop,
     resize() { const w = cssW, h = cssH; cssW = 0; resize(); if (w !== cssW || h !== cssH) draw(); },
-    destroy() { alive = false; stop(); },
+    destroy() { alive = false; stop(); resizeObserver?.disconnect(); resizeObserver = null; },
   };
 }

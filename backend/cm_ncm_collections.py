@@ -24,7 +24,12 @@ READS = {"/album/sublist", "/artist/sublist", "/mv/sublist", "/dj/sublist", "/li
          "/song/like/check", "/user/playlist", "/user/playlist/collect", "/user/playlist/create",
          "/broadcast/channel/collect/list"}
 INTENT_TTL = 120
+_LIKELIST_CACHE_TTL = 120
+_LIKELIST_STALE_TTL = 86400
+_LIKELIST_COOLDOWN_TTL = 15
 _lock = threading.RLock()
+_likelist_inflight_lock = threading.Lock()
+_likelist_inflight = {}
 
 
 def resource(kind, ident):
@@ -154,37 +159,107 @@ def song_pending_key(uid, binding):
     return f"nlikes-pending:{uid}:{binding['ncm_uid']}"
 
 
+def _update_cached_song_set(cache_key, ncm_id, liked, ttl):
+    raw = cm_db.cache_get(cache_key)
+    if not raw:
+        return
+    try:
+        ids = set(json.loads(raw))
+    except (ValueError, TypeError):
+        return
+    nid = int(ncm_id)
+    if liked:
+        ids.add(nid)
+    else:
+        ids.discard(nid)
+    cm_db.cache_set(cache_key, json.dumps(sorted(ids)), ttl)
+
+
 def remember_song(uid, binding, ncm_id, liked):
     with _lock:
         key = song_pending_key(uid, binding)
         pending = json.loads(cm_db.cache_get(key) or "{}")
         pending[str(ncm_id)] = {"on": liked, "at": time.time()}
-        cm_db.cache_set(key, json.dumps(pending), 120)
-        cm_db.cache_delete(f"nlikes:{uid}:{binding['ncm_uid']}")
+        cm_db.cache_set(key, json.dumps(pending), INTENT_TTL)
+        # 原地更新现有缓存（避免写入后删缓存导致下一秒列表/详情刷新立刻穿透打上游 /likelist 触发 405）
+        _update_cached_song_set(f"nlikes:{uid}:{binding['ncm_uid']}", ncm_id, liked, _LIKELIST_CACHE_TTL)
+        _update_cached_song_set(f"nlikes-stale:{uid}:{binding['ncm_uid']}", ncm_id, liked, _LIKELIST_STALE_TTL)
+
+
+def _fetch_likelist_singleflight(key, binding):
+    leader = False
+    with _likelist_inflight_lock:
+        entry = _likelist_inflight.get(key)
+        if entry is None:
+            entry = (threading.Event(), {})
+            _likelist_inflight[key] = entry
+            leader = True
+    ev, box = entry
+    if not leader:
+        ev.wait(timeout=15.0)
+        if "err" in box:
+            raise box["err"]
+        if "ids" in box:
+            return list(box["ids"])
+        raise cm_ncm.NcmError("获取红心列表超时")
+    try:
+        ids = cm_ncm.likelist(binding['cookie'], binding['ncm_uid'])
+        box["ids"] = ids
+        return list(ids)
+    except BaseException as exc:
+        box["err"] = exc
+        raise
+    finally:
+        with _likelist_inflight_lock:
+            _likelist_inflight.pop(key, None)
+        ev.set()
 
 
 def song_ids(uid, binding, refresh=False):
-    """保留刚写入的红心意图，避免网易云最终一致性延迟让 UI 回退。"""
+    """保留刚写入的红心意图，避免网易云最终一致性延迟让 UI 回退；合并并发查询并在 405 限流时回退陈旧缓存。"""
     key = f"nlikes:{uid}:{binding['ncm_uid']}"
+    stale_key = f"nlikes-stale:{uid}:{binding['ncm_uid']}"
+    started = time.time()
     raw = None if refresh else cm_db.cache_get(key)
-    ids = set(json.loads(raw) if raw else cm_ncm.likelist(binding['cookie'], binding['ncm_uid']))
+    used_stale = False
+    if raw is not None:
+        ids = set(json.loads(raw))
+    else:
+        try:
+            ids = set(_fetch_likelist_singleflight(key, binding))
+        except cm_ncm.NcmError as exc:
+            if exc.status_code in (301, 401):
+                raise
+            stale_raw = cm_db.cache_get(stale_key)
+            if stale_raw is None:
+                raise
+            ids = set(json.loads(stale_raw))
+            used_stale = True
+    can_ack = raw is None and not used_stale
     with _lock:
         pkey = song_pending_key(uid, binding)
         pending = json.loads(cm_db.cache_get(pkey) or "{}")
         result = set(ids)
         for ident, intent in list(pending.items()):
             nid = int(ident)
-            if time.time() - intent['at'] > 120 or (nid in ids) == intent['on']:
+            converged = can_ack and intent['at'] <= started and (nid in ids) == intent['on']
+            if time.time() - intent['at'] > INTENT_TTL or converged:
                 del pending[ident]
             elif intent['on']:
                 result.add(nid)
             else:
                 result.discard(nid)
         if pending:
-            cm_db.cache_set(pkey, json.dumps(pending), 120)
+            cm_db.cache_set(pkey, json.dumps(pending), INTENT_TTL)
         else:
             cm_db.cache_delete(pkey)
-        if not raw:
-            # 尚未收敛时尽快重查，不把旧的上游列表冻结十分钟。
-            cm_db.cache_set(key, json.dumps(sorted(ids)), 10 if pending else 600)
+        if raw is None:
+            if used_stale:
+                # 上游限流/瞬断时短暂冷却，避免连续请求持续触发 405
+                cm_db.cache_set(key, json.dumps(sorted(ids)), _LIKELIST_COOLDOWN_TTL)
+            else:
+                payload = json.dumps(sorted(ids))
+                # 尚未收敛时尽快重查，不把旧的上游列表冻结太久
+                cm_db.cache_set(key, payload, 10 if pending else _LIKELIST_CACHE_TTL)
+                cm_db.cache_set(stale_key, payload, _LIKELIST_STALE_TTL)
         return sorted(result)

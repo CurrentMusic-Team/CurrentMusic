@@ -835,19 +835,22 @@ def best_level(ncm_id, real_ip=None, max_br=0, supports_dolby=False, cn_ip=False
 
         candidates = tuple(level for level in tiers if level != cached)
         started = time.monotonic()
-        with ThreadPoolExecutor(max_workers=max(1, len(candidates))) as executor:
-            results = list(executor.map(fetch, candidates))
-        level_ms = int((time.monotonic() - started) * 1000)
-
-        for level, result in zip(candidates, results):
-            out = _verify_auto_audio(ncm_id, level, result)
-            if out is None:
-                continue
-            ttl = PLAY_URL_TTL if capability or cached else 7 * 86400
-            cm_db.cache_set(key, json.dumps(level), ttl)
-            if level_ms >= 2000:
-                log.warning("档位探测偏慢 song=%s 取址=%dms 档位=%s", ncm_id, level_ms, level)
-            return level, out
+        ex = ThreadPoolExecutor(max_workers=max(1, len(candidates)))
+        try:
+            futures = [(level, ex.submit(fetch, level)) for level in candidates]
+            for level, fut in futures:
+                result = fut.result()
+                out = _verify_auto_audio(ncm_id, level, result)
+                if out is None:
+                    continue
+                level_ms = int((time.monotonic() - started) * 1000)
+                ttl = PLAY_URL_TTL if capability or cached else 7 * 86400
+                cm_db.cache_set(key, json.dumps(level), ttl)
+                if level_ms >= 2000:
+                    log.warning("档位探测偏慢 song=%s 取址=%dms 档位=%s", ncm_id, level_ms, level)
+                return level, out
+        finally:
+            ex.shutdown(wait=False, cancel_futures=True)
         raise cm_ncm.NcmError("该歌曲不可播放（版权/地区限制）")
 
     return _resolve_flight.do(key, select)
@@ -959,7 +962,7 @@ def resolve_play_url(ncm_id, level="auto", immerse=None, real_ip=None,
             return result
 
         try:
-            out = dict(_resolve_flight.do(key, match, timeout=24.0))
+            out = dict(_resolve_flight.do(key, match, timeout=14.0))
         except cm_ncm.NcmError as error:
             reason, attempts = cm_ncm.match_failure_codes(error)
             log.warning("匹配音源失败 song=%s level=%s officialMs=%d matchMs=%d reason=%s attempts=%s",

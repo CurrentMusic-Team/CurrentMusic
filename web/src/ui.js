@@ -514,7 +514,7 @@ export function setNcmLiked(id, on) {
   if (!_ncmLikedSet) _ncmLikedSet = new Set();
   on ? _ncmLikedSet.add(id) : _ncmLikedSet.delete(id);
   _ncmLikeIntents.set(id, { on, at: Date.now() });
-  window.dispatchEvent(new CustomEvent('cm-likechange', { detail: { id, source: 'ncm' } }));
+  window.dispatchEvent(new CustomEvent('cm-likechange', { detail: { id, source: 'ncm', liked: !!on } }));
 }
 export function resetNcmLiked() {
   _ncmLikedSet = _ncmLikedPromise = null;

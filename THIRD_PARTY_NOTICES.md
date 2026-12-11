@@ -73,6 +73,9 @@ be imported without installing the Qt GUI stack.
 - Aimo uses SVG paths adapted from Lucide (ISC), https://lucide.dev/license,
   including Feather-derived icons (MIT), https://github.com/feathericons/feather.
   The notices are retained in `web/src/aimo-icons.js` and the Web bundle.
+- Player, mini-bar, and global Lucide/Feather vector icons in `web/src/player-icons.js`
+  and `web/src/global-icons.js` also use SVG paths adapted from Lucide (ISC) and
+  Feather (MIT), with notices retained in those files and the Web bundle.
 - qrcode-generator (MIT), https://github.com/kazuhikoarase/qrcode-generator.
   The installed npm package includes its copyright/license notice in the QR implementation.
 - esbuild (MIT), https://github.com/evanw/esbuild (build-time dependency).
