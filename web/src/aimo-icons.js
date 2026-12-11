@@ -182,7 +182,7 @@ export function syncAimoIcons() {
   const plMore = document.getElementById('plMore');
   if (plMore) injectSlot(plMore, 'moreHorizontal');
 
-  injectSlot(document.querySelector('#plAskAi .pl-ai-ava.material-icons-outlined'), 'bot');
+  injectSlot(document.querySelector('#plAskAi .pl-ai-ava'), 'bot');
 
   // 4. “我的”页面 (User Profile) 全量图标替换
   const quickCards = [

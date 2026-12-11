@@ -61,20 +61,39 @@ let audio = makeAudio();
 
 // Web Audio 分析器状态：analyser 非空即代表「可视化可用」
 let actx = null, analyser = null, srcNode = null, graphEl = null;
-let vizDisabled = false;      // 系统级不可用（无 AudioContext / 上下文起不来）→ 本次会话不再尝试
-const corsFailHosts = {};     // 不支持 CORS 的**域名**（AI 审查建议：按域名降级，
-                              // 换到别的 CDN 域名仍可尝试可视化，不因一次失败永久放弃）
+let vizUnsupported = false; // 系统级不可用（无 AudioContext）→ 永久跳过
+let vizDegraded = false;    // 运行时临时降级（上下文挂起等）→ 下次手势/切歌自动尝试恢复
+const mediaSourceMap = new WeakMap(); // HTMLMediaElement -> { ctx, node }（规范禁止同一元素重复 createMediaElementSource）
+const CORS_FAIL_TTL_MS = 5 * 60 * 1000;
+const corsFailHosts = {};     // 不支持 CORS 的**域名** -> 过期时间戳（5 分钟后允许重试，不永久拉黑）
+
+function isCorsFailedHost(host) {
+  if (!host || host === hostOf(settings.base)) return false;
+  const until = corsFailHosts[host];
+  if (!until) return false;
+  if (Date.now() < until) return true;
+  delete corsFailHosts[host];
+  return false;
+}
+
+function activeAnalyser() {
+  if (audio instanceof BinauralAudio && audio.analyser && audio.context) {
+    return { node: audio.analyser, ctx: audio.context };
+  }
+  return { node: analyser, ctx: actx };
+}
 
 /** 供可视化层读取频谱；不可用时返回 false（调用方据此画静默基线）。 */
 export const wave = {
-  get ready() { return !!analyser; },
-  get bins() { return analyser ? analyser.frequencyBinCount : 1024; },
-  get sampleRate() { return analyser ? analyser.context.sampleRate : 48000; },
+  get ready() { return !!activeAnalyser().node; },
+  get bins() { const a = activeAnalyser().node; return a ? a.frequencyBinCount : 1024; },
+  get sampleRate() { const a = activeAnalyser().ctx; return a ? a.sampleRate : 48000; },
   get minDb() { return MIN_DB; },
   get maxDb() { return MAX_DB; },
   read(u8) {
-    if (!analyser || !actx || actx.state !== 'running') return false;
-    try { analyser.getByteFrequencyData(u8); return true; } catch (e) { return false; }
+    const { node, ctx } = activeAnalyser();
+    if (!node || !ctx || ctx.state !== 'running') return false;
+    try { node.getByteFrequencyData(u8); return true; } catch (e) { return false; }
   },
   /** 用户手势后恢复上下文（自动播放策略可能让新建的上下文停在 suspended）。 */
   resume() {
@@ -105,7 +124,7 @@ function unlockAudio(event) {
     // resume() 可能异步完成；此处不创建/替换媒体元素，也不改变播放状态。
     Promise.resolve(ctx.state === 'running' ? undefined : ctx.resume()).then(() => {
       if (actx !== ctx || ctx.state !== 'running') return;
-      vizDisabled = false;
+      vizDegraded = false;
       if (!graphEl && audio.crossOrigin && audio.readyState >= 1) buildGraph(audio);
       watchGraph();
     }).catch(() => {});
@@ -171,13 +190,21 @@ function teardownGraph({ keepContext = false } = {}) {
 
 /** 建图：**只在确认音源 CORS 干净之后**调用（否则会把声音吞掉）。 */
 function buildGraph(el) {
-  if (nativeIOSAudio || analyser || vizDisabled) return false;
+  if (nativeIOSAudio || analyser || vizUnsupported || vizDegraded) return false;
   el = el || audio;
+  if (!(el instanceof HTMLMediaElement)) return false;
   const AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) { vizDisabled = true; return false; }
+  if (!AC) { vizUnsupported = true; return false; }
   try {
     if (!actx || actx.state === 'closed') actx = new AC();
-    srcNode = actx.createMediaElementSource(el);
+    const existing = mediaSourceMap.get(el);
+    if (existing) {
+      if (existing.ctx !== actx) return false; // 同一媒体元素不可跨 AudioContext 重新绑定
+      srcNode = existing.node;
+    } else {
+      srcNode = actx.createMediaElementSource(el);
+      mediaSourceMap.set(el, { ctx: actx, node: srcNode });
+    }
     analyser = actx.createAnalyser();
     //  · fftSize 2048 → 频率分辨率更高，柱与柱之间过渡自然
     //  · smoothing 0.72 → FFT 层面的平滑（柱高另有一套快攻击/慢释放包络）
@@ -199,8 +226,8 @@ function buildGraph(el) {
     analyser.connect(actx.destination);      // 必须接回目的地，否则没声音
     graphEl = el;
   } catch (e) {
-    teardownGraph();
-    vizDisabled = true;
+    teardownGraph({ keepContext: true });
+    vizDegraded = true;
     return false;
   }
   // 上下文若因自动播放策略停在 suspended，图会静音 → 尝试恢复，失败则立刻拆图回退
@@ -216,8 +243,8 @@ function buildGraph(el) {
 
 /** 可视化不可用时的兜底：拆图重建元素，保住声音（位置与播放态尽量保留）。 */
 function fallbackNoViz() {
-  if (vizDisabled && !graphEl) return;
-  vizDisabled = true;
+  if (vizDegraded && !graphEl) return;
+  vizDegraded = true;
   const pos = audio.currentTime || 0;
   const wasPlaying = player.wantPlaying && !audio.ended;
   const url = audio.src;
@@ -286,9 +313,10 @@ function loadUrl(url, pos, preparedAudio) {
       return;
     }
   }
+  if (vizDegraded && actx && actx.state === 'running') vizDegraded = false;
   const host = hostOf(url);
   // 杜比交给系统直接输出，避免 Web Audio 图对声道重新混音。
-  const direct = isDash || nativeIOSAudio || info?.level === 'dolby' || !!(host && corsFailHosts[host]);
+  const direct = isDash || nativeIOSAudio || info?.level === 'dolby' || isCorsFailedHost(host);
   // 【危险路径防御】已知不支持 CORS 的域名 + 当前元素已挂音频图 → 必须**先换新元素**
   // 再普通加载。否则跨域污染的音源会让音频图输出静音，且**不会触发 error 事件**
   // （context.state 仍是 running，看门狗也发现不了）→ 表现为"歌在放但没声音"，
@@ -303,7 +331,7 @@ function loadUrl(url, pos, preparedAudio) {
     audio.playbackRate = old.playbackRate;
     disposeAudio(old);
   }
-  if (!vizDisabled && !direct) {
+  if (!vizUnsupported && !vizDegraded && !direct) {
     audio.crossOrigin = 'anonymous';       // CDN 实测带 access-control-allow-origin: *
     corsPending = { url: url, pos: pos || 0, host: host };
   } else {
@@ -495,6 +523,7 @@ export const player = {
   })(),
   loading: false,
   starting: false,
+  fallbackNotice: '',
   get playPending() { return this.loading || this.starting; },
 
   // ---------- 心动模式（/playmode/intelligence/list）----------
@@ -719,7 +748,7 @@ export const player = {
   },
 
   async playAt(i, { fallbackFrom = '', pos = 0 } = {}) {
-    if (i < 0 || i >= this.queue.length || (this.playPending && this.queue[i] === this.meta)) return;
+    if (i < 0 || i >= this.queue.length || (!fallbackFrom && this.playPending && this.queue[i] === this.meta)) return;
     if (!auth.token) {                     // 游客：弹登录提示，不解析音源
       this.loading = false;
       this.wantPlaying = false;
@@ -728,13 +757,23 @@ export const player = {
       return;
     }
     discardQualityProbe();
+    this._playRequest?.abortController?.abort();
     flushListen(true);             // 结算上一首，包括尚未上报的尾段
     const qualityOptions = fallbackFrom ? { supportsDolby: false, supportsVivid: fallbackFrom !== 'vivid' } : {};
-    const request = this._playRequest = { qualityOptions };
+    const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const request = this._playRequest = { qualityOptions, abortController };
     this.index = i;
     const meta = this.meta = this.queue[i];
     this.urlInfo = null;
     this.starting = false;
+    this.fallbackNotice = '';
+    const FALLBACK_NOTICE = '当前源不可用，正在回退其它源，请耐心等待…';
+    const onFallback = () => {
+      if (this._playRequest !== request || this.fallbackNotice) return;
+      this.fallbackNotice = FALLBACK_NOTICE;
+      toast(FALLBACK_NOTICE);
+      emit('state');
+    };
     // 切到别的歌：预取元素的下载立即停（若预取目标恰好是本首，留着给消费处复用）
     if (this._prefetch && String(this._prefetch.id) !== String(this.meta.ncm_id)) this._discardPrefetch();
     this.loading = true;
@@ -762,17 +801,20 @@ export const player = {
         this._prefetch = null;
       } else {
         const _pl2 = isBilibiliSong(meta) ? { level: bilibiliQuality() } : isKugouSong(meta) ? { level: kugouQuality() } : effectiveLevel();
+        const reqOpts = { ...qualityOptions, signal: abortController?.signal, onFallback };
         try {
-          info = await resolveSongUrl(meta, _pl2.level, _pl2.immerse, qualityOptions);
+          info = await resolveSongUrl(meta, _pl2.level, _pl2.immerse, reqOpts);
         } catch (e) {
-          if (!isKugouSong(meta) && _pl2.level !== settings.quality) {
+          if (e?.name !== 'AbortError' && !abortController?.signal?.aborted && !isKugouSong(meta) && _pl2.level !== settings.quality) {
             toast('该音效当前不可用，已回退普通音质');
-            info = await resolveSongUrl(meta, settings.quality, undefined, qualityOptions);
+            info = await resolveSongUrl(meta, settings.quality, undefined, reqOpts);
           } else throw e;
         }
       }
+      if (this._playRequest === request) this.fallbackNotice = '';
     } catch (e) {
-      if (this._playRequest !== request) return;
+      if (this._playRequest !== request || e?.name === 'AbortError' || abortController?.signal?.aborted) return;
+      this.fallbackNotice = '';
       this.loading = false;
       if (e && e.status === 401) {         // 登录失效/未登录：提示登录，不当作播放失败跳歌
         this.wantPlaying = false;
@@ -907,9 +949,11 @@ export const player = {
   pause() {
     this.wantPlaying = false;
     if (this.playPending) {
+      this._playRequest?.abortController?.abort();
       this._playRequest = null;
       this.loading = false;
       this.starting = false;
+      this.fallbackNotice = '';
       emit('stalling', false);
       emit('state');
     }
@@ -1336,7 +1380,12 @@ function bindAudio(el) {
     emit('state'); keepAlive(true); player.updateMediaSession(); player.pushMediaState();
   });
   el.addEventListener('playing', () => {
-    if (el !== audio || !player.starting) return;
+    if (el !== audio) return;
+    wave.resume();
+    if (el.crossOrigin && !graphEl && !vizUnsupported && !vizDegraded) {
+      buildGraph(el);
+    }
+    if (!player.starting) return;
     player.starting = false;
     emit('state');
   });
@@ -1356,27 +1405,40 @@ function bindAudio(el) {
   el.addEventListener('loadedmetadata', () => {
   if (el !== audio) return;      // 已丢弃的旧元素：事件一律忽略
     if (el instanceof AndroidAtmosAudio) emit('song');
-    // 带 crossOrigin 能走到 loadedmetadata = 该音源 CORS 干净 → 可安全建图
-    if (el.crossOrigin && graphEl !== el && !vizDisabled) {
-      if (buildGraph(el)) { wave.resume(); corsPending = null; }
+    if (el._corsProbeHost) {
+      // 无 CORS 重试成功走到 loadedmetadata，才确认该域名确实缺 CORS 头（5 分钟后允许重试）
+      const failedHost = el._corsProbeHost;
+      el._corsProbeHost = '';
+      if (failedHost && failedHost !== hostOf(settings.base)) {
+        corsFailHosts[failedHost] = Date.now() + CORS_FAIL_TTL_MS;
+      }
+    }
+    // 带 crossOrigin 能走到 loadedmetadata = 该音源 CORS 干净；必须无条件清除 corsPending，
+    // 否则同一元素切下一首时因 graphEl === el 导致 corsPending 残留、后续任意报错都会误拉黑域名！
+    if (el.crossOrigin) {
+      corsPending = null;
+      if (graphEl !== el && !vizUnsupported && !vizDegraded) {
+        if (buildGraph(el)) wave.resume();
+      }
     }
     if (isFinite(el.duration) && el.duration > 0) player.updateMediaSession();
   });
   el.addEventListener('error', () => {
   if (el !== audio) return;      // 已丢弃的旧元素：事件一律忽略
     // ① CORS 回退：带 crossOrigin 加载失败（该音源无 CORS 头）→
-    // 去掉 crossOrigin 重试一次，**保证有声音**，可视化降级为静默基线。
+    // 去掉 crossOrigin 重试一次，**保证有声音**；仅在无 CORS 重试真能加载成功时才记入 corsFailHosts。
     // 必须换新元素：图一旦建立，元素音频只走图输出，仅断开节点无法恢复直出。
   if (corsPending && el === audio) {
       const pend = corsPending; corsPending = null;
-      // 只记这个**域名**（下次同域名直接普通播放），不做全会话降级——
-      // 换到别的 CDN 域名仍可继续尝试可视化
-      if (pend.host) corsFailHosts[pend.host] = 1;
+      const volume = el.volume, muted = el.muted, rate = el.playbackRate;
       teardownGraph({ keepContext: true });
       disposeAudio(el);
       const fresh = makeAudio();
       audio = fresh;
+      fresh.volume = volume; fresh.muted = muted;
+      fresh.defaultPlaybackRate = rate; fresh.playbackRate = rate;
       fresh.crossOrigin = null;
+      fresh._corsProbeHost = pend.host;
       songTraffic.attach(fresh, player.urlInfo, pend.url);
       fresh.src = pend.url;
       if (pend.pos > 0) { try { fresh.currentTime = pend.pos; } catch (e) { /* 忽略 */ } }
@@ -1438,8 +1500,10 @@ function keepAlive(on) {
 export function stopPlayback() {
   flushListen(true);
   discardQualityProbe();
+  player._playRequest?.abortController?.abort();
   player._playRequest = null;
   player.loading = player.starting = false;
+  player.fallbackNotice = '';
   player.wantPlaying = false;
   clearTimeout(resumeTimer);
   clearStallWatch();

@@ -4,6 +4,13 @@ import { isKugouSong, kugouSong } from './kugou.js';
 export const platformLabels = { netease: '网易云音乐', kugou: '酷狗概念版' };
 export const sourceLabels = { auto: '自动', native: 'App 歌单', aggregate: '流声聚合歌单' };
 
+let _prefsCache = null;
+export function invalidateLibraryPreferences() { _prefsCache = null; }
+if (typeof window !== 'undefined') {
+  window.addEventListener('cm-authchange', invalidateLibraryPreferences);
+  window.addEventListener('cm-library-source', invalidateLibraryPreferences);
+}
+
 export async function libraryCall(method, path, { body, platform, source, offset } = {}) {
   const base = settings.base, token = auth.token;
   const params = new URLSearchParams();
@@ -15,10 +22,34 @@ export async function libraryCall(method, path, { body, platform, source, offset
     auth: !path.startsWith('shared/'), base, body, redirect: 'error',
   });
   if (base !== settings.base || token !== auth.token) throw new Error('账号或服务器已切换，请重试');
+  if (method === 'PUT' && path === 'preferences') {
+    _prefsCache = { key: JSON.stringify([base, token]), at: Date.now(), data: result, promise: null };
+  }
   return result;
 }
 
-export const libraryPreferences = () => libraryCall('GET', 'preferences');
+export const libraryPreferences = () => {
+  const key = JSON.stringify([settings.base, auth.token]);
+  const now = Date.now();
+  if (_prefsCache && _prefsCache.key === key) {
+    if (_prefsCache.promise) return _prefsCache.promise;
+    if (_prefsCache.data && now - _prefsCache.at < 30000) return Promise.resolve(_prefsCache.data);
+  }
+  const entry = { key, at: 0, data: null, promise: null };
+  entry.promise = libraryCall('GET', 'preferences').then(data => {
+    if (_prefsCache === entry) {
+      entry.data = data;
+      entry.at = Date.now();
+      entry.promise = null;
+    }
+    return data;
+  }).catch(err => {
+    if (_prefsCache === entry) _prefsCache = null;
+    throw err;
+  });
+  _prefsCache = entry;
+  return entry.promise;
+};
 export const playlistPath = id => 'playlists/' + id;
 export const libraryLink = id => '#/library/playlist/' + id;
 export const trackRef = track => isKugouSong(track)

@@ -9,6 +9,61 @@ import { api } from './api.js';
 import { isKugouSong, resolveKugouSong } from './kugou.js';
 import { bilibiliMediaUrl, isBilibiliSong, resolveBilibiliSong } from './bilibili.js';
 
+function createLinkedController(parentSignal, timeoutMs = 0) {
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timer = 0;
+  let onAbort = null;
+  if (ctl) {
+    if (parentSignal?.aborted) ctl.abort();
+    else if (parentSignal) {
+      onAbort = () => ctl.abort();
+      parentSignal.addEventListener('abort', onAbort, { once: true });
+    }
+    if (timeoutMs > 0) timer = setTimeout(() => ctl.abort(), timeoutMs);
+  }
+  const cleanup = () => {
+    if (timer) clearTimeout(timer);
+    if (parentSignal && onAbort) parentSignal.removeEventListener('abort', onAbort);
+  };
+  return { ctl, signal: ctl?.signal, cleanup };
+}
+
+function isAbortError(err, signal) {
+  return err?.name === 'AbortError' || !!signal?.aborted;
+}
+
+function firstValidResult(factories, parentSignal) {
+  if (!factories.length || parentSignal?.aborted) return Promise.resolve(null);
+  const linked = createLinkedController(parentSignal, 0);
+  return new Promise((resolve, reject) => {
+    let remaining = factories.length;
+    let settled = false;
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      linked.ctl?.abort();
+      linked.cleanup();
+      fn(value);
+    };
+    const stepDone = () => {
+      remaining--;
+      if (!settled && remaining <= 0) finish(resolve, null);
+    };
+    for (const run of factories) {
+      Promise.resolve().then(() => run(linked.signal)).then(
+        res => {
+          if (res && res.url) finish(resolve, res);
+          else stepDone();
+        },
+        err => {
+          if (err && (err.status === 401 || err.noAutoNext)) finish(reject, err);
+          else stepDone();
+        },
+      );
+    }
+  });
+}
+
 // EC-3 解码能力由当前浏览器报告。实际输出由系统和音频设备决定。
 function supportsDolby() {
   if (typeof Audio === 'undefined') return false;
@@ -56,24 +111,25 @@ async function resolveProviderUrl(meta, level, immerse, opts, provider = network
   if (provider === 'leiz') {
     const key = network.key;
     if (!key) throw new Error('请先填写 LeiZ API Key');
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
+    const linked = createLinkedController(opts?.signal, 15000);
     try {
       const q = new URLSearchParams({ id: meta.ncm_id, level: level === 'auto' ? 'jymaster' : (level || 'exhigh') });
       const r = await fetch('https://api.bileizhen.top/api/netease?' + q,
-        { headers: { 'x-api-key': key, Accept: 'application/json' }, credentials: 'omit', redirect: 'error', signal: ctl.signal });
+        { headers: { 'x-api-key': key, Accept: 'application/json' }, credentials: 'omit', redirect: 'error', signal: linked.signal });
       if (!r.ok) throw Error(r.status === 401 || r.status === 403 ? 'LeiZ API Key 无效或无权限' : 'LeiZ 请求失败（HTTP ' + r.status + '）');
       const d = await r.json();
       if (d.success !== true || !d.data || !d.data.url) throw Error('LeiZ 未提供可用音源');
       const url = new URL(d.data.url);
       if (url.protocol !== 'https:' || url.username || url.password) throw Error('音源未提供安全 HTTPS 地址');
       return { ...d.data, url: url.href, provider };
-    } finally { clearTimeout(timer); }
+    } finally { linked.cleanup(); }
   }
   return resolveCurrentMusicUrl(meta, level, immerse, opts);
 }
 
 async function resolveCurrentMusicUrl(meta, level, immerse, opts) {
   if (!meta || !meta.ncm_id) throw new Error('缺少歌曲信息');
+  if (opts?.signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
   const id = meta.ncm_id;
   let lastErr = null;
 
@@ -96,33 +152,52 @@ async function resolveCurrentMusicUrl(meta, level, immerse, opts) {
     });
     lastErr = new Error('该音质档位无可用地址');
   } catch (e) {
-    if (e.status === 401) throw e;
+    if (e.status === 401 || isAbortError(e, opts?.signal)) throw e;
     lastErr = e;
   }
 
-  // 2) 旧服务端兼容：主路径已尝试匹配时，跳过这次耗时的重复请求。
-  if (lastErr?.code !== 'playback_match_failed') {
-    try {
-      const d = await api.ncm('/song/url/match', { id });
-      const url = pickUrl(d);
-      if (url) return { url, type: 'mp3', level: 'unblock' };
-    } catch { /* 解灰服务不可用时继续兜底 */ }
-  }
+  if (opts?.signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+  try { opts?.onFallback?.(lastErr); } catch { /* 忽略状态通知异常 */ }
 
-  // 3) 老接口兜底
-  try {
-    const d = await api.ncm('/song/url', { id, br: 320000 });
-    const url = pickUrl(d);
-    const song = Array.isArray(d?.data) ? d.data[0] : d?.data || d;
-    if (url && !song?.freeTrialInfo) return { url, type: song?.type || 'mp3', level: 'legacy',
-      size: song?.size, br: song?.br };
-  } catch { /* 继续 */ }
+  // 2) 并行竞速回退：解灰匹配 与 老接口兜底同时发起，先到先用并取消慢路。
+  const runners = [];
+  if (lastErr?.code !== 'playback_match_failed') {
+    runners.push(async signal => {
+      const linked = createLinkedController(signal, 12000);
+      try {
+        const d = await api.ncm('/song/url/match', { id }, { signal: linked.signal });
+        const url = pickUrl(d);
+        return url ? { url, type: 'mp3', level: 'unblock' } : null;
+      } finally {
+        linked.cleanup();
+      }
+    });
+  }
+  runners.push(async signal => {
+    const linked = createLinkedController(signal, 8000);
+    try {
+      const d = await api.ncm('/song/url', { id, br: 320000 }, { signal: linked.signal });
+      const url = pickUrl(d);
+      const song = Array.isArray(d?.data) ? d.data[0] : d?.data || d;
+      if (url && !song?.freeTrialInfo) {
+        return { url, type: song?.type || 'mp3', level: 'legacy', size: song?.size, br: song?.br };
+      }
+      return null;
+    } finally {
+      linked.cleanup();
+    }
+  });
+
+  const fallbackResult = await firstValidResult(runners, opts?.signal);
+  if (fallbackResult) return fallbackResult;
+  if (opts?.signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
 
   // 4) 明确失败原因：能区分「版权不可播」与「网络/上游异常」
   try {
-    const c = await api.ncm('/check/music', { id });
+    const c = await api.ncm('/check/music', { id }, { signal: opts?.signal });
     if (c && c.success === false) throw new Error('该歌曲当前不可播放（版权或地区限制）');
   } catch (e) {
+    if (isAbortError(e, opts?.signal)) throw e;
     if (e && /不可播放/.test(e.message || '')) throw e;
   }
 

@@ -166,7 +166,10 @@ def call(path, params=None, timeout=15.0, retries=1, with_cookie=True, cookie=No
         except urllib.error.HTTPError as e:
             # api-enhanced 常以 HTTP 4xx/5xx 返回 JSON 业务错误；读取 body，
             # 否则上层只能看到无意义的 "HTTP Error 400"。
+            # 4xx（如 405 频繁操作、401 登录失效）不再重试，避免雪上加霜。
             last_err = (e, _json_error_response(e))
+            if 400 <= e.code < 500:
+                break
         except Exception as e:  # noqa: BLE001 统一重试后抛业务错误
             last_err = (e, {})
     exc, response = last_err
@@ -181,7 +184,8 @@ def call(path, params=None, timeout=15.0, retries=1, with_cookie=True, cookie=No
     if upstream_message:
         raise NcmError(f"网易云请求失败：{upstream_message}", status_code=status if 400 <= (status or 0) < 500 else None,
                        response=response)
-    raise NcmError(f"NCM 上游请求失败: {msg}", response=response)
+    raise NcmError(f"NCM 上游请求失败: {msg}", status_code=status if 400 <= (status or 0) < 500 else None,
+                   response=response)
 
 
 def post_json(path, payload, cookie=None, timeout=10.0, real_ip=None):
@@ -793,7 +797,7 @@ def song_url_match(ncm_id, real_ip=None):
     source = os.environ.get("CM_NCM_MATCH_SOURCE", "").strip()
     if source:
         params["source"] = source
-    data = _bounded_call("/song/url/match", params, 20.0, retries=0,
+    data = _bounded_call("/song/url/match", params, 12.0, retries=0,
                          with_cookie=False, real_ip=real_ip)
     data = data if isinstance(data, dict) else {}
     url = data.get("proxyUrl") or data.get("data")
@@ -1552,7 +1556,7 @@ def set_song_like(cookie, uid, ncm_id, like=True, real_ip=None):
 
 def likelist(cookie, uid):
     """绑定账号的红心歌单 id 列表。"""
-    d = call("/likelist", {"uid": int(uid)}, cookie=cookie, timeout=12.0, bypass_cache=True)
+    d = call("/likelist", {"uid": int(uid)}, cookie=cookie, timeout=12.0, retries=0, bypass_cache=True)
     check_account_result(d, "获取红心列表")
     ids = (d or {}).get("ids") or []
     if isinstance(ids, list):

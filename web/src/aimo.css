@@ -2943,7 +2943,8 @@ html[data-ui-preset="aimo"] [data-aimo-icon-ready="1"] {
   line-height: 0 !important;
 }
 
-html[data-ui-preset="aimo"] [data-aimo-icon-ready="1"] > *:not(.aimo-icon-slot):not(.cm-ncmdot) {
+html[data-ui-preset="aimo"] [data-aimo-icon-ready="1"] > *:not(.aimo-icon-slot):not(.cm-ncmdot),
+html[data-ui-preset="aimo"] [data-aimo-icon-ready="1"] > .cm-pl-ic {
   display: none !important;
 }
 

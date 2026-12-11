@@ -7,8 +7,8 @@ const IMAGE_KEY = 'cm.playerBgImage';
 const BLUR_KEY = 'cm.playerBgBlur';
 const SPEED_KEY = 'cm.bgSpeed';
 const MODES = [
-  ['flow', '流动背景'],
   ['frosted', '封面毛玻璃'],
+  ['flow', '流动背景'],
   ['custom', '自定义图片'],
 ];
 const SPEED_MIN = 0.5, SPEED_MAX = 2;
@@ -18,7 +18,8 @@ let blur = Math.max(0, Math.min(100, Number(localStorage.getItem(BLUR_KEY) ?? 35
 let image = localStorage.getItem(IMAGE_KEY) || '';
 const savedMode = localStorage.getItem(MODE_KEY);
 let mode = savedMode === 'custom' && image ? 'custom'
-  : savedMode === 'frosted' || (!savedMode && localStorage.getItem('cm.bgGrad') === '0') ? 'frosted' : 'flow';
+  : savedMode === 'flow' ? 'flow'
+  : 'frosted';
 let preview;
 const requestedCover = new WeakMap();
 
@@ -155,7 +156,7 @@ export function openPlayerBackground(getCover) {
     }
     choose.onclick = () => fileInput.click();
     clear.onclick = () => {
-      setMode('flow');
+      setMode('frosted');
       localStorage.removeItem(IMAGE_KEY);
       image = '';
     };

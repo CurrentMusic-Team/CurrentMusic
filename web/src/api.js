@@ -112,16 +112,28 @@ window.__cmHttpDone = function (id, status, body) {
   else p.reject(Object.assign(new Error((data && data.error) || `HTTP ${status}`), { status, code: data?.code }));
 };
 
-async function rawRequest(method, url, headers, body, keepalive = false, redirect) {
+async function rawRequest(method, url, headers, body, keepalive = false, redirect, signal) {
   if (bridged && typeof body === 'string' && redirect !== 'error') {
     return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+        return;
+      }
       const id = 'r' + (++seq);
-      pending.set(id, { resolve, reject });
+      const onAbort = () => {
+        pending.delete(id);
+        reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+      };
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+      pending.set(id, {
+        resolve: (v) => { signal?.removeEventListener('abort', onAbort); resolve(v); },
+        reject: (e) => { signal?.removeEventListener('abort', onAbort); reject(e); },
+      });
       window.NativeApi.http(id, method, url, JSON.stringify(headers || {}), body);
     });
   }
   const requestHeaders = { ...(body && typeof body === 'string' ? { 'Content-Type': 'application/json' } : {}), ...(headers || {}) };
-  const r = await fetch(url, { method, headers: requestHeaders, body: body || undefined, keepalive, redirect });
+  const r = await fetch(url, { method, headers: requestHeaders, body: body || undefined, keepalive, redirect, signal });
   let data = null;
   try { data = await r.json(); } catch { /* 空体 */ }
   if (r.ok) return data;
@@ -131,7 +143,7 @@ async function rawRequest(method, url, headers, body, keepalive = false, redirec
 let onAuthExpired = null;
 export function setAuthExpiredHandler(fn) { onAuthExpired = fn; }
 
-export async function call(method, path, { body, file, auth: needAuth = false, keepalive = false, base = settings.base, redirect } = {}) {
+export async function call(method, path, { body, file, auth: needAuth = false, keepalive = false, base = settings.base, redirect, signal } = {}) {
   const headers = {};
   // 记录“请求发出时是否带过 token”：只有带过 token 的 401 才是会话失效；
   // 游客（本来就没登录）的 401 交给播放等入口自行引导登录，不能报“登录已失效”。
@@ -139,7 +151,7 @@ export async function call(method, path, { body, file, auth: needAuth = false, k
   if (hadToken) headers.Authorization = 'Bearer ' + auth.token;
   const payload = file || (body !== undefined ? JSON.stringify(body) : '');
   try {
-    return await rawRequest(method, base + path, headers, payload, keepalive, redirect);
+    return await rawRequest(method, base + path, headers, payload, keepalive, redirect, signal);
   } catch (e) {
     // 401 有两种来源：项目会话失效（该提示重新登录）与「尚未绑定网易云」（该引导去绑定）。
     // 后者按状态码一律当成会话失效会误报「登录已失效」，所以按文案区分。
@@ -449,8 +461,9 @@ export const api = {
   // type 可指定 'song'/'artist'/'album'/'playlist'：只请求需要的类型。
   // 上游各类型耗时差异大（歌手曾达 6s+），而搜索页默认展示「单曲」，
   // 因此按类型分开取，首屏不必等其它类型。省略 type 则返回全部类型（旧行为）。
-  search: (keywords, offset = 0, limit = 30, type = '') => call('GET',
-    `/ncm/search?keywords=${encodeURIComponent(keywords)}&offset=${offset}&limit=${limit}${type ? `&type=${type}` : ''}`),
+  search: (keywords, offset = 0, limit = 30, type = '', opts = {}) => call('GET',
+    `/ncm/search?keywords=${encodeURIComponent(keywords)}&offset=${offset}&limit=${limit}${type ? `&type=${type}` : ''}`,
+    opts?.signal ? { signal: opts.signal } : undefined),
   album: (id) => call('GET', `/ncm/album?id=${id}`),
   artistAlbums: (id, offset = 0, limit = 30) => call('GET', `/ncm/artist/albums?id=${id}&offset=${offset}&limit=${limit}`),
   artist: (id, offset = 0, limit = 100) => call('GET', `/ncm/artist?id=${id}&offset=${offset}&limit=${limit}`),
@@ -475,7 +488,7 @@ export const api = {
     if (o.alts) qs += '&alts=1';
     if (o.host) qs += '&host=' + encodeURIComponent(o.host);
     // v1.28.33：音源仅限注册用户，必须带 Bearer（未登录会被 401 并引导登录）
-    return call('GET', qs, { auth: true });
+    return call('GET', qs, { auth: true, signal: o.signal });
   },
   /**
    * 播放卡顿上报（fire-and-forget）：服务端据此在换线时避开问题 CDN 边缘。
@@ -516,11 +529,11 @@ export const api = {
   // ---- NCM 泛化网关（阶段一：发现 / 榜单 / 曲风 / 搜索增强）----
   // 统一走 /ncm/<上游路径>。路径必须在后端登记表（backend/cm_ncm_registry.py）内，
   // 且阶段已启用；未登记返回 404，敏感路径（T3）返回 403。
-  ncm: (path, params = {}) => {
+  ncm: (path, params = {}, opts = {}) => {
     // Explicitly confirmed mutations use JSON POST, so intermediary GET caches
     // cannot replay a previous success instead of executing the operation.
     if ([1, '1', true, 'true', 'True'].includes(params.confirm)) {
-      return call('POST', `/ncm${path}`, { auth: true, body: params });
+      return call('POST', `/ncm${path}`, { auth: true, body: params, signal: opts?.signal });
     }
     const qs = Object.entries(params)
       .filter(([, v]) => v !== undefined && v !== null && v !== '')
@@ -528,7 +541,7 @@ export const api = {
       .join('&');
     // 必须带 Bearer：T1/T2 分级要拿调用者自己的 ncmbind cookie，没 token 一律 401「未登录」。
     // （T0 带了也无害——后端只对 T0 用服务端 SVIP 档并剥离身份字段。）
-    return call('GET', `/ncm${path}${qs ? `?${qs}` : ''}`, { auth: true });
+    return call('GET', `/ncm${path}${qs ? `?${qs}` : ''}`, { auth: true, signal: opts?.signal });
   },
   /**
    * 带文件的 NCM 写接口（封面/头像这类，后端白名单见 cm_ncm_gateway.UPLOAD_FIELD）。
