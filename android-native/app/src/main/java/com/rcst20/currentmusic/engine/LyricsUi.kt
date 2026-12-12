@@ -34,7 +34,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import kotlinx.coroutines.withFrameNanos
 import kotlin.math.roundToInt
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.selected
@@ -393,7 +392,7 @@ internal fun LyricPage(
                     }
                 }
             }
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = hasTimestamps && lines.isNotEmpty() && !follow,
                 enter = fadeIn(),
                 exit = fadeOut(),
