@@ -1297,7 +1297,9 @@ internal class EngineRuntime(
             tryDash && _now.value.dolby && stream.tier == "dolby" &&
                 current.track.provider == Provider.BILIBILI && !stream.dash && !current.dash ->
                 current.copy(dash = true, resolvedStream = null, fallback = "正在尝试 DASH 音轨")
-            current.requested != "auto" || current.skipDolby -> null
+            current.skipDolby -> null
+            current.requested != "auto" -> current.copy(requested = "auto", compatible = true, skipDolby = true,
+                resolvedStream = null, dash = false, fallback = "$reason，已切换兼容音质")
             else -> current.copy(skipDolby = true, resolvedStream = null, dash = false, refreshed = false, fallback = reason)
         }
         if (next != null) enqueue(next.copy(position = position), wasPlaying)
