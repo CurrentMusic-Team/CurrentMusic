@@ -1072,7 +1072,7 @@ def lyric(ncm_id, *, auto=False):
     out = []
     for idx, (t, x, words) in enumerate(parsed):
         item = {"t": t, "txt": x, "trans": trans.get(idx, ""), "roma": roma.get(idx, "")}
-        if not auto and not words and x:
+        if not auto and not yrc_raw and not words and x:
             nxt = parsed[idx + 1][0] if idx + 1 < len(parsed) else t + 5000
             words = _synth_words(x, t, nxt)
             if words:

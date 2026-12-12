@@ -2,11 +2,16 @@
 from base64 import b64decode
 import binascii
 from datetime import date
+import json
+import logging
 import re
 from urllib.parse import urlsplit
 
+import cm_db
 import cm_lddc
 from cm_ncm import _aux_for, _parse_lrc, _synth_words
+
+log = logging.getLogger("cm.qqmusic")
 
 ID = re.compile(r"[A-Za-z0-9]{1,64}")
 TYPES = {"song": "songs", "artist": "artists", "album": "albums", "playlist": "playlists"}
@@ -204,6 +209,16 @@ def _details(query, call, error):
 
 def _lyric(query, call, error):
     mid = _get_id(query, "id", error)
+    lddc_on = cm_lddc.enabled()
+    cache_key = f"qqlyric:v1:{mid}"
+    if lddc_on:
+        try:
+            cached = cm_db.cache_get(cache_key)
+            if cached:
+                return json.loads(cached)
+        except Exception:
+            pass
+
     data = _legacy(call, error, "/getLyric", {"songmid": mid, "trans": 1})
     main = _parse_lrc(_text(data.get("lyric")))
     translation = _text(data.get("trans"))
@@ -213,6 +228,41 @@ def _lyric(query, call, error):
         except (binascii.Error, UnicodeError):
             translation = ""
     trans = _aux_for(main, None, _parse_lrc(translation))
+
+    base_lines = [{"t": start, "txt": text, "trans": trans.get(i, ""), "roma": ""}
+                  for i, (start, text) in enumerate(main)]
+    texts = [(row.get("txt") or "").strip() for row in base_lines if (row.get("txt") or "").strip()]
+    instrumental = len(texts) <= 3 and any("纯音乐" in text or "instrumental" in text.lower() for text in texts)
+
+    if lddc_on and base_lines and not instrumental:
+        try:
+            songs = (_details({"ids": mid}, call, error).get("songs") or [])
+        except Exception:
+            songs = []
+        if songs:
+            try:
+                external = cm_lddc.fetch(
+                    songs[0],
+                    allow_line=False,
+                    timeout=5,
+                    auto_base={"lines": base_lines, "wordLevel": False},
+                )
+            except Exception as exc:  # noqa: BLE001
+                log.warning("QQ 歌词 LDDC 补全失败 id=%s: %s", mid, exc)
+                external = None
+            if external and external.get("wordLevel"):
+                merged = cm_lddc.merge_with_base(
+                    {"lines": base_lines, "source": "qqmusic:lrc", "isYrc": False, "wordLevel": False},
+                    external,
+                )
+                if merged:
+                    merged["lines"] = cm_lddc.finalize_lines(cm_lddc.merge_bilingual(merged["lines"]))
+                    try:
+                        cm_db.cache_set(cache_key, json.dumps(merged, ensure_ascii=False), 7 * 86400)
+                    except Exception:
+                        pass
+                    return merged
+
     lines = []
     for i, (start, text) in enumerate(main):
         end = main[i + 1][0] if i + 1 < len(main) else start + 5000
@@ -222,7 +272,13 @@ def _lyric(query, call, error):
         lines.append(row)
     cm_lddc.ensure_words(lines)
     lines = cm_lddc.finalize_lines(cm_lddc.merge_bilingual(lines))
-    return {"lines": lines, "source": "qqmusic:lrc" if lines else "none", "isYrc": False, "wordLevel": False}
+    result = {"lines": lines, "source": "qqmusic:lrc" if lines else "none", "isYrc": False, "wordLevel": False}
+    if lddc_on and lines:
+        try:
+            cm_db.cache_set(cache_key, json.dumps(result, ensure_ascii=False), max(600, cm_lddc.SYNTH_RETRY_TTL))
+        except Exception:
+            pass
+    return result
 
 
 def _album_detail(query, call, error):

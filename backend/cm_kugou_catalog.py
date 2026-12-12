@@ -7,6 +7,7 @@ import json
 import re
 
 import cm_kugou as kg
+import cm_lddc
 from cm_ncm import _parse_lrc
 
 
@@ -269,9 +270,25 @@ def _krc_lines(raw):
     # The language vectors count every timed line, including blank lines that the UI skips.
     for index, match in enumerate(timed):
         start = int(match[1])
-        words = [[start + int(offset), word] for offset, _, word in _WORD.findall(match[2])]
+        tokens = _WORD.findall(match[2])
+        words = [[start + int(offset), word] for offset, _, word in tokens]
+        word_objs = [
+            {
+                "start": start + int(offset),
+                "end": start + int(offset) + max(1, int(duration)),
+                "text": word,
+            }
+            for offset, duration, word in tokens
+        ]
         if words:
-            line = {"t": start, "txt": "".join(w[1] for w in words), "w": words, "trans": "", "roma": ""}
+            line = {
+                "t": start,
+                "txt": "".join(w[1] for w in words),
+                "w": words,
+                "words": word_objs,
+                "trans": "",
+                "roma": "",
+            }
             for field, values in aux.items():
                 line[field] = values[index]
             lines.append(line)
@@ -292,7 +309,32 @@ def lyrics(ident):
         if not lines:
             raw = _read("/lyric", {**parameters, "fmt": "lrc"}).get("decodeContent") or ""
             lines = [{"t": time, "txt": text, "trans": "", "roma": ""} for time, text in _parse_lrc(raw)]
+    lines = cm_lddc.finalize_lines(cm_lddc.merge_bilingual(lines))
     word_level = any("w" in row for row in lines)
+    if not word_level and lines and cm_lddc.enabled():
+        meta = {
+            "name": song.get("name") or "",
+            "artists": song.get("artists") or "",
+            "album": song.get("album") or "",
+            "duration": int(song.get("durationMs") or 0),
+        }
+        try:
+            external = cm_lddc.fetch(
+                meta,
+                allow_line=False,
+                timeout=5,
+                auto_base={"lines": lines, "wordLevel": False},
+            )
+        except Exception:
+            external = None
+        if external and external.get("wordLevel"):
+            merged = cm_lddc.merge_with_base(
+                {"lines": lines, "source": "kugou:lrc", "isYrc": False, "wordLevel": False},
+                external,
+            )
+            if merged:
+                merged["lines"] = cm_lddc.finalize_lines(cm_lddc.merge_bilingual(merged["lines"]))
+                return merged
     source = "kugou:krc" if word_level else "kugou:lrc" if lines else "none"
     return {"lines": lines, "source": source, "isYrc": False, "wordLevel": word_level}
 

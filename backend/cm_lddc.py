@@ -399,8 +399,14 @@ def _sanitize_words(line):
 _HAN_RE = re.compile(r"[\u3400-\u9fff]")
 _LATIN_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ]")
 _CREDIT_HINT = re.compile(
-    r"^\s*(?:作词|作詞|作曲|编曲|編曲|制作人|製作人|监制|監制|录音|錄音|混音|母带|母帶|"
-    r"和声|和聲|配唱|出品|演唱|原唱|翻唱)\s*[:：]", re.I)
+    r"^\s*(?:(?:作词|作詞|作曲|编曲|編曲|制作|製作|监制|監制|录音|錄音|混音|母带|母帶|"
+    r"和声|和聲|和音|合声|配唱|出品|演唱|原唱|翻唱|歌词|歌詞|吉他|贝斯|貝斯|鼓|"
+    r"弦乐|弦樂|键盘|鍵盤|统筹|統籌|企划|企劃|宣发|宣發|发行|發行|音乐制作|OP|SP|"
+    r"Lyricist|Composer|Arranger|Producer|Lyrics|Music|Vocal|Guitar|Bass|Drum|Mix|Master)"
+    r"[^:：\n]{0,36}"
+    r"|(?:词|詞|曲)(?:\s*[A-Za-z][A-Za-z\s/]{0,24})?)\s*[:：]",
+    re.I,
+)
 
 
 def _script_kind(text):
@@ -477,13 +483,49 @@ def merge_bilingual(lines):
     return lines
 
 
+def _sanitize_words_with_ends(line, clean, line_end):
+    """在保持 w 与 words 严格同步递增的前提下，尽可能保留原始 words 的真实结束时间。"""
+    raw_words = line.get("words")
+    real_ends = []
+    if isinstance(raw_words, list) and raw_words:
+        tokens = []
+        for item in raw_words:
+            if not isinstance(item, dict):
+                continue
+            s, e, text = item.get("start"), item.get("end"), item.get("text")
+            if isinstance(s, int) and isinstance(e, int) and isinstance(text, str):
+                tokens.append((max(0, s), max(s, e), text))
+        if tokens and "".join(x[2] for x in tokens) == (line.get("txt") or ""):
+            line_start = int(line.get("t") or 0)
+            merged = [list(tokens[0])]
+            if merged[0][0] < line_start:
+                merged[0][0] = line_start
+                merged[0][1] = max(merged[0][0], merged[0][1])
+            for s, e, text in tokens[1:]:
+                if s <= merged[-1][0]:
+                    merged[-1][1] = max(merged[-1][1], e)
+                    merged[-1][2] += text
+                else:
+                    merged.append([s, e, text])
+            if len(merged) == len(clean) and all(m[0] == c[0] and m[2] == c[1] for m, c in zip(merged, clean)):
+                real_ends = [m[1] for m in merged]
+    words = []
+    for j, (start, text) in enumerate(clean):
+        nxt = clean[j + 1][0] if j + 1 < len(clean) else max(start + 1, min(line_end, start + 800))
+        end = real_ends[j] if real_ends and real_ends[j] > start else nxt
+        if j + 1 < len(clean) and end > clean[j + 1][0]:
+            end = max(start + 1, clean[j + 1][0])
+        words.append({"start": start, "end": max(start + 1, end), "text": text})
+    return words
+
+
 def finalize_lines(lines):
     """lyric() 出口的统一清洗（官方 YRC / LDDC / 估算全部经过这里）。
 
     修三类 CMX 侧表现为「歌词错乱」的问题：
       1. 相邻行 t 相同（KRC 常把前几行全排 t=0）→ 顺次 +1ms 保证严格递增；
       2. 逐字 token 同起始 / end<=start → 合并与拉平（见 _sanitize_words）；
-      3. words 与 w 不同步 → 以清洗后的 w 重建 words。
+      3. words 与 w 不同步 → 以清洗后的 w 重建 words，同时保留真实词尾 end。
 
     制作名单（作词/作曲/母带…）**保留**：网易云 App 同样展示，消费端按普通
     歌词行渲染即可；这里不动歌词内容，只修时间轴。
@@ -501,29 +543,44 @@ def finalize_lines(lines):
             line.pop("words", None)
         else:
             line["w"] = clean
-            words = []
-            for j, (start, text) in enumerate(clean):
-                nxt = clean[j + 1][0] if j + 1 < len(clean) else max(start + 1, min(line_end, start + 800))
-                words.append({"start": start, "end": max(start + 1, nxt), "text": text})
-            line["words"] = words
+            line["words"] = _sanitize_words_with_ends(line, clean, line_end)
     return out
 
 
 def matches_lyric_text(reference, candidate):
     def lyric_keys(lines):
-        return [key for line in merge_bilingual(lines)
-                if not _CREDIT_HINT.match(line["txt"].strip())
-                and (key := _simplify(line["txt"]))]
+        out = []
+        merged = merge_bilingual(lines)
+        for idx, line in enumerate(merged):
+            txt = (line.get("txt") or "").strip()
+            if not txt or _CREDIT_HINT.match(txt):
+                continue
+            if idx == 0 and int(line.get("t") or 0) <= 1500 and " - " in txt:
+                continue
+            if key := _simplify(txt):
+                out.append(key)
+        return out
 
     # 同歌手的不同语言版本可能共享曲名、时长和制作名单。用两轨正文的有序
-    # 行匹配复核，避免仅凭一段共同的副歌或制作名单就替换整首网易云歌词。
+    # 行匹配复核，避免仅凭一段共同的副歌或制作名单就替换整首网易云歌词；
+    # 若仅因源间断句/分行不同导致行级未过半，再用有序正文字符相似度兜底复核。
     official = lyric_keys(reference)
     if not official:
         return True
     external = lyric_keys(candidate)
+    if not external:
+        return False
     alignment = SequenceMatcher(None, official, external, autojunk=False)
     matched_lines = sum(block.size for block in alignment.get_matching_blocks())
-    return matched_lines * 2 > max(len(official), len(external))
+    if matched_lines * 2 > max(len(official), len(external)):
+        return True
+    ref_text = "".join(official)
+    ext_text = "".join(external)
+    min_len = min(len(ref_text), len(ext_text))
+    max_len = max(len(ref_text), len(ext_text))
+    if min_len >= 40 and max_len > 0 and (min_len / max_len) >= 0.72:
+        return SequenceMatcher(None, ref_text, ext_text, autojunk=False).ratio() >= 0.78
+    return False
 
 
 def merge_with_base(base, external):
