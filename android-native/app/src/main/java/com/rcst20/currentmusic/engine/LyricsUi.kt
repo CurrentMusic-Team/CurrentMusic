@@ -3,6 +3,9 @@ package com.rcst20.currentmusic.engine
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -44,6 +47,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /** Lyrics are normalized in start-time order. Equal starts select the last line. */
 private fun activeLyricIndex(lines: List<LyricLine>, time: Long): Int {
@@ -142,6 +146,7 @@ internal fun LyricPage(
     val topic = if (track.provider == Provider.BILIBILI) ApiTopic.BILIBILI_LYRICS else ApiTopic.LYRICS
     val offset = request.offset
     var internalSettings by remember { mutableStateOf(false) }
+    var shareLine by remember(track.key) { mutableStateOf<Int?>(null) }
     val showSettings = { if (openSettings != null) openSettings() else internalSettings = true }
     var follow by rememberSaveable(track.key) { mutableStateOf(true) }
     val document = result.data
@@ -221,24 +226,17 @@ internal fun LyricPage(
             val reduced = LocalReducedMotion.current
             LaunchedEffect(current, follow, viewportHeightPx, lines, hasTimestamps, prefs.size, prefs.lang, reduced) {
                 if (hasTimestamps && follow && current >= 0 && viewportHeightPx > 0) {
-                    val fallbackItemHeight = with(density) {
-                        ((prefs.size.sp * 1.65f).sp.toPx() + 18.dp.toPx()).roundToInt()
+                    var target = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.index == current }
+                    if (target == null) {
+                        scroll.scrollToItem(current)
+                        target = snapshotFlow { scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.index == current } }
+                            .first { it != null }
                     }
-                    val visibleItem = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.index == current }
-                    val itemHeight = visibleItem?.size ?: fallbackItemHeight
-                    val centerOffset = (itemHeight / 2).coerceAtLeast(0)
-                    if (reduced || kotlin.math.abs(scroll.firstVisibleItemIndex - current) > 8) {
-                        scroll.scrollToItem(current, centerOffset)
-                        // Re-refine once newly laid-out item height is measured.
-                        if (visibleItem == null) {
-                            withFrameNanos { }
-                            val measured = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.index == current }?.size
-                            if (measured != null && kotlin.math.abs(measured - itemHeight) > 6) {
-                                scroll.scrollToItem(current, (measured / 2).coerceAtLeast(0))
-                            }
-                        }
-                    } else {
-                        scroll.animateScrollToItem(current, centerOffset)
+                    val item = target ?: return@LaunchedEffect
+                    val delta = item.offset + item.size / 2f - viewportHeightPx / 2f
+                    if (kotlin.math.abs(delta) > 1f) {
+                        if (reduced) scroll.scrollBy(delta)
+                        else scroll.animateScrollBy(delta, EngineMotion.decelTween(EngineMotion.DurationStandard, false))
                     }
                 }
             }
@@ -274,9 +272,9 @@ internal fun LyricPage(
                     val targetAlpha = when {
                         !hasTimestamps -> 0.88f
                         active -> 1f
-                        distance == 1 -> 0.62f
-                        distance == 2 -> 0.45f
-                        else -> 0.30f
+                        distance == 1 -> 0.78f
+                        distance == 2 -> 0.60f
+                        else -> 0.42f
                     }
                     val lineAlpha by animateFloatAsState(
                         targetValue = targetAlpha,
@@ -313,18 +311,19 @@ internal fun LyricPage(
                             selected = active
                             if (active) stateDescription = "当前歌词"
                         }
-                        .let { mod ->
-                            if (hasTimestamps) {
-                                mod.engineFocusRing(RoundedCornerShape(10.dp), ringColor = fg)
-                                    .helpClickable(topic, onClickLabel = "跳转到此句") {
+                        .engineFocusRing(RoundedCornerShape(10.dp), ringColor = fg)
+                        .combinedClickable(
+                            onClickLabel = if (hasTimestamps) "跳转到此句" else "选择歌词分享",
+                            onLongClickLabel = "分享歌词",
+                            onLongClick = { shareLine = index },
+                            onClick = {
+                                if (hasTimestamps) {
                                     val now = model.now.value
                                     if (now.track?.key == track.key && now.connected && now.knownDuration() > 0 &&
-                                        model.seek((line.start - offset).coerceAtLeast(0))) {
-                                        follow = true
-                                    }
-                                }
-                            } else mod.apiHelp(topic)
-                        }
+                                        model.seek((line.start - offset).coerceAtLeast(0))) follow = true
+                                } else shareLine = index
+                            }
+                        )
                         .padding(vertical = 4.dp)
 
                     Column(
@@ -349,7 +348,7 @@ internal fun LyricPage(
                                 lineHeight = ((prefs.size.sp - 3f).coerceAtLeast(12f) * 1.40f).sp,
                                 fontWeight = FontWeight.Medium,
                                 textAlign = TextAlign.Center,
-                                color = fg.copy(alpha = if (active) 0.82f else 0.62f)
+                                color = fg.copy(alpha = if (active) 0.92f else 0.82f)
                             )
                         }
                     }
@@ -422,6 +421,9 @@ internal fun LyricPage(
     }
     if (internalSettings) {
         LyricSettingsDialog(track, request, prefs, document) { internalSettings = false }
+    }
+    shareLine?.let { index ->
+        LyricShareSheet(track, lines, index) { shareLine = null }
     }
 }
 

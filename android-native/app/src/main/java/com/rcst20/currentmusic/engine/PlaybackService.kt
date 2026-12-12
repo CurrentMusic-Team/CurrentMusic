@@ -105,6 +105,17 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         val runtime = (application as EngineApplication).runtime
         val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioRenderers(
+                context: Context, extensionRendererMode: Int,
+                mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+                enableDecoderFallback: Boolean, audioSink: AudioSink,
+                eventHandler: android.os.Handler, eventListener: androidx.media3.exoplayer.audio.AudioRendererEventListener,
+                out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>
+            ) {
+                super.buildAudioRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
+                    audioSink, eventHandler, eventListener, out)
+                if (NativeSpatial.AVAILABLE) out.add(SpatialAudioRenderer(eventHandler, eventListener, audioSink))
+            }
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
@@ -123,7 +134,10 @@ class PlaybackService : MediaSessionService() {
             .setConnectTimeoutMs(12_000)
             .setReadTimeoutMs(15_000)
             .setAllowCrossProtocolRedirects(false)
-        val sources = DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http))
+        val extractors = androidx.media3.extractor.ExtractorsFactory {
+            arrayOf(Av3aExtractor(), *androidx.media3.extractor.DefaultExtractorsFactory().createExtractors())
+        }
+        val sources = DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http), extractors)
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(sources)
             .setAudioAttributes(AudioAttributes.DEFAULT, true)

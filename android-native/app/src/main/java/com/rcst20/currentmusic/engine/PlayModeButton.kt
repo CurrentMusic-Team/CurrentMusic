@@ -20,7 +20,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-/** Long press is an action menu; help remains available inside it and to accessibility services. */
+/** One mode button: cycle on tap, toggle intelligent continuation on long press. */
 @Composable
 internal fun PlayModeButton(
     state: QueueState,
@@ -42,10 +42,14 @@ internal fun PlayModeButton(
     val iconSize = if (!label && !showHeartOnIcon) 22.dp else 24.dp
     val boxSize = if (!label && !showHeartOnIcon) 44.dp else 48.dp
     Row(Modifier.heightIn(min = boxSize).clip(CircleShape).combinedClickable(
-        role = Role.Button, onClick = model::cycleMode, onLongClick = { menu = true })
+        role = Role.Button, onClick = model::cycleMode,
+        onLongClickLabel = "切换心动模式",
+        onLongClick = { if (!state.heartBusy) model.setHeart(!state.heart) })
         .semantics {
-            contentDescription = "$title，长按管理心动模式"
-            customActions = listOf(CustomAccessibilityAction("管理心动模式") { menu = true; true },
+            contentDescription = "$title，长按切换心动模式"
+            customActions = listOf(CustomAccessibilityAction("切换心动模式") {
+                if (!state.heartBusy) model.setHeart(!state.heart); true
+            }, CustomAccessibilityAction("选择播放顺序") { menu = true; true },
                 CustomAccessibilityAction("如何调用它？") { context.openApiDocs(ApiTopic.HEART); true })
         }.padding(horizontal = if (label) 12.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -67,6 +71,7 @@ internal fun PlayModeButton(
                 ListItem(headlineContent = { Text(mode.label) }, leadingContent = { Icon(painterResource(mode.icon), null) },
                     trailingContent = { if (mode == state.mode) RadioButton(true, null) },
                     modifier = Modifier.helpClickable(ApiTopic.QUEUE) {
+                        if (state.heart) model.setHeart(false)
                         model.setMode(mode)
                         menu = false
                     })

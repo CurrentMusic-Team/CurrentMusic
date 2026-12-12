@@ -55,7 +55,7 @@ internal class PlayerAppearance(context: Context) {
         const val DEFAULT_GLOW_AMPLITUDE = 0.50f
         const val DEFAULT_GLOW_SENSITIVITY = 0.75f
         const val DEFAULT_GLOW_OPACITY = 0.45f
-        const val DEFAULT_GLOW_CENTER_Y = 0.46f
+        const val DEFAULT_GLOW_CENTER_Y = 0.50f
         const val MIN_GLOW_SCALE = 0.10f
         const val MAX_GLOW_SCALE = 1.00f
         const val MIN_GLOW_CENTER_Y = 0.25f
@@ -73,6 +73,7 @@ internal class PlayerAppearance(context: Context) {
     var glowAmplitude by mutableFloatStateOf(preferences.getFloat("player_glow_amplitude", DEFAULT_GLOW_AMPLITUDE).coerceIn(MIN_GLOW_SCALE, MAX_GLOW_SCALE)); private set
     var glowSensitivity by mutableFloatStateOf(preferences.getFloat("player_glow_sensitivity", DEFAULT_GLOW_SENSITIVITY).coerceIn(MIN_GLOW_SCALE, MAX_GLOW_SCALE)); private set
     var glowOpacity by mutableFloatStateOf(preferences.getFloat("player_glow_opacity", DEFAULT_GLOW_OPACITY).coerceIn(MIN_GLOW_SCALE, MAX_GLOW_SCALE)); private set
+    var glowCenterX by mutableFloatStateOf(preferences.getFloat("player_glow_center_x", 0.5f).coerceIn(0.05f, 0.95f)); private set
     var glowCenterY by mutableFloatStateOf(preferences.getFloat("player_glow_center_y", DEFAULT_GLOW_CENTER_Y).coerceIn(MIN_GLOW_CENTER_Y, MAX_GLOW_CENTER_Y)); private set
     fun mode(value: PlayerBackdrop) { mode = value; preferences.edit().putString("player_background", value.name).apply() }
     fun blur(value: Float) { blur = value.coerceIn(0f, 100f); preferences.edit().putFloat("player_blur", blur).apply() }
@@ -91,6 +92,10 @@ internal class PlayerAppearance(context: Context) {
         glowOpacity = value.coerceIn(MIN_GLOW_SCALE, MAX_GLOW_SCALE)
         preferences.edit().putFloat("player_glow_opacity", glowOpacity).apply()
     }
+    fun glowCenterX(value: Float) {
+        glowCenterX = value.coerceIn(0.05f, 0.95f)
+        preferences.edit().putFloat("player_glow_center_x", glowCenterX).apply()
+    }
     fun glowCenterY(value: Float) {
         glowCenterY = value.coerceIn(MIN_GLOW_CENTER_Y, MAX_GLOW_CENTER_Y)
         preferences.edit().putFloat("player_glow_center_y", glowCenterY).apply()
@@ -100,12 +105,14 @@ internal class PlayerAppearance(context: Context) {
         glowAmplitude = DEFAULT_GLOW_AMPLITUDE
         glowSensitivity = DEFAULT_GLOW_SENSITIVITY
         glowOpacity = DEFAULT_GLOW_OPACITY
+        glowCenterX = 0.5f
         glowCenterY = DEFAULT_GLOW_CENTER_Y
         preferences.edit()
             .putBoolean("player_glow_enabled", DEFAULT_GLOW_ENABLED)
             .putFloat("player_glow_amplitude", DEFAULT_GLOW_AMPLITUDE)
             .putFloat("player_glow_sensitivity", DEFAULT_GLOW_SENSITIVITY)
             .putFloat("player_glow_opacity", DEFAULT_GLOW_OPACITY)
+            .putFloat("player_glow_center_x", 0.5f)
             .putFloat("player_glow_center_y", DEFAULT_GLOW_CENTER_Y)
             .apply()
     }
@@ -245,6 +252,7 @@ internal fun BoxScope.PlayerBackground(
                 amplitude = appearance.glowAmplitude,
                 sensitivity = appearance.glowSensitivity,
                 opacity = appearance.glowOpacity,
+                centerX = appearance.glowCenterX,
                 centerY = appearance.glowCenterY,
                 reducedMotion = reducedMotion,
                 suppressMotion = suppressAmbientMotion
@@ -319,6 +327,7 @@ internal fun BoxScope.PlayerBackground(
                 amplitude = appearance.glowAmplitude,
                 sensitivity = appearance.glowSensitivity,
                 opacity = appearance.glowOpacity,
+                centerX = appearance.glowCenterX,
                 centerY = appearance.glowCenterY,
                 reducedMotion = reducedMotion,
                 suppressMotion = suppressAmbientMotion
@@ -358,7 +367,8 @@ internal fun BoxScope.PlayerBackground(
             amplitude = appearance.glowAmplitude,
             sensitivity = appearance.glowSensitivity,
             opacity = appearance.glowOpacity,
-            centerY = appearance.glowCenterY,
+            centerX = appearance.glowCenterX,
+                centerY = appearance.glowCenterY,
             reducedMotion = reducedMotion,
             suppressMotion = suppressAmbientMotion
         )
@@ -414,6 +424,7 @@ private fun BoxScope.ReactiveCircularGlow(
     amplitude: Float,
     sensitivity: Float,
     opacity: Float,
+    centerX: Float,
     centerY: Float,
     reducedMotion: Boolean,
     suppressMotion: Boolean
@@ -628,11 +639,7 @@ private fun BoxScope.ReactiveCircularGlow(
         val frameTick = state.tick
         val minDim = size.minDimension
         val cy = centerY.coerceIn(PlayerAppearance.MIN_GLOW_CENTER_Y, PlayerAppearance.MAX_GLOW_CENTER_Y)
-        val focal = if (size.height >= size.width) {
-            Offset(size.width * 0.50f, size.height * cy)
-        } else {
-            Offset(size.width * 0.28f, size.height * cy)
-        }
+        val focal = Offset(size.width * centerX.coerceIn(0.05f, 0.95f), size.height * cy)
 
         val loud = state.loudness
         val subBass = state.subBass
@@ -883,11 +890,18 @@ internal fun PlayerBackgroundSheet(appearance: PlayerAppearance, close: () -> Un
                 Slider(appearance.glowOpacity, appearance::glowOpacity,
                     valueRange = PlayerAppearance.MIN_GLOW_SCALE..PlayerAppearance.MAX_GLOW_SCALE,
                     enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND))
-                Text("律动中心位置 · ${(appearance.glowCenterY * 100).roundToInt()}%")
+                Text("水平位置 · ${(appearance.glowCenterX * 100).roundToInt()}%")
+                Slider(appearance.glowCenterX, appearance::glowCenterX,
+                    valueRange = 0.05f..0.95f,
+                    enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND))
+                Text("垂直位置 · ${(appearance.glowCenterY * 100).roundToInt()}%")
                 Slider(appearance.glowCenterY, appearance::glowCenterY,
                     valueRange = PlayerAppearance.MIN_GLOW_CENTER_Y..PlayerAppearance.MAX_GLOW_CENTER_Y,
                     enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND))
-                if (abs(appearance.glowAmplitude - PlayerAppearance.DEFAULT_GLOW_AMPLITUDE) > 0.005f ||
+                TextButton(onClick = { appearance.glowCenterX(0.5f); appearance.glowCenterY(0.5f) }, enabled = !busy) {
+                    Text("恢复屏幕居中")
+                }
+                if (abs(appearance.glowCenterX - 0.5f) > 0.005f || abs(appearance.glowAmplitude - PlayerAppearance.DEFAULT_GLOW_AMPLITUDE) > 0.005f ||
                     abs(appearance.glowSensitivity - PlayerAppearance.DEFAULT_GLOW_SENSITIVITY) > 0.005f ||
                     abs(appearance.glowOpacity - PlayerAppearance.DEFAULT_GLOW_OPACITY) > 0.005f ||
                     abs(appearance.glowCenterY - PlayerAppearance.DEFAULT_GLOW_CENTER_Y) > 0.005f) {

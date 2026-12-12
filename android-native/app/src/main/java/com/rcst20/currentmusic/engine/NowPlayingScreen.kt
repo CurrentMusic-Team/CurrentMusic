@@ -51,7 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private enum class PlayerSheet { OPTIONS, QUALITY, QUEUE, SLEEP, BACKGROUND, LYRICS }
+private enum class PlayerSheet { OPTIONS, QUALITY, QUEUE, SLEEP, BACKGROUND, LYRICS, COMMENTS }
 
 @Composable
 internal fun NowPlayingScreen(
@@ -116,7 +116,7 @@ internal fun NowPlayingScreen(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val screenWidth = maxWidth
             val screenHeight = maxHeight
-            val split = screenWidth >= 600.dp
+            val split = screenWidth >= 600.dp && screenHeight >= 320.dp
             val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
             val reduced = LocalReducedMotion.current
             PlayerBackground(
@@ -200,12 +200,12 @@ internal fun NowPlayingScreen(
 
                 if (split) {
                     Row(
-                        Modifier.fillMaxWidth().weight(1f).padding(bottom = 12.dp),
+                        Modifier.fillMaxWidth().weight(1f).padding(bottom = 24.dp),
                         horizontalArrangement = Arrangement.spacedBy(margin),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
-                            Modifier.weight(1f).widthIn(max = 430.dp).heightIn(max = 780.dp).fillMaxHeight(),
+                            Modifier.weight(1f).widthIn(max = 520.dp).heightIn(max = 780.dp).fillMaxHeight(),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -225,6 +225,7 @@ internal fun NowPlayingScreen(
                                 login = login,
                                 onActions = { actions(track) },
                                 onOpenQueue = { sheet = PlayerSheet.QUEUE },
+                                onOpenComments = { sheet = PlayerSheet.COMMENTS },
                                 onOpenSleep = { sheet = PlayerSheet.SLEEP },
                                 onSecondaryTap = null,
                                 pagerPage = 0,
@@ -237,7 +238,9 @@ internal fun NowPlayingScreen(
                                 immersive = immersiveStage
                             )
                         }
-                        Box(Modifier.weight(1.1f).fillMaxHeight().padding(vertical = 8.dp)) {
+                        Box(Modifier.weight(1.1f).fillMaxHeight().padding(vertical = 8.dp)
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(if (immersiveStage) Color.Black.copy(alpha = 0.12f) else Color.Transparent)) {
                             key(track.key) {
                                 LyricPage(track, position, model, lyricRequest, document, lyricPrefs) {
                                     sheet = PlayerSheet.LYRICS
@@ -350,6 +353,7 @@ internal fun NowPlayingScreen(
                         login = login,
                         onActions = { actions(track) },
                         onOpenQueue = { sheet = PlayerSheet.QUEUE },
+                                onOpenComments = { sheet = PlayerSheet.COMMENTS },
                         onOpenSleep = { sheet = PlayerSheet.SLEEP },
                         onSecondaryTap = {
                             val target = if (pagerState.currentPage == 0) 1 else 0
@@ -369,6 +373,7 @@ internal fun NowPlayingScreen(
             }
 
             when (sheet) {
+                PlayerSheet.COMMENTS -> MusicCommentsSheet(track, model, account, login) { sheet = null }
                 PlayerSheet.OPTIONS -> GlassSheet(onDismissRequest = { sheet = null }) {
                     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                         Text(track.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(20.dp))
@@ -542,7 +547,7 @@ private fun WebCoverPane(
             val artSize = minOf(maxWidth * 0.84f, (maxHeight - 92.dp).coerceAtLeast(120.dp), 344.dp)
             Column(
                 Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceEvenly,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(
@@ -593,6 +598,7 @@ private fun WebPlayerDock(
     login: () -> Unit,
     onActions: () -> Unit,
     onOpenQueue: () -> Unit,
+    onOpenComments: () -> Unit,
     onOpenSleep: () -> Unit,
     onSecondaryTap: (() -> Unit)?,
     pagerPage: Int,
@@ -733,34 +739,12 @@ private fun WebPlayerDock(
             ) {
                 Icon(painterResource(R.drawable.ic_add), "添加到歌单与更多操作", Modifier.size(22.dp))
             }
-            PlayModeButton(queue, model, immersive = immersive, showHeartOnIcon = false)
-            val heartTint = if (queue.heart) Color(0xFFFF5E7E) else fg.copy(alpha = 0.86f)
-            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                IconButton(
-                    onClick = { if (!queue.heartBusy) model.setHeart(!queue.heart) },
-                    colors = IconButtonDefaults.iconButtonColors(contentColor = heartTint),
-                    modifier = Modifier
-                        .size(44.dp)
-                        .engineFocusRing(CircleShape, ringColor = fg)
-                        .clip(CircleShape)
-                        .background(if (queue.heart) Color(0xFFFF5E7E).copy(alpha = 0.16f) else Color.Transparent)
-                        .apiHelp(ApiTopic.HEART)
-                ) {
-                    if (queue.heartBusy) {
-                        CircularProgressIndicator(
-                            Modifier.size(20.dp),
-                            color = Color(0xFFFF5E7E),
-                            strokeWidth = 1.8.dp
-                        )
-                    } else {
-                        Icon(
-                            painterResource(R.drawable.ic_sparkles),
-                            if (queue.heart) "心动模式已开启，点击关闭" else "开启心动模式",
-                            Modifier.size(22.dp)
-                        )
-                    }
-                }
-            }
+            PlayModeButton(queue, model, immersive = immersive)
+            if (track.provider == Provider.NETEASE) IconButton(
+                onClick = onOpenComments,
+                colors = IconButtonDefaults.iconButtonColors(contentColor = fg),
+                modifier = Modifier.size(44.dp).engineFocusRing(CircleShape, ringColor = fg)
+            ) { Icon(painterResource(R.drawable.ic_messages), "网易云音乐评论", Modifier.size(22.dp)) }
             if (chorusSegments.isNotEmpty()) {
                 val nextChorus = chorusSegments.firstOrNull { it.end > position.value } ?: chorusSegments.first()
                 IconButton(
@@ -823,11 +807,11 @@ private fun QualitySheet(now: NowPlaying, track: Track, model: EngineViewModel, 
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             }
             items(listOf("auto") + track.provider.tiers) { tier ->
-                val available = tier != "vivid" && (tier != "dolby" || now.dolby)
+                val available = (tier != "vivid" || NativeSpatial.AVAILABLE) && (tier != "dolby" || now.dolby || NativeSpatial.AVAILABLE)
                 val selected = now.requested == tier
                 val detail = when {
-                    tier == "vivid" -> "本版本暂不支持臻音解码"
-                    tier == "dolby" && !now.dolby -> "当前输出设备不支持"
+                    tier == "vivid" -> if (NativeSpatial.AVAILABLE) "软件双耳渲染 · 首次准备可能较久" else "此设备无可用解码器"
+                    tier == "dolby" && !now.dolby -> if (NativeSpatial.AVAILABLE) "软件双耳渲染" else "当前输出设备不支持"
                     tier == "auto" -> "按音源与设备能力选择"
                     selected -> "已选择"
                     else -> ""

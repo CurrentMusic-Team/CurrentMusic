@@ -195,3 +195,9 @@ be imported without installing the Qt GUI stack.
   通过独立 rootless Podman 服务运行，仅供服务端检索公开 B 站目录；不复制其源码或打包进 APK。
   官方镜像固定为 `docker.io/searxng/searxng@sha256:649ac027b32c7175cd21f7dfb52d2aac208a4366d8fdb5df9861320b8c377581`。
 - Podman，Apache-2.0，https://github.com/containers/podman ，仅为部署运行时，不打包进 APK。
+
+## OpenCM 原生空间音频
+
+- OpenJOC `eb8b5f5bd6f2701ba79cb5797ffd9f32c3c7f279`（Apache-2.0）及 SADIE II D1/KU100、D2/KEMAR HRTF 资源（University of York，Apache-2.0），用于 Media3 软件双耳渲染；原生库仅在 CI 构建。完整许可和数据署名随 APK 保存于 `android-native/app/src/main/assets/licenses/`。软件渲染不声称 Dolby 认证或与平台渲染器等价。
+- avs3a-rust `c3dee09e746ce35fef288ce185007f69f9aec14d`（MIT），及 rustfft（MIT OR Apache-2.0）、wide（Zlib OR Apache-2.0 OR MIT）、rayon（MIT OR Apache-2.0），用于 AV3A 解码。规范模型和查找表不包含在源码或 APK 中，由用户设备经校验后从独立配置的服务器资源获取。
+- jni 0.21.1（MIT OR Apache-2.0）提供 JNI 绑定。原生适配代码和构建信息见 `android-native/spatial/README.md`。
