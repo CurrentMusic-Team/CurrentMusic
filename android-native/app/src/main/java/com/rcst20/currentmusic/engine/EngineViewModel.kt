@@ -30,7 +30,7 @@ internal class EngineViewModel(app: Application) : AndroidViewModel(app) {
     val account = runtime.account
     val catalog = runtime.catalog
     val now = runtime.now
-    val spectrum = runtime.spectrum
+    val audioAnalyzer = runtime.spectrumProcessor
     val chorus = runtime.chorus
     val qq = runtime.qq
     val queueState = runtime.queueState

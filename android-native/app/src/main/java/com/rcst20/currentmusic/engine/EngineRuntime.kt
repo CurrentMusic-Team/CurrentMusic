@@ -70,7 +70,6 @@ internal class EngineRuntime(
     private val _now = MutableStateFlow(NowPlaying())
     val now = _now.asStateFlow()
     internal val spectrumProcessor = SpectrumAudioProcessor()
-    val spectrum = spectrumProcessor.bands
     private val _currentLyrics = MutableStateFlow<LyricDocument?>(null)
     val currentLyrics = _currentLyrics.asStateFlow()
     private var currentLyricsTrackKey: String? = null
@@ -1134,6 +1133,7 @@ internal class EngineRuntime(
             _queueState.value.tracks.size, _queueState.value.index, _queueState.value.mode, _queueState.value.heart
         )
         if (signature != sessionSignature) { sessionSignature = signature; notifySession() }
+        spectrumProcessor.onPlayStateChanged(media.isPlaying)
         if (!media.isPlaying) spectrumProcessor.clearLevels()
         syncDesktopLyrics()
     }

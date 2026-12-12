@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -157,7 +158,7 @@ internal fun BoxScope.PlayerBackground(
     track: Track,
     playing: Boolean,
     appearance: PlayerAppearance,
-    spectrum: FloatArray = FloatArray(12)
+    analyzer: SpectrumAudioProcessor? = null
 ) {
     val colors = MaterialTheme.colorScheme
     val glass = LocalGlassEnabled.current
@@ -181,7 +182,7 @@ internal fun BoxScope.PlayerBackground(
         Box(Modifier.matchParentSize().background(colors.background))
         ReactiveCircularGlow(
             palette = palette,
-            spectrum = spectrum,
+            analyzer = analyzer,
             playing = playing,
             speed = appearance.speed,
             intensity = if (darkTheme) 0.72f else 0.52f
@@ -246,7 +247,7 @@ internal fun BoxScope.PlayerBackground(
         )
         ReactiveCircularGlow(
             palette = palette,
-            spectrum = spectrum,
+            analyzer = analyzer,
             playing = playing,
             speed = appearance.speed,
             intensity = 1f
@@ -277,35 +278,37 @@ internal fun BoxScope.PlayerBackground(
     )
     ReactiveCircularGlow(
         palette = palette,
-        spectrum = spectrum,
+        analyzer = analyzer,
         playing = playing,
         speed = appearance.speed,
         intensity = 1f
     )
 }
 
+private const val POLAR_POINTS = 24
+
 private class CircularGlowState {
-    var bass = 0f
+    val sample = AudioVisualSample()
+    val smoothedBands = FloatArray(SpectrumAudioProcessor.BAND_COUNT)
+    var loudness = 0f
+    var subBass = 0f
     var mid = 0f
     var high = 0f
-    var punch = 0f
+    var kickPunch = 0f
     var activeFactor = 0f
     var orbitPhase = 0f
 
-    var bassFloor = 0.25f
-    var bassCeil = 0.65f
-    var midFloor = 0.22f
-    var midCeil = 0.60f
-    var highFloor = 0.16f
-    var highCeil = 0.55f
-
-    var avgBass = 0f
-    var avgTotal = 0f
+    var avgSubBass = 0f
     var waveCooldown = 0f
 
-    val waveProgress = FloatArray(3)
-    val waveStrength = FloatArray(3)
-    val waveHueMix = FloatArray(3)
+    val waveProgress = FloatArray(2)
+    val waveStrength = FloatArray(2)
+    val waveHueMix = FloatArray(2)
+
+    val polarX = FloatArray(POLAR_POINTS)
+    val polarY = FloatArray(POLAR_POINTS)
+    val outerPolarPath = Path()
+    val innerPolarPath = Path()
 
     var tick by mutableLongStateOf(0L)
 }
@@ -313,17 +316,16 @@ private class CircularGlowState {
 @Composable
 private fun BoxScope.ReactiveCircularGlow(
     palette: Pair<Color, Color>?,
-    spectrum: FloatArray,
+    analyzer: SpectrumAudioProcessor?,
     playing: Boolean,
     speed: Float,
     intensity: Float
 ) {
     val state = remember { CircularGlowState() }
-    val latestSpectrum by rememberUpdatedState(spectrum)
     val latestPlaying by rememberUpdatedState(playing)
     val animatorsEnabled = ValueAnimator.areAnimatorsEnabled()
 
-    LaunchedEffect(playing, animatorsEnabled, speed) {
+    LaunchedEffect(playing, analyzer, animatorsEnabled, speed) {
         if (!animatorsEnabled) {
             state.activeFactor = if (playing) 1f else 0f
             state.tick++
@@ -335,101 +337,83 @@ private fun BoxScope.ReactiveCircularGlow(
                 val dt = if (lastNs == 0L) 0.016f else ((frameNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNs = frameNs
                 val isPlaying = latestPlaying
-                val spec = latestSpectrum
+                val hasAudio = isPlaying && analyzer != null && analyzer.sampleAtPlayhead(state.sample, playingHint = true)
 
-                val rawBass = if (isPlaying) {
-                    val b0 = spec.getOrElse(0) { 0f }
-                    val b1 = spec.getOrElse(1) { 0f }
-                    val b2 = spec.getOrElse(2) { 0f }
-                    (maxOf(b0, b1, b2) * 0.60f + (b0 * 0.45f + b1 * 0.35f + b2 * 0.20f) * 0.40f).coerceIn(0f, 1f)
-                } else 0f
-                val rawMid = if (isPlaying) {
-                    val m0 = spec.getOrElse(3) { 0f }
-                    val m1 = spec.getOrElse(4) { 0f }
-                    val m2 = spec.getOrElse(5) { 0f }
-                    val m3 = spec.getOrElse(6) { 0f }
-                    (maxOf(m0, m1, m2, m3) * 0.55f + ((m0 + m1 + m2 + m3) / 4f) * 0.45f).coerceIn(0f, 1f)
-                } else 0f
-                val rawHigh = if (isPlaying) {
-                    val h0 = spec.getOrElse(7) { 0f }
-                    val h1 = spec.getOrElse(8) { 0f }
-                    val h2 = spec.getOrElse(9) { 0f }
-                    val h3 = spec.getOrElse(10) { 0f }
-                    val h4 = spec.getOrElse(11) { 0f }
-                    (maxOf(h0, h1, h2, h3, h4) * 0.55f + ((h0 + h1 + h2 + h3 + h4) / 5f) * 0.45f).coerceIn(0f, 1f)
-                } else 0f
-                val rawTotal = (rawBass * 0.46f + rawMid * 0.34f + rawHigh * 0.20f).coerceIn(0f, 1f)
-                val gate = (rawTotal / 0.16f).coerceIn(0f, 1f)
+                val targetLoudness = if (hasAudio) state.sample.loudness else 0f
+                state.loudness += (targetLoudness - state.loudness) *
+                    (dt * if (targetLoudness > state.loudness) 26f else 6.5f).coerceAtMost(1f)
 
-                if (isPlaying && rawTotal > 0.04f) {
-                    state.bassFloor += (rawBass - state.bassFloor) * (dt * if (rawBass < state.bassFloor) 2.5f else 0.18f).coerceAtMost(1f)
-                    state.bassCeil += (rawBass - state.bassCeil) * (dt * if (rawBass > state.bassCeil) 3.5f else 0.22f).coerceAtMost(1f)
-                    state.midFloor += (rawMid - state.midFloor) * (dt * if (rawMid < state.midFloor) 2.5f else 0.18f).coerceAtMost(1f)
-                    state.midCeil += (rawMid - state.midCeil) * (dt * if (rawMid > state.midCeil) 3.5f else 0.22f).coerceAtMost(1f)
-                    state.highFloor += (rawHigh - state.highFloor) * (dt * if (rawHigh < state.highFloor) 2.5f else 0.18f).coerceAtMost(1f)
-                    state.highCeil += (rawHigh - state.highCeil) * (dt * if (rawHigh > state.highCeil) 3.5f else 0.22f).coerceAtMost(1f)
+                for (b in 0 until SpectrumAudioProcessor.BAND_COUNT) {
+                    val target = if (hasAudio) state.sample.bands[b] else 0f
+                    val rate = if (target > state.smoothedBands[b]) 30f else 8.5f
+                    state.smoothedBands[b] += (target - state.smoothedBands[b]) * (dt * rate).coerceAtMost(1f)
                 }
 
-                fun shape(value: Float, floor: Float, ceil: Float): Float {
-                    val span = (ceil - floor).coerceAtLeast(0.18f)
-                    val norm = (((value - floor) / span) * gate).coerceIn(0f, 1f)
-                    return norm * norm * 0.35f + norm * 0.65f
-                }
+                val targetSubBass = if (hasAudio) {
+                    val b0 = state.sample.bands[0]
+                    val b1 = state.sample.bands[1]
+                    val b2 = state.sample.bands[2]
+                    (maxOf(b0, b1, b2) * 0.65f + (b0 * 0.45f + b1 * 0.35f + b2 * 0.20f) * 0.35f).coerceIn(0f, 1f)
+                } else 0f
+                val targetMid = if (hasAudio) {
+                    ((state.sample.bands[3] + state.sample.bands[4] + state.sample.bands[5] + state.sample.bands[6]) / 4f).coerceIn(0f, 1f)
+                } else 0f
+                val targetHigh = if (hasAudio) {
+                    ((state.sample.bands[7] + state.sample.bands[8] + state.sample.bands[9] + state.sample.bands[10] + state.sample.bands[11]) / 5f).coerceIn(0f, 1f)
+                } else 0f
 
-                val targetBass = if (isPlaying) shape(rawBass, state.bassFloor, state.bassCeil) else 0f
-                val targetMid = if (isPlaying) shape(rawMid, state.midFloor, state.midCeil) else 0f
-                val targetHigh = if (isPlaying) shape(rawHigh, state.highFloor, state.highCeil) else 0f
+                state.subBass += (targetSubBass - state.subBass) *
+                    (dt * if (targetSubBass > state.subBass) 36f else 8f).coerceAtMost(1f)
+                state.mid += (targetMid - state.mid) *
+                    (dt * if (targetMid > state.mid) 24f else 7.5f).coerceAtMost(1f)
+                state.high += (targetHigh - state.high) *
+                    (dt * if (targetHigh > state.high) 26f else 8.5f).coerceAtMost(1f)
 
-                val bassFlux = (rawBass - state.avgBass).coerceAtLeast(0f)
-                val totalFlux = (rawTotal - state.avgTotal).coerceAtLeast(0f)
-                val avgAlpha = (dt * 3.2f).coerceAtMost(1f)
-                state.avgBass += (rawBass - state.avgBass) * avgAlpha
-                state.avgTotal += (rawTotal - state.avgTotal) * avgAlpha
-
-                val instantPunch = if (isPlaying) ((bassFlux * 4.5f + totalFlux * 3.0f) * gate).coerceIn(0f, 1f) else 0f
-                state.punch += (instantPunch - state.punch) * (dt * if (instantPunch > state.punch) 28f else 4.5f).coerceAtMost(1f)
-
-                state.bass += (targetBass - state.bass) * (dt * if (targetBass > state.bass) 20f else 6.5f).coerceAtMost(1f)
-                state.mid += (targetMid - state.mid) * (dt * if (targetMid > state.mid) 18f else 6.8f).coerceAtMost(1f)
-                state.high += (targetHigh - state.high) * (dt * if (targetHigh > state.high) 20f else 7.5f).coerceAtMost(1f)
+                // Exact-playhead kick transient onset detection (~18 ms attack, ~180 ms release)
+                val kickFlux = if (hasAudio) (targetSubBass - state.avgSubBass).coerceAtLeast(0f) else 0f
+                state.avgSubBass += (targetSubBass - state.avgSubBass) * (dt * 4.2f).coerceAtMost(1f)
+                val instantKick = if (hasAudio) (kickFlux * 4.8f * (0.4f + targetLoudness * 0.6f)).coerceIn(0f, 1f) else 0f
+                state.kickPunch += (instantKick - state.kickPunch) *
+                    (dt * if (instantKick > state.kickPunch) 55f else 5.5f).coerceAtMost(1f)
 
                 val targetActive = if (isPlaying) 1f else 0f
-                state.activeFactor += (targetActive - state.activeFactor) * (dt * if (isPlaying) 5.5f else 1.7f).coerceAtMost(1f)
+                state.activeFactor += (targetActive - state.activeFactor) *
+                    (dt * if (isPlaying) 6f else 2f).coerceAtMost(1f)
 
                 if (isPlaying) {
-                    state.orbitPhase = (state.orbitPhase + dt / 8.5f * speed * (1f + state.mid * 0.55f)) % 1f
+                    state.orbitPhase = (state.orbitPhase + dt / 11f * speed * (0.65f + state.loudness * 0.70f)) % 1f
                 }
 
                 state.waveCooldown = (state.waveCooldown - dt).coerceAtLeast(0f)
-                if (isPlaying && state.waveCooldown <= 0f && gate > 0.25f && (bassFlux > 0.055f || totalFlux > 0.065f)) {
+                if (hasAudio && state.waveCooldown <= 0f && kickFlux > 0.06f && targetSubBass > 0.22f && targetLoudness > 0.14f) {
                     var slot = -1
-                    var maxProgress = -1f
+                    var oldest = -1f
                     for (i in state.waveProgress.indices) {
                         val p = state.waveProgress[i]
                         if (p <= 0f) {
                             slot = i
                             break
                         }
-                        if (p > maxProgress) {
-                            maxProgress = p
+                        if (p > oldest) {
+                            oldest = p
                             slot = i
                         }
                     }
                     if (slot >= 0) {
                         state.waveProgress[slot] = 0.001f
-                        state.waveStrength[slot] = (0.45f + instantPunch * 0.55f).coerceIn(0.35f, 1f)
-                        state.waveHueMix[slot] = (rawMid - rawBass + 0.5f).coerceIn(0f, 1f)
-                        state.waveCooldown = 0.21f
+                        state.waveStrength[slot] = (0.40f + instantKick * 0.60f).coerceIn(0.30f, 1f)
+                        state.waveHueMix[slot] = (targetMid - targetSubBass + 0.5f).coerceIn(0f, 1f)
+                        state.waveCooldown = 0.22f
                     }
                 }
+
                 var anyWaveActive = false
                 for (i in state.waveProgress.indices) {
                     val p = state.waveProgress[i]
                     if (p > 0f) {
-                        val next = p + dt * 1.25f
-                        if (next >= 1f) {
-                            state.waveProgress[i] = 0f
-                        } else {
+                        val next = p + dt * 1.45f
+                        if (next >= 1f) state.waveProgress[i] = 0f
+                        else {
                             state.waveProgress[i] = next
                             anyWaveActive = true
                         }
@@ -437,7 +421,7 @@ private fun BoxScope.ReactiveCircularGlow(
                 }
 
                 state.tick++
-                !isPlaying && state.activeFactor < 0.004f && state.punch < 0.004f && !anyWaveActive
+                !isPlaying && state.activeFactor < 0.004f && state.loudness < 0.004f && state.kickPunch < 0.004f && !anyWaveActive
             }
             if (shouldStop) break
         }
@@ -445,8 +429,8 @@ private fun BoxScope.ReactiveCircularGlow(
 
     val c1 = liftGlowColor(palette?.first ?: Color(0xFF4C80FF))
     val c2 = liftGlowColor(palette?.second ?: Color(0xFF8B5CF6))
-    val c3 = lerp(c1, c2, 0.55f)
-    val coronaHighlight = lerp(c1, Color.White, 0.38f)
+    val c3 = lerp(c1, c2, 0.52f)
+    val coronaHighlight = lerp(c1, Color.White, 0.36f)
 
     Canvas(Modifier.matchParentSize()) {
         // Read tick inside draw scope so animation invalidates Draw only without Compose recomposition.
@@ -459,83 +443,110 @@ private fun BoxScope.ReactiveCircularGlow(
             Offset(size.width * 0.28f, size.height * 0.44f)
         }
 
-        val bass = state.bass
+        val loud = state.loudness
+        val subBass = state.subBass
         val mid = state.mid
         val high = state.high
-        val punch = state.punch
-        val activeFactor = state.activeFactor
-        val angle = state.orbitPhase * Math.PI * 2
-        val breathe = kotlin.math.sin(angle * 2.0).toFloat() * 0.03f * activeFactor
+        val kick = state.kickPunch
+        val active = state.activeFactor
+        val angle = state.orbitPhase * (Math.PI * 2.0)
 
-        // 1. Outer bass breathing halo
-        val r1 = (minDim * (0.44f + bass * 0.40f + punch * 0.18f + breathe)).coerceAtLeast(1f)
-        val a1 = ((0.14f + bass * 0.26f + punch * 0.18f) * intensity).coerceIn(0f, 0.58f)
+        // 1. Loudness-driven global breathing ambient halo (quiet verses soft, loud choruses expansive)
+        val haloR = (minDim * (0.36f + loud * 0.40f + subBass * 0.14f + kick * 0.08f)).coerceAtLeast(1f)
+        val haloA = ((0.10f + loud * 0.30f + subBass * 0.12f) * intensity).coerceIn(0f, 0.52f)
         drawCircle(
             brush = Brush.radialGradient(
-                0f to c1.copy(alpha = a1),
-                0.38f to c1.copy(alpha = a1 * 0.78f),
-                0.70f to c1.copy(alpha = a1 * 0.34f),
+                0f to c1.copy(alpha = haloA),
+                0.42f to c1.copy(alpha = haloA * 0.72f),
+                0.76f to c1.copy(alpha = haloA * 0.26f),
                 1f to Color.Transparent,
                 center = focal,
-                radius = r1
+                radius = haloR
             ),
-            radius = r1,
+            radius = haloR,
             center = focal
         )
 
-        // 2. Mid-frequency orbital glow
-        val orbitMid = minDim * (0.05f + mid * 0.16f + punch * 0.05f)
-        val cMid = Offset(
-            focal.x + kotlin.math.cos(angle).toFloat() * orbitMid,
-            focal.y + kotlin.math.sin(angle).toFloat() * orbitMid
+        val midOrbit = minDim * (0.04f + mid * 0.13f + loud * 0.05f)
+        val midCenter = Offset(
+            focal.x + kotlin.math.cos(angle).toFloat() * midOrbit,
+            focal.y + kotlin.math.sin(angle).toFloat() * midOrbit
         )
-        val r2 = (minDim * (0.32f + mid * 0.34f + punch * 0.14f)).coerceAtLeast(1f)
-        val a2 = ((0.10f + mid * 0.26f + punch * 0.14f) * intensity).coerceIn(0f, 0.50f)
+        val midR = (minDim * (0.28f + loud * 0.26f + mid * 0.24f)).coerceAtLeast(1f)
+        val midA = ((0.06f + loud * 0.18f + mid * 0.18f) * intensity).coerceIn(0f, 0.42f)
         drawCircle(
             brush = Brush.radialGradient(
-                0f to c2.copy(alpha = a2),
-                0.42f to c2.copy(alpha = a2 * 0.72f),
-                0.74f to c2.copy(alpha = a2 * 0.28f),
+                0f to c2.copy(alpha = midA),
+                0.46f to c2.copy(alpha = midA * 0.66f),
+                0.80f to c2.copy(alpha = midA * 0.20f),
                 1f to Color.Transparent,
-                center = cMid,
-                radius = r2
+                center = midCenter,
+                radius = midR
             ),
-            radius = r2,
-            center = cMid
+            radius = midR,
+            center = midCenter
         )
 
-        // 3. High-frequency counter-orbit harmonic shimmer
-        val orbitHigh = minDim * (0.06f + high * 0.15f)
-        val cHigh = Offset(
-            focal.x + kotlin.math.cos(-angle * 1.3 + 2.4).toFloat() * orbitHigh,
-            focal.y + kotlin.math.sin(-angle * 1.3 + 2.4).toFloat() * orbitHigh
-        )
-        val r3 = (minDim * (0.24f + high * 0.22f + punch * 0.08f)).coerceAtLeast(1f)
-        val a3 = ((0.06f + high * 0.22f + punch * 0.12f) * intensity).coerceIn(0f, 0.40f)
-        drawCircle(
-            brush = Brush.radialGradient(
-                0f to c3.copy(alpha = a3),
-                0.45f to c3.copy(alpha = a3 * 0.65f),
-                0.76f to c3.copy(alpha = a3 * 0.22f),
-                1f to Color.Transparent,
-                center = cHigh,
-                radius = r3
-            ),
-            radius = r3,
-            center = cHigh
-        )
+        // 2. Smooth 24-point polar spectrum aura (symmetric WaveFill merged softly into backdrop)
+        if (active > 0.01f && (loud > 0.01f || subBass > 0.01f || mid > 0.01f)) {
+            val basePolar = minDim * (0.34f + loud * 0.16f + kick * 0.05f)
+            val stepAngle = (Math.PI * 2.0) / POLAR_POINTS
+            val spin = angle * 0.65
+            var maxPolarR = basePolar
 
-        // 4. Cover-rim reactive luminous corona
-        val energy = (bass * 0.50f + mid * 0.32f + high * 0.18f).coerceIn(0f, 1f)
-        val coronaR = (minDim * (0.40f + energy * 0.26f + punch * 0.16f)).coerceAtLeast(1f)
-        val coronaA = ((0.08f + energy * 0.24f + punch * 0.20f) * intensity * activeFactor).coerceIn(0f, 0.52f)
+            for (i in 0 until POLAR_POINTS) {
+                val half = i % 12
+                val bandIdx = if (half < 6) half * 2 else (11 - half) * 2 + 1
+                val mag = state.smoothedBands[bandIdx]
+                val r = basePolar + minDim * (mag * (0.18f + loud * 0.18f))
+                if (r > maxPolarR) maxPolarR = r
+                val theta = i * stepAngle + spin
+                state.polarX[i] = focal.x + kotlin.math.cos(theta).toFloat() * r
+                state.polarY[i] = focal.y + kotlin.math.sin(theta).toFloat() * r
+            }
+            buildClosedCatmullRomPath(state.polarX, state.polarY, POLAR_POINTS, state.outerPolarPath)
+            val outerPolarA = ((0.08f + loud * 0.20f + high * 0.12f) * intensity * active).coerceIn(0f, 0.44f)
+            drawPath(
+                path = state.outerPolarPath,
+                brush = Brush.radialGradient(
+                    0f to c2.copy(alpha = outerPolarA * 0.85f),
+                    0.56f to c1.copy(alpha = outerPolarA),
+                    0.82f to c3.copy(alpha = outerPolarA * 0.68f),
+                    1f to Color.Transparent,
+                    center = focal,
+                    radius = (maxPolarR * 1.06f).coerceAtLeast(1f)
+                )
+            )
+
+            val innerScale = 0.84f
+            for (i in 0 until POLAR_POINTS) {
+                state.polarX[i] = focal.x + (state.polarX[i] - focal.x) * innerScale
+                state.polarY[i] = focal.y + (state.polarY[i] - focal.y) * innerScale
+            }
+            buildClosedCatmullRomPath(state.polarX, state.polarY, POLAR_POINTS, state.innerPolarPath)
+            val innerPolarA = ((0.06f + loud * 0.18f + subBass * 0.10f) * intensity * active).coerceIn(0f, 0.38f)
+            drawPath(
+                path = state.innerPolarPath,
+                brush = Brush.radialGradient(
+                    0f to c3.copy(alpha = innerPolarA),
+                    0.65f to c2.copy(alpha = innerPolarA * 0.78f),
+                    1f to Color.Transparent,
+                    center = focal,
+                    radius = (maxPolarR * innerScale * 1.04f).coerceAtLeast(1f)
+                )
+            )
+        }
+
+        // 3. Exact-playhead kick corona & diffused beat waves around cover rim
+        val coronaR = (minDim * (0.38f + loud * 0.18f + subBass * 0.12f + kick * 0.14f)).coerceAtLeast(1f)
+        val coronaA = ((0.06f + loud * 0.16f + kick * 0.28f) * intensity * active).coerceIn(0f, 0.50f)
         if (coronaA > 0.004f) {
             drawCircle(
                 brush = Brush.radialGradient(
                     0f to Color.Transparent,
-                    0.44f to Color.Transparent,
-                    0.66f to coronaHighlight.copy(alpha = coronaA),
-                    0.74f to c1.copy(alpha = coronaA * 0.85f),
+                    0.46f to Color.Transparent,
+                    0.67f to coronaHighlight.copy(alpha = coronaA),
+                    0.77f to c1.copy(alpha = coronaA * 0.82f),
                     1f to Color.Transparent,
                     center = focal,
                     radius = coronaR
@@ -545,23 +556,22 @@ private fun BoxScope.ReactiveCircularGlow(
             )
         }
 
-        // 5. Expanding circular beat glow waves
         for (i in state.waveProgress.indices) {
             val rawP = state.waveProgress[i]
             if (rawP <= 0f) continue
             val eased = 1f - (1f - rawP) * (1f - rawP)
-            val waveR = (minDim * (0.36f + eased * 0.66f)).coerceAtLeast(1f)
+            val waveR = (minDim * (0.38f + eased * 0.62f)).coerceAtLeast(1f)
             val fade = (1f - rawP) * (1f - rawP)
-            val waveA = (fade * state.waveStrength[i] * 0.42f * intensity * activeFactor).coerceIn(0f, 0.42f)
+            val waveA = (fade * state.waveStrength[i] * 0.40f * intensity * active).coerceIn(0f, 0.40f)
             if (waveA > 0.004f) {
                 val waveColor = lerp(c1, c2, state.waveHueMix[i])
-                val wavePeak = lerp(waveColor, Color.White, 0.32f)
+                val wavePeak = lerp(waveColor, Color.White, 0.30f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         0f to Color.Transparent,
                         0.52f to Color.Transparent,
                         0.72f to wavePeak.copy(alpha = waveA),
-                        0.84f to waveColor.copy(alpha = waveA * 0.60f),
+                        0.84f to waveColor.copy(alpha = waveA * 0.58f),
                         1f to Color.Transparent,
                         center = focal,
                         radius = waveR
@@ -572,6 +582,24 @@ private fun BoxScope.ReactiveCircularGlow(
             }
         }
     }
+}
+
+private fun buildClosedCatmullRomPath(xs: FloatArray, ys: FloatArray, count: Int, out: Path) {
+    out.reset()
+    if (count < 3) return
+    out.moveTo(xs[0], ys[0])
+    for (i in 0 until count) {
+        val p0 = (i - 1 + count) % count
+        val p1 = i
+        val p2 = (i + 1) % count
+        val p3 = (i + 2) % count
+        val c1x = xs[p1] + (xs[p2] - xs[p0]) / 6f
+        val c1y = ys[p1] + (ys[p2] - ys[p0]) / 6f
+        val c2x = xs[p2] - (xs[p3] - xs[p1]) / 6f
+        val c2y = ys[p2] - (ys[p3] - ys[p1]) / 6f
+        out.cubicTo(c1x, c1y, c2x, c2y, xs[p2], ys[p2])
+    }
+    out.close()
 }
 
 @Composable

@@ -10,6 +10,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Tracks
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -18,9 +19,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import java.nio.ByteBuffer
 
 internal fun supportsJoc(context: Context): Boolean {
     val decoder = runCatching {
@@ -48,6 +51,53 @@ internal fun Tracks.selectedAudio(): Format? {
     return null
 }
 
+private class ClockTapAudioSink(
+    delegate: AudioSink,
+    private val analyzer: SpectrumAudioProcessor
+) : ForwardingAudioSink(delegate) {
+    override fun handleBuffer(
+        buffer: ByteBuffer,
+        presentationTimeUs: Long,
+        encodedAccessUnitCount: Int
+    ): Boolean {
+        analyzer.onIncomingPresentationTimeUs(presentationTimeUs)
+        return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+    }
+
+    override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
+        val posUs = super.getCurrentPositionUs(sourceEnded)
+        if (posUs != AudioSink.CURRENT_POSITION_NOT_SET && posUs >= 0L) {
+            analyzer.onPlaybackPositionUs(posUs)
+        }
+        return posUs
+    }
+
+    override fun play() {
+        analyzer.onPlayStateChanged(true)
+        super.play()
+    }
+
+    override fun pause() {
+        analyzer.onPlayStateChanged(false)
+        super.pause()
+    }
+
+    override fun flush() {
+        analyzer.onFlush()
+        super.flush()
+    }
+
+    override fun reset() {
+        analyzer.onReset()
+        super.reset()
+    }
+
+    override fun setPlaybackParameters(playbackParameters: PlaybackParameters) {
+        analyzer.onPlaybackSpeedChanged(playbackParameters.speed)
+        super.setPlaybackParameters(playbackParameters)
+    }
+}
+
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
 
@@ -59,11 +109,14 @@ class PlaybackService : MediaSessionService() {
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
-            ): AudioSink = DefaultAudioSink.Builder(context)
-                .setEnableFloatOutput(enableFloatOutput)
-                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                .setAudioProcessors(arrayOf(runtime.spectrumProcessor))
-                .build()
+            ): AudioSink = ClockTapAudioSink(
+                delegate = DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(runtime.spectrumProcessor))
+                    .build(),
+                analyzer = runtime.spectrumProcessor
+            )
         }
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent("CurrentMusicEngineAndroid/1")

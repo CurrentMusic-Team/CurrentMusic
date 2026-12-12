@@ -64,7 +64,6 @@ internal fun NowPlayingScreen(
     val position = rememberPlaybackPosition(snapshot)
     val queue by model.queueState.collectAsStateWithLifecycle()
     val chorus by model.chorus.collectAsStateWithLifecycle()
-    val spectrum by model.spectrum.collectAsStateWithLifecycle()
     val desktopEnabled by model.desktopLyricsEnabled.collectAsStateWithLifecycle()
     val desktopLocked by model.desktopLyricsLocked.collectAsStateWithLifecycle()
     val favoriteRevision by model.favoriteRevision.collectAsStateWithLifecycle()
@@ -114,7 +113,7 @@ internal fun NowPlayingScreen(
 
     CompositionLocalProvider(LocalContentColor provides fg) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            PlayerBackground(track, snapshot.playing, appearance, spectrum)
+            PlayerBackground(track, snapshot.playing, appearance, model.audioAnalyzer)
             val screenWidth = maxWidth
             val screenHeight = maxHeight
             val split = screenWidth >= 600.dp

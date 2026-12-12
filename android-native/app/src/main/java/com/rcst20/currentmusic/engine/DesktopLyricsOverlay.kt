@@ -87,6 +87,7 @@ internal class DesktopLyricsOverlay(
 
     private var lastLoadedUrl: String? = null
     private var coverBitmap: Bitmap? = null
+    private val audioSample = AudioVisualSample()
     private var attachedLocked = false
 
     fun sync(
@@ -183,8 +184,9 @@ internal class DesktopLyricsOverlay(
                 val now = runtime.now.value
                 val lyrics = runtime.currentLyrics.value
                 refreshSnapshot(now, lyrics)
-                val activeEnergy = runtime.spectrum.value.any { it > 0.015f }
-                delay(if (now.playing || activeEnergy) 40L else 220L)
+                val activeEnergy = runtime.spectrumProcessor.sampleAtPlayhead(audioSample, now.playing) &&
+                    (audioSample.loudness > 0.02f || audioSample.bands.any { it > 0.015f })
+                delay(if (now.playing || activeEnergy) 33L else 220L)
             }
         }
     }
@@ -229,13 +231,14 @@ internal class DesktopLyricsOverlay(
             }
         }
 
-        val bands = runtime.spectrum.value
+        val hasAudio = now.playing && runtime.spectrumProcessor.sampleAtPlayhead(audioSample, playingHint = true)
+        if (!hasAudio) audioSample.clear()
         view.setSnapshot(
             primary = primaryText,
             secondary = secondaryText,
             progress = progress,
             playing = now.playing,
-            bands = bands
+            bands = audioSample.bands
         )
     }
 
