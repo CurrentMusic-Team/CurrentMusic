@@ -526,6 +526,7 @@ internal class DesktopLyricsOverlay(
         private val selectedPath = android.graphics.Path()
         private val glowState = CircularGlowState()
         private var lastFrame = 0L
+        private var lineChangedAt = 0L
         private var lastFont = desktopPreferences.fontSize
         private var mainLayout: android.text.StaticLayout? = null
         private var subLayout: android.text.StaticLayout? = null
@@ -535,7 +536,7 @@ internal class DesktopLyricsOverlay(
         private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF35415C.toInt() }
         private val primaryPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xCCDDE4F3.toInt(); textSize = lastFont * scaledDensity
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.MEDIUM)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
         private val secondaryPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xDDE2E8F0.toInt(); textSize = lastFont * 0.74f * scaledDensity
@@ -559,6 +560,9 @@ internal class DesktopLyricsOverlay(
         }
         fun setSnapshot(primary: String, secondary: String, progress: Float, playing: Boolean,
             bands: FloatArray, highlight: Float = 0f) {
+            if (primary != primaryText || secondary != secondaryText) {
+                lineChangedAt = if (ValueAnimator.areAnimatorsEnabled()) android.os.SystemClock.uptimeMillis() else 0L
+            }
             primaryText = primary; secondaryText = secondary; progressRatio = progress; highlighted = highlight
             isPlaying = playing
             val newFont = desktopPreferences.fontSize
@@ -623,7 +627,11 @@ internal class DesktopLyricsOverlay(
             val sub = subLayout
             val combined = main.height + (sub?.height ?: 0) + 5f * density
             val y = max(top + 10f * density, cy - combined / 2)
-            canvas.save(); canvas.translate(left, y)
+            val transition = if (lineChangedAt == 0L || !ValueAnimator.areAnimatorsEnabled()) 1f
+                else ((android.os.SystemClock.uptimeMillis() - lineChangedAt) / 420f).coerceIn(0f, 1f)
+            val reveal = EngineMotion.SmoothDecelEasing.transform(transition)
+            canvas.saveLayerAlpha(left, top, right, bottom, (190 + 65 * reveal).toInt())
+            canvas.translate(left, y + (1f - reveal) * 4f * density)
             primaryPaint.color = 0xCCDDE4F3.toInt(); main.draw(canvas)
             if (highlighted > 0f) {
                 val count = highlighted.toInt().coerceIn(0, main.text.length)
@@ -643,6 +651,7 @@ internal class DesktopLyricsOverlay(
                 canvas.translate(0f, main.height + 5f * density); sub.draw(canvas)
             }
             canvas.restore()
+            if (transition < 1f) postInvalidateOnAnimation()
             val progressY = bottom - 6f * density
             rect.set(left, progressY, right, progressY + 2f * density)
             canvas.drawRoundRect(rect, density, density, trackPaint)

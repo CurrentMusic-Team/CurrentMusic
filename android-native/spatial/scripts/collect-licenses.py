@@ -8,7 +8,7 @@ import subprocess
 
 root = Path(__file__).resolve().parents[1]
 metadata = json.loads(subprocess.check_output(
-    ["cargo", "metadata", "--format-version", "1", "--manifest-path", str(root / "Cargo.toml")]
+    ["cargo", "metadata", "--locked", "--format-version", "1", "--manifest-path", str(root / "Cargo.toml")]
 ))
 destination = root.parent / "app/src/main/assets/native-licenses"
 destination.mkdir(parents=True, exist_ok=True)
