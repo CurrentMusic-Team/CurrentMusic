@@ -30,9 +30,17 @@ internal class EngineViewModel(app: Application) : AndroidViewModel(app) {
     val account = runtime.account
     val catalog = runtime.catalog
     val now = runtime.now
+    val spectrum = runtime.spectrum
     val chorus = runtime.chorus
     val qq = runtime.qq
     val queueState = runtime.queueState
+    val desktopLyricsEnabled = runtime.desktopLyricsEnabled
+    val desktopLyricsLocked = runtime.desktopLyricsLocked
+    val desktopLyricsTranslation = runtime.desktopLyricsTranslation
+    fun setDesktopLyricsEnabled(enabled: Boolean) = runtime.setDesktopLyricsEnabled(enabled)
+    fun setDesktopLyricsLocked(locked: Boolean) = runtime.setDesktopLyricsLocked(locked)
+    fun setDesktopLyricsTranslation(show: Boolean) = runtime.setDesktopLyricsTranslation(show)
+    fun refreshDesktopOverlayPermission() = runtime.refreshDesktopOverlayPermission()
     fun accountClient() = runtime.accountClient()
     suspend fun refreshStaffPermissions() = runtime.refreshStaffPermissions()
     suspend fun loginPasskey(context: android.content.Context) = runtime.loginPasskey(context)

@@ -69,6 +69,25 @@ internal class EngineRuntime(
     val catalog = _catalog.asStateFlow()
     private val _now = MutableStateFlow(NowPlaying())
     val now = _now.asStateFlow()
+    internal val spectrumProcessor = SpectrumAudioProcessor()
+    val spectrum = spectrumProcessor.bands
+    private val _currentLyrics = MutableStateFlow<LyricDocument?>(null)
+    val currentLyrics = _currentLyrics.asStateFlow()
+    private var currentLyricsTrackKey: String? = null
+    private var desktopLyricsFetchJob: Job? = null
+    private val _desktopLyricsEnabled = MutableStateFlow(
+        stylePreferences.getBoolean("desktop_lyrics_enabled", false) && hasOverlayPermission(app)
+    )
+    val desktopLyricsEnabled = _desktopLyricsEnabled.asStateFlow()
+    private val _desktopLyricsLocked = MutableStateFlow(
+        stylePreferences.getBoolean("desktop_lyrics_locked", false)
+    )
+    val desktopLyricsLocked = _desktopLyricsLocked.asStateFlow()
+    private val _desktopLyricsTranslation = MutableStateFlow(
+        stylePreferences.getBoolean("desktop_lyrics_translation", true)
+    )
+    val desktopLyricsTranslation = _desktopLyricsTranslation.asStateFlow()
+    private val desktopOverlay by lazy { DesktopLyricsOverlay(app, this) }
     private val _chorus = MutableStateFlow<List<ChorusSegment>>(emptyList())
     val chorus = _chorus.asStateFlow()
     private var chorusKey = ""
@@ -182,8 +201,10 @@ internal class EngineRuntime(
         serviceAttached = false
         sessionRefresh = {}
         active = null
+        spectrumProcessor.clearLevels()
         _now.update { it.copy(connected = false, playing = false, loading = false, stream = null, ready = false,
             notice = "播放服务已断开，点击播放重连", noticeError = true) }
+        syncDesktopLyrics()
     }
 
     init {
@@ -381,6 +402,11 @@ internal class EngineRuntime(
         } else {
             lyricCache.remove(key)
         }
+        if (track.key == _now.value.track?.key) {
+            currentLyricsTrackKey = track.key
+            _currentLyrics.value = document
+            syncDesktopLyrics()
+        }
         return document
     }
 
@@ -536,7 +562,14 @@ internal class EngineRuntime(
         _now.update { it.copy(wantsPlay = start) }
         notifySession()
         pendingPlayback = pendingPlayback?.copy(autoplay = start)
-        if (!start) { startupWatch?.cancel(); player?.pause(); checkpoint(); return }
+        if (!start) {
+            startupWatch?.cancel()
+            player?.pause()
+            spectrumProcessor.clearLevels()
+            checkpoint()
+            syncDesktopLyrics()
+            return
+        }
         if (current.stream != null && active?.mediaId == player?.currentMediaItem?.mediaId &&
             player?.playbackState in setOf(Player.STATE_READY, Player.STATE_BUFFERING)) player?.play()
         else if (!current.loading) {
@@ -825,7 +858,12 @@ internal class EngineRuntime(
         _queueState.update { it.copy(index = -1, shufflePrevious = false, notice = null, noticeError = false, heartBusy = false) }
         player?.stop()
         player?.clearMediaItems()
+        spectrumProcessor.clearLevels()
+        desktopLyricsFetchJob?.cancel()
+        currentLyricsTrackKey = null
+        _currentLyrics.value = null
         _now.update { NowPlaying(connected = it.connected, dolby = it.dolby) }
+        syncDesktopLyrics()
         notifySession()
     }
 
@@ -834,8 +872,10 @@ internal class EngineRuntime(
         active = active?.copy(autoplay = false)
         player?.pause()
         player?.stop()
+        spectrumProcessor.clearLevels()
         _now.update { it.copy(playing = false, loading = false, ready = false) }
         checkpoint()
+        syncDesktopLyrics()
         notifySession()
     }
 
@@ -900,6 +940,12 @@ internal class EngineRuntime(
         val requestedStart = start && !sleepStopped
         playJob?.cancel()
         startupWatch?.cancel()
+        if (currentLyricsTrackKey != request.track.key) {
+            desktopLyricsFetchJob?.cancel()
+            currentLyricsTrackKey = request.track.key
+            _currentLyrics.value = null
+            if (_desktopLyricsEnabled.value) ensureDesktopLyricsLoaded(request.track)
+        }
         val current = request.copy(mediaId = (++sequence).toString(), autoplay = requestedStart)
         active = current
         updateQueueIndex(request.track)
@@ -910,6 +956,7 @@ internal class EngineRuntime(
                 duration = request.track.durationMs, connected = it.connected, loading = true, wantsPlay = requestedStart,
                 notice = request.fallback, noticeError = false, dolby = it.dolby, generation = sequence)
         }
+        syncDesktopLyrics()
         notifySession()
         checkpoint()
         val session = token
@@ -1087,6 +1134,82 @@ internal class EngineRuntime(
             _queueState.value.tracks.size, _queueState.value.index, _queueState.value.mode, _queueState.value.heart
         )
         if (signature != sessionSignature) { sessionSignature = signature; notifySession() }
+        if (!media.isPlaying) spectrumProcessor.clearLevels()
+        syncDesktopLyrics()
+    }
+
+    fun currentPlaybackPositionMs(): Long {
+        val media = player
+        return if (media != null && media.currentMediaItem?.mediaId == active?.mediaId && _now.value.stream != null) {
+            media.currentPosition.coerceAtLeast(0L)
+        } else {
+            _now.value.position.coerceAtLeast(0L)
+        }
+    }
+
+    fun setDesktopLyricsEnabled(enabled: Boolean) {
+        if (enabled && !hasOverlayPermission(app)) {
+            _desktopLyricsEnabled.value = false
+            stylePreferences.edit().putBoolean("desktop_lyrics_enabled", false).apply()
+            desktopOverlay.detach()
+            return
+        }
+        _desktopLyricsEnabled.value = enabled
+        stylePreferences.edit().putBoolean("desktop_lyrics_enabled", enabled).apply()
+        if (enabled) {
+            _now.value.track?.let { track ->
+                if (_currentLyrics.value == null || currentLyricsTrackKey != track.key) {
+                    ensureDesktopLyricsLoaded(track)
+                }
+            }
+        }
+        syncDesktopLyrics()
+    }
+
+    fun setDesktopLyricsLocked(locked: Boolean) {
+        _desktopLyricsLocked.value = locked
+        stylePreferences.edit().putBoolean("desktop_lyrics_locked", locked).apply()
+        syncDesktopLyrics()
+    }
+
+    fun setDesktopLyricsTranslation(show: Boolean) {
+        _desktopLyricsTranslation.value = show
+        stylePreferences.edit().putBoolean("desktop_lyrics_translation", show).apply()
+        syncDesktopLyrics()
+    }
+
+    fun onOverlayPermissionRevoked() {
+        _desktopLyricsEnabled.value = false
+        stylePreferences.edit().putBoolean("desktop_lyrics_enabled", false).apply()
+        desktopOverlay.detach()
+    }
+
+    fun refreshDesktopOverlayPermission() {
+        if (_desktopLyricsEnabled.value && !hasOverlayPermission(app)) {
+            onOverlayPermissionRevoked()
+        } else {
+            syncDesktopLyrics()
+        }
+    }
+
+    private fun ensureDesktopLyricsLoaded(track: Track) {
+        desktopLyricsFetchJob?.cancel()
+        val key = track.key
+        val stylePrefs = app.getSharedPreferences("engine_lyrics", Context.MODE_PRIVATE)
+        val matchQuery = stylePrefs.getString("match.$key", "").orEmpty()
+        desktopLyricsFetchJob = scope.launch {
+            runCatching { lyrics(track, matchQuery, "") }
+        }
+    }
+
+    private fun syncDesktopLyrics() {
+        desktopOverlay.sync(
+            enabled = _desktopLyricsEnabled.value,
+            locked = _desktopLyricsLocked.value,
+            showTranslation = _desktopLyricsTranslation.value,
+            now = _now.value,
+            lyrics = _currentLyrics.value
+        )
     }
 
     private fun handlePlaybackError(current: PlayRequest, error: PlaybackException) {

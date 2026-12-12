@@ -53,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -82,9 +83,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -464,6 +468,26 @@ private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (Th
     val context = LocalContext.current
     val playback by model.queueState.collectAsStateWithLifecycle()
     val account by model.account.collectAsStateWithLifecycle()
+    val desktopEnabled by model.desktopLyricsEnabled.collectAsStateWithLifecycle()
+    val desktopLocked by model.desktopLyricsLocked.collectAsStateWithLifecycle()
+    val desktopTranslation by model.desktopLyricsTranslation.collectAsStateWithLifecycle()
+    var showOverlayDialog by remember { mutableStateOf(false) }
+    var pendingDesktopEnable by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                model.refreshDesktopOverlayPermission()
+                if (pendingDesktopEnable && hasOverlayPermission(context)) {
+                    pendingDesktopEnable = false
+                    showOverlayDialog = false
+                    model.setDesktopLyricsEnabled(true)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var libraryPreferences by remember(account.revision) { mutableStateOf(false) }
     val libraryClient = remember(account.revision) { model.libraryClient() }
     if (libraryPreferences && signedIn) LibraryPreferencesDialog(libraryClient, { libraryPreferences = false }, openPlatform)
@@ -509,6 +533,77 @@ private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (Th
                         enabled = signedIn, modifier = Modifier.apiHelp(ApiTopic.QUEUE))
                 },
                 modifier = Modifier.helpClickable(ApiTopic.QUEUE) { if (signedIn) model.setRestoreEnabled(!playback.restoreEnabled) }
+            )
+            CtSettingsDivider()
+            val toggleDesktop: (Boolean) -> Unit = { want ->
+                if (!want) {
+                    model.setDesktopLyricsEnabled(false)
+                } else if (hasOverlayPermission(context)) {
+                    model.setDesktopLyricsEnabled(true)
+                } else {
+                    pendingDesktopEnable = true
+                    showOverlayDialog = true
+                }
+            }
+            ListItem(
+                headlineContent = { Text("桌面歌词") },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                supportingContent = { Text("以圆角胶囊悬浮展示歌词、翻译、封面、进度与频谱") },
+                leadingContent = { Icon(painterResource(R.drawable.ic_lyrics), null) },
+                trailingContent = {
+                    androidx.compose.material3.Switch(desktopEnabled, toggleDesktop, modifier = Modifier.apiHelp(ApiTopic.LYRICS))
+                },
+                modifier = Modifier.helpClickable(ApiTopic.LYRICS) { toggleDesktop(!desktopEnabled) }
+            )
+            CtSettingsDivider()
+            ListItem(
+                headlineContent = { Text("桌面歌词显示翻译") },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                supportingContent = { Text("有双语译文时优先在桌面胶囊第二行显示翻译") },
+                leadingContent = { Icon(painterResource(R.drawable.ic_book), null) },
+                trailingContent = {
+                    androidx.compose.material3.Switch(desktopTranslation, model::setDesktopLyricsTranslation,
+                        enabled = desktopEnabled, modifier = Modifier.apiHelp(ApiTopic.LYRICS))
+                },
+                modifier = Modifier.helpClickable(ApiTopic.LYRICS) {
+                    if (desktopEnabled) model.setDesktopLyricsTranslation(!desktopTranslation)
+                }
+            )
+            CtSettingsDivider()
+            ListItem(
+                headlineContent = { Text("锁定桌面歌词") },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                supportingContent = { Text("开启后可穿透点击下方应用，可在此处或播放器菜单解锁") },
+                leadingContent = { Icon(painterResource(R.drawable.ic_shield), null) },
+                trailingContent = {
+                    androidx.compose.material3.Switch(desktopLocked, model::setDesktopLyricsLocked,
+                        enabled = desktopEnabled, modifier = Modifier.apiHelp(ApiTopic.LYRICS))
+                },
+                modifier = Modifier.helpClickable(ApiTopic.LYRICS) {
+                    if (desktopEnabled) model.setDesktopLyricsLocked(!desktopLocked)
+                }
+            )
+        }
+        if (showOverlayDialog) {
+            AlertDialog(
+                onDismissRequest = {
+                    pendingDesktopEnable = false
+                    showOverlayDialog = false
+                },
+                title = { Text("需要悬浮窗权限") },
+                text = { Text("启用桌面歌词需要授予「在其他应用上层显示」权限，开启后将自动显示歌词胶囊。") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showOverlayDialog = false
+                        openOverlayPermissionSettings(context)
+                    }) { Text("前往授权") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        pendingDesktopEnable = false
+                        showOverlayDialog = false
+                    }) { Text("取消") }
+                }
             )
         }
         if (signedIn) {

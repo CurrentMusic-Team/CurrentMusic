@@ -48,7 +48,8 @@ internal fun OpenCtVideoStage(
     onEpisodes: () -> Unit, onSwitchSource: () -> Unit, onRetry: () -> Unit,
     danmaku: List<CtDanmakuItem> = emptyList(), danmakuEnabled: Boolean = false,
     danmakuOffsetMs: Long = 0, danmakuError: String? = null,
-    onDanmaku: () -> Unit = {}, onAdMarks: () -> Unit = {},
+    danmakuConfig: CtDanmakuConfig = CtDanmakuConfig(),
+    onDanmaku: () -> Unit = {}, onDanmakuSettings: () -> Unit = {}, onAdMarks: () -> Unit = {},
     qualityLabel: String? = null, onQuality: () -> Unit = {}, onOfficial: (() -> Unit)? = null,
     biliAccountLabel: String? = null, onBiliAccount: (() -> Unit)? = null
 ) {
@@ -158,6 +159,7 @@ internal fun OpenCtVideoStage(
                                             if (qualityLabel != null) CtStageActionPill(qualityLabel, active = true, onClick = onQuality)
                                             CtStageActionPill("换源", onClick = onSwitchSource)
                                             CtStageActionPill(if (danmakuEnabled) "弹幕开" else "弹幕", active = danmakuEnabled, onClick = onDanmaku)
+                                            CtStageActionPill("弹幕设置", onClick = onDanmakuSettings)
                                             CtStageActionPill("广告", onClick = onAdMarks)
                                         }
                                     }
@@ -194,8 +196,18 @@ internal fun OpenCtVideoStage(
                     }
                 }
             )
-            if (!pip) CtDanmakuOverlay(danmaku, player, danmakuEnabled, danmakuOffsetMs,
-                Modifier.fillMaxSize().padding(top = 56.dp, bottom = 96.dp))
+            if (!pip) CtDanmakuOverlay(
+                comments = danmaku,
+                player = player,
+                enabled = danmakuEnabled,
+                offsetMs = danmakuOffsetMs,
+                config = danmakuConfig,
+                fullscreen = fullscreen,
+                modifier = Modifier.fillMaxSize().padding(
+                    top = if (fullscreen) 24.dp else 6.dp,
+                    bottom = if (fullscreen) 32.dp else 8.dp
+                )
+            )
             danmakuError?.let { message ->
                 Text(message, color = Color.White, style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.align(Alignment.TopStart).padding(10.dp)

@@ -124,6 +124,53 @@ internal fun PlaybackToggle(
 }
 
 @Composable
+internal fun PlaybackWaveformBar(
+    spectrum: FloatArray,
+    playing: Boolean,
+    immersive: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val fg = LocalContentColor.current
+    val colors = MaterialTheme.colorScheme
+    val barColor = if (immersive) fg else colors.primary
+    val count = 24
+    val animated = List(count) { idx ->
+        val src = if (idx < 12) 11 - idx else idx - 12
+        val target = if (playing) (0.12f + spectrum.getOrElse(src) { 0f } * 0.88f) else 0.10f
+        animateFloatAsState(
+            targetValue = target.coerceIn(0.08f, 1f),
+            animationSpec = spring(stiffness = Spring.StiffnessMedium),
+            label = "wave-$idx"
+        ).value
+    }
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .height(22.dp)
+    ) {
+        val gap = 3.dp.toPx()
+        val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
+        val centerY = size.height / 2f
+        val minH = 3.dp.toPx()
+        val maxH = size.height
+        for (i in 0 until count) {
+            val level = animated[i]
+            val barH = minH + (maxH - minH) * level
+            val x = i * (barWidth + gap)
+            val top = centerY - barH / 2f
+            val alpha = if (playing) (0.28f + 0.56f * level) else 0.16f
+            drawRoundRect(
+                color = barColor.copy(alpha = alpha),
+                topLeft = Offset(x, top),
+                size = Size(barWidth, barH),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+            )
+        }
+    }
+}
+
+@Composable
 internal fun PlaybackSeekBar(
     now: NowPlaying,
     clock: State<Long>,

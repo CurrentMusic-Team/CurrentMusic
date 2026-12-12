@@ -5,8 +5,8 @@ import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -14,26 +14,24 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -97,75 +95,105 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
     }
 }
 
-/** Segmented liquid-glass capsule switcher displaying the current mode brand (OpenCT / OpenCM). */
+/** Title-sized brand selector (`OpenCT` / `OpenCM`) with downward triangle dropdown trigger. */
 @Composable
 internal fun ModePicker(mode: AppMode, change: (AppMode) -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    val dark = colors.background.luminance() < 0.5f
-    val glass = LocalGlassEnabled.current
-    val compactWidth = LocalConfiguration.current.screenWidthDp < 360
-    val trackColor = if (glass) {
-        if (dark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
-    } else colors.surfaceContainerHigh
-    val borderColor = if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f)
-    Row(
-        modifier = modifier
-            .height(40.dp)
-            .clip(CircleShape)
-            .background(trackColor)
-            .border(0.5.dp, borderColor, CircleShape)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AppMode.entries.forEach { item ->
-            val active = item == mode
-            val brand = item.name
-            val roleLabel = if (item == AppMode.OpenCT) "影视" else "音乐"
-            val icon = if (item == AppMode.OpenCT) R.drawable.ic_tv else R.drawable.ic_music
-            val showLabel = active || !compactWidth
-            val pillColor by animateColorAsState(
-                targetValue = if (active) colors.primary else Color.Transparent,
-                animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                label = "mode-pill"
+    var expanded by remember { mutableStateOf(false) }
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "mode-chevron"
+    )
+    val roleLabel = if (mode == AppMode.OpenCT) "影视" else "音乐"
+    val interaction = remember { MutableInteractionSource() }
+    Box(modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .semantics { contentDescription = "${mode.name} $roleLabel，点击切换模式" }
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.DropdownList,
+                    onClickLabel = "展开模式切换菜单",
+                    onClick = { expanded = true }
+                )
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Text(
+                text = mode.name,
+                fontSize = 22.sp,
+                lineHeight = 28.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.4).sp,
+                color = colors.onSurface,
+                maxLines = 1
             )
-            val contentColor by animateColorAsState(
-                targetValue = if (active) colors.onPrimary else colors.onSurfaceVariant,
-                animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                label = "mode-fg"
-            )
-            val interaction = remember { MutableInteractionSource() }
-            Row(
+            Icon(
+                painter = painterResource(R.drawable.ic_triangle_down),
+                contentDescription = null,
                 modifier = Modifier
-                    .fillMaxHeight()
-                    .clip(CircleShape)
-                    .background(pillColor)
-                    .semantics {
-                        this.selected = active
-                        contentDescription = "$brand · $roleLabel"
+                    .size(14.dp)
+                    .rotate(rotation),
+                tint = colors.onSurfaceVariant
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = RoundedCornerShape(18.dp),
+            containerColor = colors.surfaceContainerHigh
+        ) {
+            AppMode.entries.forEach { item ->
+                val active = item == mode
+                val itemRole = if (item == AppMode.OpenCT) "影视模式" else "音乐模式"
+                val icon = if (item == AppMode.OpenCT) R.drawable.ic_tv else R.drawable.ic_music
+                DropdownMenuItem(
+                    text = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(end = 6.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(icon),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = if (active) colors.primary else colors.onSurfaceVariant
+                            )
+                            Column(modifier = Modifier.weight(1f, fill = false)) {
+                                Text(
+                                    text = item.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (active) colors.primary else colors.onSurface
+                                )
+                                Text(
+                                    text = itemRole,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant
+                                )
+                            }
+                        }
+                    },
+                    trailingIcon = {
+                        if (active) {
+                            Box(
+                                Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.primary)
+                            )
+                        }
+                    },
+                    onClick = {
+                        expanded = false
+                        if (!active) change(item)
                     }
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        role = Role.Tab,
-                        onClickLabel = "切换到 $brand $roleLabel",
-                        onClick = { if (!active) change(item) }
-                    )
-                    .padding(horizontal = if (showLabel) 13.dp else 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(15.dp), tint = contentColor)
-                if (showLabel) {
-                    Text(
-                        brand,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        letterSpacing = (-0.2).sp,
-                        color = contentColor,
-                        maxLines = 1
-                    )
-                }
+                )
             }
         }
     }

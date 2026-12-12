@@ -105,7 +105,7 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
     var player by remember { mutableStateOf<MediaController?>(null) }
     var detail by remember { mutableStateOf<CtDetail?>(null) }
     var current by remember { mutableStateOf<CtVideo?>(null) }
-    var index by remember { mutableIntStateOf(0) }
+    var index by remember { mutableIntStateOf(launch.getIntExtra("index", 0).coerceAtLeast(0)) }
     var playing by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -119,15 +119,17 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
     }
     val danmakuClient = remember { OpenCtDanmakuClient() }
     val danmakuStore = remember(state.owner) { OpenCtDanmakuStore(context, state.owner) }
+    val danmakuPrefs = remember(context) { OpenCtDanmakuPrefs(context) }
     var danmakuMatch by remember(current?.key, index, state.owner) {
-        mutableStateOf(current?.let { film ->
-            if (film.source == CT_BILI_SOURCE) null else danmakuStore.get(film.key, index)
-        })
+        mutableStateOf(current?.let { film -> danmakuStore.get(film.key, index) })
     }
     var danmakuOn by remember { mutableStateOf(tv.setting("danmakuOn", true)) }
     var danmakuComments by remember { mutableStateOf(emptyList<CtDanmakuItem>()) }
+    var danmakuLoading by remember { mutableStateOf(false) }
+    var danmakuRetry by remember { mutableIntStateOf(0) }
     var danmakuError by remember { mutableStateOf<String?>(null) }
     var danmakuSheet by remember { mutableStateOf(false) }
+    var danmakuSheetTab by remember { mutableIntStateOf(0) }
     var adMarks by remember(current?.key, index, state.revision) {
         mutableStateOf(current?.let { tv.adMarks(it, index) }.orEmpty())
     }
@@ -161,21 +163,39 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
             delay(500)
         }
     }
-    LaunchedEffect(epId, isBili) {
-        if (isBili && epId > 0) danmakuMatch = CtDanmakuMatch("ep:$epId", current?.title.orEmpty(),
-            detail?.episodes?.getOrNull(index)?.title.orEmpty(), index + 1)
+    LaunchedEffect(epId, isBili, current?.key, index, state.owner) {
+        if (isBili && epId > 0) {
+            val saved = current?.let { danmakuStore.get(it.key, index) }
+            if (saved == null) {
+                danmakuMatch = CtDanmakuMatch(
+                    "ep:$epId",
+                    current?.title.orEmpty(),
+                    detail?.episodes?.getOrNull(index)?.title.orEmpty(),
+                    index + 1
+                )
+            }
+        }
     }
-    LaunchedEffect(danmakuMatch?.id, danmakuOn, current?.key, index) {
+    LaunchedEffect(danmakuMatch?.id, danmakuOn, current?.key, index, danmakuRetry) {
         val match = danmakuMatch
         if (!danmakuOn || match == null) {
-            danmakuComments = emptyList(); danmakuError = null
+            danmakuComments = emptyList()
+            danmakuError = null
+            danmakuLoading = false
             return@LaunchedEffect
         }
+        danmakuLoading = true
         danmakuError = null
         danmakuComments = emptyList()
-        try { danmakuComments = danmakuClient.comments(match.id) }
-        catch (e: CancellationException) { throw e }
-        catch (e: Exception) { danmakuError = e.message ?: "弹幕加载失败" }
+        try {
+            danmakuComments = danmakuClient.comments(match.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            danmakuError = e.message ?: "弹幕加载失败"
+        } finally {
+            danmakuLoading = false
+        }
     }
     LaunchedEffect(player, adMarks, skipAds, isLive, index, current?.key) {
         if (isLive || !skipAds) return@LaunchedEffect
@@ -305,9 +325,19 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
                 },
                 danmaku = danmakuComments, danmakuEnabled = danmakuOn && danmakuMatch != null,
                 danmakuOffsetMs = danmakuMatch?.offsetMs ?: 0, danmakuError = danmakuError,
+                danmakuConfig = danmakuPrefs.config,
                 onDanmaku = {
-                    if (danmakuMatch == null) danmakuSheet = true
-                    else { danmakuOn = !danmakuOn; tv.setSetting("danmakuOn", danmakuOn) }
+                    if (danmakuMatch == null) {
+                        danmakuSheetTab = 0
+                        danmakuSheet = true
+                    } else {
+                        danmakuOn = !danmakuOn
+                        tv.setSetting("danmakuOn", danmakuOn)
+                    }
+                },
+                onDanmakuSettings = {
+                    danmakuSheetTab = 1
+                    danmakuSheet = true
                 },
                 onAdMarks = { adSheet = true },
                 qualityLabel = if (isBili) biliInfo?.label?.ifBlank { "清晰度" } ?: "清晰度" else null,
@@ -336,7 +366,7 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
                     },
                     danmakuEnabled = danmakuOn && danmakuMatch != null,
                     adMarkCount = adMarks.size,
-                    onDanmaku = { danmakuSheet = true },
+                    onDanmaku = { danmakuSheetTab = 0; danmakuSheet = true },
                     onAdMarks = { adSheet = true },
                     qualityLabel = if (isBili) biliInfo?.label?.ifBlank { "自动最高" } ?: "自动最高" else null,
                     onQuality = { chooseQuality = true },
@@ -428,6 +458,12 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
             current = danmakuMatch,
             enabled = danmakuOn,
             client = danmakuClient,
+            prefs = danmakuPrefs,
+            initialTab = danmakuSheetTab,
+            loadedCount = danmakuComments.size,
+            loadingComments = danmakuLoading,
+            commentsError = danmakuError,
+            onRetryComments = { danmakuRetry++ },
             onEnabled = { danmakuOn = it; tv.setSetting("danmakuOn", it) },
             onSave = { match ->
                 current?.let { danmakuStore.put(it.key, index, match) }

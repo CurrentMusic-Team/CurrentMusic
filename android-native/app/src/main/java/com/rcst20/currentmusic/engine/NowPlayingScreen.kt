@@ -44,7 +44,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private enum class PlayerSheet { OPTIONS, QUALITY, QUEUE, SLEEP, BACKGROUND, LYRICS }
@@ -61,8 +65,30 @@ internal fun NowPlayingScreen(
     val position = rememberPlaybackPosition(snapshot)
     val queue by model.queueState.collectAsStateWithLifecycle()
     val chorus by model.chorus.collectAsStateWithLifecycle()
+    val spectrum by model.spectrum.collectAsStateWithLifecycle()
+    val desktopEnabled by model.desktopLyricsEnabled.collectAsStateWithLifecycle()
+    val desktopLocked by model.desktopLyricsLocked.collectAsStateWithLifecycle()
+    val favoriteRevision by model.favoriteRevision.collectAsStateWithLifecycle()
+    val account by model.account.collectAsStateWithLifecycle()
     var sheet by rememberSaveable { mutableStateOf<PlayerSheet?>(null) }
+    var showOverlayDialog by remember { mutableStateOf(false) }
+    var pendingDesktopEnable by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                model.refreshDesktopOverlayPermission()
+                if (pendingDesktopEnable && hasOverlayPermission(context)) {
+                    pendingDesktopEnable = false
+                    showOverlayDialog = false
+                    model.setDesktopLyricsEnabled(true)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val darkApp = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val immersiveStage = appearance.mode != PlayerBackdrop.SOLID
@@ -183,9 +209,12 @@ internal fun NowPlayingScreen(
                                 position = position,
                                 model = model,
                                 queue = queue,
+                                spectrum = spectrum,
                                 chorusSegments = chorusSegments,
                                 loggedIn = loggedIn,
                                 qqAuthorized = qqAuthorized,
+                                accountRevision = account.revision,
+                                favoriteRevision = favoriteRevision,
                                 login = login,
                                 onActions = { actions(track) },
                                 onOpenQueue = { sheet = PlayerSheet.QUEUE },
@@ -217,7 +246,14 @@ internal fun NowPlayingScreen(
                     ) { page ->
                         if (page == 0) {
                             Box(Modifier.fillMaxSize().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-                                WebCoverPane(track, snapshot, appearance.coverCircle, fg, fgMuted)
+                                WebCoverPane(
+                                    track = track,
+                                    now = snapshot,
+                                    circleCover = appearance.coverCircle,
+                                    fg = fg,
+                                    fgMuted = fgMuted,
+                                    onCoverTap = { coroutineScope.launch { pagerState.animateScrollToPage(1) } }
+                                )
                             }
                         } else {
                             Column(Modifier.fillMaxSize().padding(bottom = 4.dp)) {
@@ -277,9 +313,12 @@ internal fun NowPlayingScreen(
                         position = position,
                         model = model,
                         queue = queue,
+                        spectrum = spectrum,
                         chorusSegments = chorusSegments,
                         loggedIn = loggedIn,
                         qqAuthorized = qqAuthorized,
+                        accountRevision = account.revision,
+                        favoriteRevision = favoriteRevision,
                         login = login,
                         onActions = { actions(track) },
                         onOpenQueue = { sheet = PlayerSheet.QUEUE },
@@ -308,6 +347,31 @@ internal fun NowPlayingScreen(
                         PlayerOption("收藏与歌单", R.drawable.ic_heart, ApiTopic.FAVORITES) { sheet = null; actions(track) }
                         PlayerOption("播放音质 · " + playbackQuality(snapshot, track), R.drawable.ic_quality, ApiTopic.QUALITY) { sheet = PlayerSheet.QUALITY }
                         PlayerOption("歌词设置 · " + (document.data?.sourceLabel() ?: "字体与卡拉 OK"), R.drawable.ic_lyrics, ApiTopic.LYRICS) { sheet = PlayerSheet.LYRICS }
+                        PlayerOption(
+                            "桌面歌词 · " + if (desktopEnabled) "已开启" else "已关闭",
+                            R.drawable.ic_lyrics,
+                            ApiTopic.LYRICS
+                        ) {
+                            sheet = null
+                            if (desktopEnabled) {
+                                model.setDesktopLyricsEnabled(false)
+                            } else if (hasOverlayPermission(context)) {
+                                model.setDesktopLyricsEnabled(true)
+                            } else {
+                                pendingDesktopEnable = true
+                                showOverlayDialog = true
+                            }
+                        }
+                        if (desktopEnabled) {
+                            PlayerOption(
+                                if (desktopLocked) "解锁桌面歌词 · 恢复拖动" else "锁定桌面歌词 · 触摸穿透",
+                                R.drawable.ic_shield,
+                                ApiTopic.LYRICS
+                            ) {
+                                sheet = null
+                                model.setDesktopLyricsLocked(!desktopLocked)
+                            }
+                        }
                         PlayerOption("播放背景 · " + appearance.mode.label, R.drawable.ic_disc, ApiTopic.PLAYER_BACKGROUND) { sheet = PlayerSheet.BACKGROUND }
                         PlayerOption(
                             if (queue.sleepRemainingMs > 0 || queue.sleepWaiting) "定时关闭 · ${queue.sleepLabel}" else queue.sleepLabel,
@@ -326,6 +390,28 @@ internal fun NowPlayingScreen(
                 PlayerSheet.SLEEP -> SleepSheet(queue, model) { sheet = null }
                 PlayerSheet.LYRICS -> LyricSettingsDialog(track, lyricRequest, lyricPrefs, document.data) { sheet = null }
                 null -> Unit
+            }
+            if (showOverlayDialog) {
+                AlertDialog(
+                    onDismissRequest = {
+                        pendingDesktopEnable = false
+                        showOverlayDialog = false
+                    },
+                    title = { Text("需要悬浮窗权限") },
+                    text = { Text("桌面歌词需要允许「在其他应用上层显示」权限，以展示歌词胶囊、封面、进度与实时频谱。") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            showOverlayDialog = false
+                            openOverlayPermissionSettings(context)
+                        }) { Text("前往授权") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            pendingDesktopEnable = false
+                            showOverlayDialog = false
+                        }) { Text("取消") }
+                    }
+                )
             }
         }
     }
@@ -363,7 +449,8 @@ private fun WebCoverPane(
     now: NowPlaying,
     circleCover: Boolean,
     fg: Color,
-    fgMuted: Color
+    fgMuted: Color,
+    onCoverTap: (() -> Unit)? = null
 ) {
     val coverScale by animateFloatAsState(
         targetValue = if (now.playing) 1f else 0.94f,
@@ -441,7 +528,10 @@ private fun WebCoverPane(
                                 spotColor = Color.Black.copy(alpha = 0.48f)
                             )
                             .clip(coverShape)
-                            .border(1.dp, Color.White.copy(alpha = 0.16f), coverShape),
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), coverShape)
+                            .let { mod ->
+                                if (onCoverTap != null) mod.clickable(onClickLabel = "查看歌词", onClick = onCoverTap) else mod
+                            },
                         shape = coverShape
                     )
                 }
@@ -458,9 +548,12 @@ private fun WebPlayerDock(
     position: State<Long>,
     model: EngineViewModel,
     queue: QueueState,
+    spectrum: FloatArray,
     chorusSegments: List<ChorusSegment>,
     loggedIn: Boolean,
     qqAuthorized: Boolean,
+    accountRevision: Long,
+    favoriteRevision: Int,
     login: () -> Unit,
     onActions: () -> Unit,
     onOpenQueue: () -> Unit,
@@ -475,6 +568,25 @@ private fun WebPlayerDock(
     playSize: androidx.compose.ui.unit.Dp,
     immersive: Boolean
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val supportsDirectFavorite = loggedIn && (track.provider == Provider.NETEASE || track.provider == Provider.KUGOU)
+    var favoriteState by remember(track.key, loggedIn) { mutableStateOf<FavoriteSelection?>(null) }
+    var favoriteBusy by remember(track.key) { mutableStateOf(false) }
+    LaunchedEffect(track.key, loggedIn, accountRevision, favoriteRevision) {
+        if (!supportsDirectFavorite) {
+            favoriteState = null
+            return@LaunchedEffect
+        }
+        favoriteState = try {
+            model.libraryClient().favorite(track, "auto")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     Column(
         Modifier.widthIn(max = 520.dp).fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -525,20 +637,93 @@ private fun WebPlayerDock(
             )
         }
 
-        // Action row (Web .pl-ctrl): Favorite | PlayMode/Heart | Chorus/Lyrics | Queue | Sleep
+        // Action row (Web .pl-ctrl): Favorite | AddToPlaylist | PlayMode | HeartMode | Chorus/Lyrics | Queue
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val favSelected = favoriteState?.selected == true
+            IconButton(
+                onClick = {
+                    val currentFav = favoriteState
+                    if (!favoriteBusy && supportsDirectFavorite && currentFav != null && currentFav.writable) {
+                        favoriteBusy = true
+                        val optimistic = currentFav.copy(selected = !currentFav.selected)
+                        favoriteState = optimistic
+                        scope.launch {
+                            try {
+                                model.libraryClient().setFavorite(track, currentFav)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (err: Exception) {
+                                favoriteState = currentFav
+                                android.widget.Toast.makeText(
+                                    context,
+                                    err.message ?: "更新红心收藏失败",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            } finally {
+                                favoriteBusy = false
+                            }
+                        }
+                    } else if (!favoriteBusy) {
+                        onActions()
+                    }
+                },
+                colors = IconButtonDefaults.iconButtonColors(
+                    contentColor = if (favSelected) Color(0xFFFF5E7E) else fg.copy(alpha = 0.88f)
+                ),
+                modifier = Modifier.size(44.dp).apiHelp(ApiTopic.FAVORITES)
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_heart),
+                    if (favSelected) "取消红心收藏" else "红心收藏",
+                    Modifier.size(22.dp)
+                )
+            }
             IconButton(
                 onClick = onActions,
                 colors = IconButtonDefaults.iconButtonColors(contentColor = fg.copy(alpha = 0.88f)),
-                modifier = Modifier.apiHelp(ApiTopic.FAVORITES)
+                modifier = Modifier.size(44.dp).apiHelp(ApiTopic.LIBRARY)
             ) {
-                Icon(painterResource(R.drawable.ic_heart), "收藏与歌单", Modifier.size(22.dp))
+                Icon(painterResource(R.drawable.ic_add), "添加到歌单与更多操作", Modifier.size(21.dp))
             }
             PlayModeButton(queue, model, immersive = immersive)
+            Surface(
+                onClick = { if (!queue.heartBusy) model.setHeart(!queue.heart) },
+                shape = CircleShape,
+                color = if (queue.heart) Color(0xFFFF5E7E).copy(alpha = 0.24f) else fg.copy(alpha = 0.10f),
+                modifier = Modifier.height(32.dp).apiHelp(ApiTopic.HEART)
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (queue.heartBusy) {
+                        CircularProgressIndicator(
+                            Modifier.size(12.dp),
+                            color = Color(0xFFFF5E7E),
+                            strokeWidth = 1.6.dp
+                        )
+                    } else {
+                        Box(
+                            Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(if (queue.heart) Color(0xFFFF5E7E) else fgMuted.copy(alpha = 0.6f))
+                        )
+                    }
+                    Text(
+                        "心动",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (queue.heart) FontWeight.Bold else FontWeight.Medium,
+                        color = if (queue.heart) Color(0xFFFF8EA4) else fg.copy(alpha = 0.88f),
+                        maxLines = 1
+                    )
+                }
+            }
             if (chorusSegments.isNotEmpty()) {
                 val nextChorus = chorusSegments.firstOrNull { it.end > position.value } ?: chorusSegments.first()
                 IconButton(
@@ -548,7 +733,7 @@ private fun WebPlayerDock(
                         contentColor = Color(0xFFFFD166),
                         disabledContentColor = fg.copy(alpha = 0.32f)
                     ),
-                    modifier = Modifier.apiHelp(ApiTopic.CHORUS)
+                    modifier = Modifier.size(44.dp).apiHelp(ApiTopic.CHORUS)
                 ) {
                     Icon(painterResource(R.drawable.ic_chorus), "跳转到副歌 ${playbackTime(nextChorus.start)}", Modifier.size(22.dp))
                 }
@@ -558,7 +743,7 @@ private fun WebPlayerDock(
                     colors = IconButtonDefaults.iconButtonColors(
                         contentColor = if (pagerPage == 1) fg else fg.copy(alpha = 0.84f)
                     ),
-                    modifier = Modifier.apiHelp(if (track.provider == Provider.BILIBILI) ApiTopic.BILIBILI_LYRICS else ApiTopic.LYRICS)
+                    modifier = Modifier.size(44.dp).apiHelp(if (track.provider == Provider.BILIBILI) ApiTopic.BILIBILI_LYRICS else ApiTopic.LYRICS)
                 ) {
                     Icon(painterResource(R.drawable.ic_lyrics), if (pagerPage == 1) "查看封面" else "查看歌词", Modifier.size(22.dp))
                 }
@@ -566,21 +751,13 @@ private fun WebPlayerDock(
             IconButton(
                 onClick = onOpenQueue,
                 colors = IconButtonDefaults.iconButtonColors(contentColor = fg.copy(alpha = 0.88f)),
-                modifier = Modifier.apiHelp(ApiTopic.QUEUE)
+                modifier = Modifier.size(44.dp).apiHelp(ApiTopic.QUEUE)
             ) {
                 Icon(painterResource(R.drawable.ic_queue), "播放队列，共 ${queue.tracks.size} 首", Modifier.size(22.dp))
             }
-            val sleepActive = queue.sleepRemainingMs > 0 || queue.sleepWaiting
-            IconButton(
-                onClick = onOpenSleep,
-                colors = IconButtonDefaults.iconButtonColors(
-                    contentColor = if (sleepActive) Color(0xFFFFD166) else fg.copy(alpha = 0.88f)
-                ),
-                modifier = Modifier.apiHelp(ApiTopic.SLEEP)
-            ) {
-                Icon(painterResource(R.drawable.ic_clock), queue.sleepLabel, Modifier.size(22.dp))
-            }
         }
+
+        PlaybackWaveformBar(spectrum, now.playing, immersive)
 
         // Web .pl-progress-stack
         PlaybackSeekBar(now, position, model, compact = false, immersive = immersive)

@@ -32,6 +32,8 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
     var public by remember { mutableStateOf<Boolean?>(null) }
     var privacyBusy by remember { mutableStateOf(false) }
     var showBiliAccount by remember { mutableStateOf(false) }
+    var showDanmakuSettings by remember { mutableStateOf(false) }
+    val danmakuPrefs = remember(context) { OpenCtDanmakuPrefs(context) }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
             val raw = tv.store?.export().orEmpty()
@@ -124,6 +126,8 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
                 CtSettingsDivider()
                 CtSettingsToggle("B 站弹幕默认开启", "匹配到 B 站视频后自动显示弹幕", tv.setting("danmakuOn", true)) { tv.setSetting("danmakuOn", it) }
                 CtSettingsDivider()
+                CtSettingsRow("弹幕显示设置", "透明度、字号、速度、显示区域与类型屏蔽", R.drawable.ic_messages) { showDanmakuSettings = true }
+                CtSettingsDivider()
                 CtSettingsRow("播放源管理", "启用来源、检测连接与恢复搜索", R.drawable.ic_tv, onClick = sources)
                 CtSettingsDivider()
                 CtSettingsRow("观看历史", "继续观看并管理播放进度", R.drawable.ic_clock, onClick = history)
@@ -182,6 +186,7 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
         }
     }
     if (showBiliAccount) CtBiliAccountSheet(tv, onDismiss = { showBiliAccount = false })
+    if (showDanmakuSettings) CtDanmakuSettingsSheet(danmakuPrefs) { showDanmakuSettings = false }
     if (importText) AlertDialog(onDismissRequest = { importText = false }, title = { Text("导入 CurrentTV / OpenCT 数据") }, text = {
         Column { Text("与当前账号的数据合并，同一条记录以导入内容为准。")
             OutlinedTextField(text, { if (it.length <= 4_000_000) text = it }, label = { Text("备份 JSON") }, minLines = 4, maxLines = 8)

@@ -31,8 +31,11 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.withFrameNanos
+import kotlin.math.roundToInt
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -83,11 +86,14 @@ internal class PlayerLyricPreferences(context: Context) {
         private set
     var estimatedEnabled by mutableStateOf(preferences.getBoolean("pref.estimated", true))
         private set
+    var showSource by mutableStateOf(preferences.getBoolean("pref.show_source", false))
+        private set
 
     fun lang(value: LyricLang) { lang = value; preferences.edit().putString("pref.lang", value.name).apply() }
     fun size(value: LyricSize) { size = value; preferences.edit().putString("pref.size", value.name).apply() }
     fun karaoke(value: Boolean) { karaokeEnabled = value; preferences.edit().putBoolean("pref.karaoke", value).apply() }
     fun estimated(value: Boolean) { estimatedEnabled = value; preferences.edit().putBoolean("pref.estimated", value).apply() }
+    fun showSource(value: Boolean) { showSource = value; preferences.edit().putBoolean("pref.show_source", value).apply() }
 }
 
 @Composable
@@ -154,85 +160,83 @@ internal fun LyricPage(
         }
     }
     val fg = LocalContentColor.current
+    val density = LocalDensity.current
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            val sourceText = remember(document, result.pending) {
-                document?.sourceLabel() ?: if (result.pending) "正在读取歌词…" else "歌词"
-            }
-            Text(
-                sourceText,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = fg.copy(alpha = 0.62f),
-                modifier = Modifier.weight(1f)
-            )
-            if (offset != 0) {
-                Surface(shape = CircleShape, color = fg.copy(alpha = 0.12f)) {
-                    Text(
-                        "${if (offset > 0) "+" else ""}$offset ms",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = fg.copy(alpha = 0.90f),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-            }
-            if (!hasTimestamps && lines.isNotEmpty()) {
-                Surface(shape = CircleShape, color = fg.copy(alpha = 0.12f)) {
-                    Text(
-                        "纯文本",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = fg.copy(alpha = 0.85f),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-            }
-            AnimatedVisibility(
-                visible = hasTimestamps && lines.isNotEmpty() && !follow,
-                enter = fadeIn(),
-                exit = fadeOut()
+        val showStatusBadges = prefs.showSource || offset != 0 || (!hasTimestamps && lines.isNotEmpty())
+        if (showStatusBadges) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Surface(
-                    onClick = { follow = true },
-                    shape = CircleShape,
-                    color = fg.copy(alpha = 0.18f)
-                ) {
+                if (prefs.showSource) {
+                    val sourceText = remember(document, result.pending) {
+                        document?.sourceLabel() ?: if (result.pending) "正在读取歌词…" else "歌词"
+                    }
                     Text(
-                        "回到当前",
+                        sourceText,
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = fg,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = fg.copy(alpha = 0.62f),
+                        modifier = Modifier.weight(1f)
                     )
+                } else {
+                    Spacer(Modifier.weight(1f))
                 }
-            }
-            IconButton(
-                onClick = showSettings,
-                modifier = Modifier.size(34.dp).apiHelp(topic)
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_settings),
-                    if (offset != 0) "歌词设置，当前偏移 $offset 毫秒" else "歌词设置",
-                    Modifier.size(18.dp),
-                    tint = fg.copy(alpha = 0.82f)
-                )
+                if (offset != 0) {
+                    Surface(shape = CircleShape, color = fg.copy(alpha = 0.12f)) {
+                        Text(
+                            "${if (offset > 0) "+" else ""}$offset ms",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = fg.copy(alpha = 0.90f),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                if (!hasTimestamps && lines.isNotEmpty()) {
+                    Surface(shape = CircleShape, color = fg.copy(alpha = 0.12f)) {
+                        Text(
+                            "纯文本",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = fg.copy(alpha = 0.85f),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
             }
         }
 
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val inset = if (maxWidth >= 420.dp) 28.dp else 16.dp
-            val verticalSpacer = if (lines.isEmpty()) 16.dp else maxHeight * 0.40f
-            val anchor = with(LocalDensity.current) { (maxHeight * 0.40f).roundToPx() }
-            LaunchedEffect(current, follow, anchor, lines, hasTimestamps) {
-                if (hasTimestamps && follow && current >= 0 && anchor > 0) {
+        var viewportHeightPx by remember { mutableIntStateOf(0) }
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .onSizeChanged { viewportHeightPx = it.height }
+        ) {
+            val inset = 20.dp
+            val verticalPad = if (lines.isEmpty() || viewportHeightPx <= 0) 16.dp
+            else with(density) { (viewportHeightPx / 2f).toDp() }
+            LaunchedEffect(current, follow, viewportHeightPx, lines, hasTimestamps, prefs.size, prefs.lang) {
+                if (hasTimestamps && follow && current >= 0 && viewportHeightPx > 0) {
+                    val fallbackItemHeight = with(density) {
+                        ((prefs.size.sp * 1.65f).sp.toPx() + 18.dp.toPx()).roundToInt()
+                    }
+                    val visibleItem = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.index == current }
+                    val itemHeight = visibleItem?.size ?: fallbackItemHeight
+                    val centerOffset = (itemHeight / 2).coerceAtLeast(0)
                     if (kotlin.math.abs(scroll.firstVisibleItemIndex - current) > 8) {
-                        scroll.scrollToItem(current, -anchor)
+                        scroll.scrollToItem(current, centerOffset)
+                        // Re-refine once newly laid-out item height is measured.
+                        if (visibleItem == null) {
+                            withFrameNanos { }
+                            val measured = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.index == current }?.size
+                            if (measured != null && kotlin.math.abs(measured - itemHeight) > 6) {
+                                scroll.scrollToItem(current, (measured / 2).coerceAtLeast(0))
+                            }
+                        }
                     } else {
-                        scroll.animateScrollToItem(current, -anchor)
+                        scroll.animateScrollToItem(current, centerOffset)
                     }
                 }
             }
@@ -256,8 +260,8 @@ internal fun LyricPage(
                 contentPadding = PaddingValues(
                     start = inset,
                     end = inset,
-                    top = verticalSpacer,
-                    bottom = verticalSpacer
+                    top = verticalPad,
+                    bottom = verticalPad
                 ),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -389,6 +393,28 @@ internal fun LyricPage(
                     }
                 }
             }
+            AnimatedVisibility(
+                visible = hasTimestamps && lines.isNotEmpty() && !follow,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 12.dp, bottom = 12.dp)
+            ) {
+                Surface(
+                    onClick = { follow = true },
+                    shape = CircleShape,
+                    color = fg.copy(alpha = 0.18f)
+                ) {
+                    Text(
+                        "回到当前",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = fg,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
         }
     }
     if (internalSettings) {
@@ -452,6 +478,14 @@ internal fun LyricSettingsDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = prefs.estimatedEnabled, onCheckedChange = prefs::estimated)
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("显示歌词来源")
+                        Text("在歌词页顶部显示匹配来源标识", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = prefs.showSource, onCheckedChange = prefs::showSource)
                 }
                 HorizontalDivider()
                 Text("${if (offset >= 0) "歌词提前" else "歌词延后"} ${kotlin.math.abs(offset)} ms")
