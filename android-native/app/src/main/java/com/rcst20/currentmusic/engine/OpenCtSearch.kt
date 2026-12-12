@@ -121,10 +121,11 @@ internal fun CtSearchPage(
             CtFilterPill("来源管理", leadingIcon = R.drawable.ic_settings, onClick = sources)
         }
         val emptyQuery = word.isBlank()
+        val reduced = LocalReducedMotion.current
         AnimatedContent(
             targetState = emptyQuery,
             transitionSpec = {
-                EngineMotion.tabTransition(direction = if (targetState) -1 else 1, reduced = LocalReducedMotion.current)
+                EngineMotion.tabTransition(direction = if (targetState) -1 else 1, reduced = reduced)
             },
             modifier = Modifier.weight(1f).fillMaxWidth(),
             label = "ct-search-stage"

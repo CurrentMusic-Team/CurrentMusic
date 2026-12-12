@@ -354,21 +354,14 @@ internal fun BoxScope.PlayerBackground(
             analyzer = analyzer,
             playing = playing,
             speed = appearance.speed,
-        if (appearance.glowEnabled) {
-            ReactiveCircularGlow(
-                palette = palette,
-                analyzer = analyzer,
-                playing = playing,
-                speed = appearance.speed,
-                intensity = 1f,
-                amplitude = appearance.glowAmplitude,
-                sensitivity = appearance.glowSensitivity,
-                opacity = appearance.glowOpacity,
-                centerY = appearance.glowCenterY,
-                reducedMotion = reducedMotion,
-                suppressMotion = suppressAmbientMotion
-            )
-        }
+            intensity = 1f,
+            amplitude = appearance.glowAmplitude,
+            sensitivity = appearance.glowSensitivity,
+            opacity = appearance.glowOpacity,
+            centerY = appearance.glowCenterY,
+            reducedMotion = reducedMotion,
+            suppressMotion = suppressAmbientMotion
+        )
     }
 }
 
