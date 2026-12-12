@@ -47,6 +47,7 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
         private const val HOP_SIZE = 512
         private const val TIMELINE_CAPACITY = 512
         private const val FALLBACK_LATENCY_US = 220_000L
+        private const val PRE_SMOOTH = 0.38f
     }
 
     private val ring = FloatArray(FFT_SIZE)
@@ -71,6 +72,8 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
     private val real = FloatArray(FFT_SIZE)
     private val imag = FloatArray(FFT_SIZE)
     private val tempBands = FloatArray(BAND_COUNT)
+    private var smoothLoudness = 0f
+    private val smoothBands = FloatArray(BAND_COUNT)
 
     // Logarithmic 12-band bin boundaries for 1024-pt FFT (~43-47 Hz/bin, covering 43 Hz .. 14 kHz)
     private val bandEdges = intArrayOf(1, 2, 3, 5, 8, 12, 19, 30, 48, 76, 120, 190, 310)
@@ -221,9 +224,11 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
         }
         val rms = sqrt(sumSq / HOP_SIZE.toDouble()).toFloat().coerceIn(0f, 1f)
         val peakClamped = peak.coerceIn(0f, 1f)
-        val dbLoud = ((20f * ln(max(rms, 1e-4f)) / ln(10f) + 36f) / 32f).coerceIn(0f, 1f).pow(1.35f)
-        val linearEnergy = (rms * 1.9f + peakClamped * 0.35f).coerceIn(0f, 1f)
-        val loudness = (dbLoud * 0.45f + linearEnergy * 0.55f).coerceIn(0f, 1f)
+        val dbLoud = ((20f * ln(max(rms, 1e-4f)) / ln(10f) + 38f) / 34f).coerceIn(0f, 1f).pow(1.30f)
+        val linearRms = (rms * 2.15f).coerceIn(0f, 1f)
+        val rawLoudness = (dbLoud * 0.45f + linearRms * 0.55f).coerceIn(0f, 1f)
+        smoothLoudness = smoothLoudness * PRE_SMOOTH + rawLoudness * (1f - PRE_SMOOTH)
+        val loudness = smoothLoudness
 
         // 1024-pt Hann-windowed radix-2 FFT
         for (i in 0 until FFT_SIZE) {
@@ -273,7 +278,9 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
             }
             val tilted = bandPeak * (1f + b * 0.14f)
             val db = 20f * ln(max(tilted, 1e-4f)) / ln(10f)
-            tempBands[b] = ((db + 48f) / 42f).coerceIn(0f, 1f).pow(1.45f)
+            val rawBand = ((db + 50f) / 44f).coerceIn(0f, 1f).pow(1.38f)
+            smoothBands[b] = smoothBands[b] * PRE_SMOOTH + rawBand * (1f - PRE_SMOOTH)
+            tempBands[b] = smoothBands[b]
         }
 
         synchronized(timelineLock) {
@@ -390,6 +397,8 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
         pendingIncomingPtsUs = C.TIME_UNSET
         hasFreshIncomingPts = false
         streamPtsUs = Double.NaN
+        smoothLoudness = 0f
+        smoothBands.fill(0f)
         synchronized(timelineLock) {
             tlHead = 0
             tlCount = 0
