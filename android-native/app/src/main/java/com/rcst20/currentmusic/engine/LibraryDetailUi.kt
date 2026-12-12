@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -43,10 +42,6 @@ internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, ac
         details = response.playlist
         response.tracks
     }
-    val now by model.now.collectAsStateWithLifecycle()
-    var filter by remember(playlist.id) { mutableStateOf("") }
-    var viewOrder by remember(playlist.id) { mutableStateOf(PlaylistViewOrder.ORIGINAL) }
-    val visibleRows = remember(pages.rows, filter, viewOrder) { presentPlaylist(pages.rows, filter, viewOrder) }
     val ready = !pages.busy && pages.error == null && !preparation.busy
     val refresh = { selected = emptySet(); selecting = false; preparation.reset(); pages.refresh() }
     val saved: (CloudPlaylist) -> Unit = { result ->
@@ -90,7 +85,6 @@ internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, ac
                     }
                 }
             }
-            PlaylistViewControls(filter, { filter = it }, viewOrder, { viewOrder = it }, pages.rows.size, pages.next == null && !pages.busy)
             LibraryMutationMessage(preparation, refresh)
         }
     }
@@ -130,7 +124,7 @@ internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, ac
                             }
                         }
                     }
-                    itemsIndexed(visibleRows, key = { _, track -> track.key }) { index, track ->
+                    items(pages.rows, key = Track::key) { track ->
                         if (selecting && details.canEdit) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).glassCard()
                                 .helpClickable(ApiTopic.REMOVE_TRACKS) {
@@ -147,8 +141,7 @@ internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, ac
                                     Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
-                        } else PlaylistSongRow(track, index + 1, now.track?.key == track.key,
-                            { if (account.user == null) login() else model.chooseFrom(track, visibleRows) }, actions)
+                        } else TrackRow(track, { if (account.user == null) login() else model.chooseFrom(track, pages.rows) }, actions)
                     }
                     item { LibraryFeedback(pages, "歌单暂无曲目", if (details.sharedView) ApiTopic.SHARE_PLAYLIST else ApiTopic.PLAYLIST_DETAIL) }
                 }
@@ -207,7 +200,7 @@ internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, ac
                         }
                     }
                 }
-                itemsIndexed(visibleRows, key = { _, track -> track.key }) { index, track ->
+                items(pages.rows, key = Track::key) { track ->
                     if (selecting && details.canEdit) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).glassCard()
                             .helpClickable(ApiTopic.REMOVE_TRACKS) {
@@ -224,8 +217,7 @@ internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, ac
                                 Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                    } else PlaylistSongRow(track, index + 1, now.track?.key == track.key,
-                            { if (account.user == null) login() else model.chooseFrom(track, visibleRows) }, actions)
+                    } else TrackRow(track, { if (account.user == null) login() else model.chooseFrom(track, pages.rows) }, actions)
                 }
                 item { LibraryFeedback(pages, "歌单暂无曲目", if (details.sharedView) ApiTopic.SHARE_PLAYLIST else ApiTopic.PLAYLIST_DETAIL) }
             }

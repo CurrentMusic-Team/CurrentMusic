@@ -39,58 +39,7 @@ jobs:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
       - name: 安装 Android SDK
-        run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.2.13676358'
-      - name: 安装原生解码构建工具
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: '1.96.0'
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
-      - name: 缓存原生编译依赖
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ~/.cargo/bin/cargo-ndk
-            android-native/spatial/target
-          key: opencm-native-v1-${{ runner.os }}-${{ hashFiles('android-native/spatial/Cargo.toml', 'android-native/spatial/Cargo.lock', 'android-native/spatial/src/**', 'android-native/spatial/scripts/prepare-avs3a.py') }}
-          restore-keys: opencm-native-v1-${{ runner.os }}-
-      - name: 准备锁定版本的空间音频解码器
-        working-directory: android-native/spatial
-        run: |
-          if ! command -v cargo-ndk >/dev/null; then
-            cargo install cargo-ndk --version 4.1.2 --locked
-          fi
-          git clone --filter=blob:none https://github.com/1254qwer/avs3a-rust.git "$RUNNER_TEMP/avs3a-native"
-          git -C "$RUNNER_TEMP/avs3a-native" checkout c3dee09e746ce35fef288ce185007f69f9aec14d
-          python3 scripts/prepare-avs3a.py "$RUNNER_TEMP/avs3a-native" vendor-avs3a
-          git clone --filter=blob:none https://github.com/chyinan/OpenJOC.git vendor-openjoc
-          git -C vendor-openjoc checkout eb8b5f5bd6f2701ba79cb5797ffd9f32c3c7f279
-          mkdir -p ../app/src/main/assets/spatial
-          python3 - <<'PY'
-          import hashlib, pathlib, shutil
-          source = pathlib.Path('vendor-openjoc/crates/openjoc-hrtf-sadie-ii-d1-ku100/assets/distribution.bin')
-          if hashlib.sha256(source.read_bytes()).hexdigest() != 'aba34c7563cd1192876df23ad2bfdb3cd05aa34e9ed3eb826918aea31b7745f3':
-              raise SystemExit('HRTF distribution checksum mismatch')
-          shutil.copyfile(source, '../app/src/main/assets/spatial/sadie-ii-d1-ku100.bin')
-          PY
-          test -z "$(find vendor-avs3a -name '*.bin' -print -quit)"
-      - name: 构建四种 ABI 原生解码库
-        working-directory: android-native/spatial
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
-          RUSTFLAGS: '-C link-arg=-Wl,-z,max-page-size=16384'
-        run: |
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -t x86 -o ../app/src/main/jniLibs --platform 26 build --release --locked
-          python3 scripts/collect-licenses.py
-      - name: 保存原生构建清单
-        uses: actions/upload-artifact@v4
-        with:
-          name: opencm-native-build-manifest
-          path: |
-            android-native/spatial/Cargo.lock
-            android-native/app/src/main/assets/native-licenses/dependencies.json
+        run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
       - name: 构建并签名生产 APK
         env:
           ENGINE_KEYSTORE_B64: ${{ secrets.ENGINE_KEYSTORE_B64 }}

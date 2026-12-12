@@ -375,7 +375,6 @@ internal class EngineRuntime(
     }
 
     suspend fun home(provider: Provider) = browse.home(provider, token)
-    suspend fun discoverSection(provider: Provider, key: String) = browse.discoverSection(provider, key)
     suspend fun discover(provider: Provider) = browse.discover(provider)
     suspend fun suggestions(provider: Provider, query: String) = browse.suggestions(provider, query)
     suspend fun find(provider: Provider, kind: Category, query: String, offset: Int) =
@@ -475,7 +474,6 @@ internal class EngineRuntime(
         return result
     }
 
-    fun commentsClient() = MusicCommentsApi(this, _account.value.revision)
     fun accountClient() = AccountClient(this, _account.value.revision)
     internal suspend fun accountRequest(revision: Long, path: String, body: JSONObject?, method: String,
         query: Map<String, String>, origin: String?): JSONObject {
@@ -551,7 +549,7 @@ internal class EngineRuntime(
 
     fun quality(tier: String) {
         val track = _now.value.track ?: return
-        if (tier != "auto" && tier !in track.provider.tiers) return
+        if (tier == "vivid" || (tier != "auto" && tier !in track.provider.tiers)) return
         _queueState.update { it.copy(defaultQuality = tier) }
         checkpoint()
         if (tier == _now.value.requested && _now.value.stream != null) return
@@ -717,7 +715,6 @@ internal class EngineRuntime(
     }
 
     fun setMode(mode: PlayMode) {
-        if (_queueState.value.heart) setHeart(false)
         if (_queueState.value.mode == mode) return
         if (mode != PlayMode.SHUFFLE) lastNonShuffleMode = mode
         _queueState.update { it.copy(mode = mode) }
@@ -731,34 +728,17 @@ internal class EngineRuntime(
 
     fun disableShuffle() = setMode(lastNonShuffleMode)
 
-    fun cycleMode() {
-        val state = _queueState.value
-        if (state.heartBusy) return
-        if (state.heart) {
-            setHeart(false)
-            setMode(PlayMode.ORDER)
-            return
-        }
-        when (state.mode) {
-            PlayMode.ORDER -> setMode(PlayMode.LIST)
-            PlayMode.LIST -> setMode(PlayMode.ONE)
-            PlayMode.ONE -> setMode(PlayMode.SHUFFLE)
-            PlayMode.SHUFFLE -> if (token != null && _now.value.track?.provider in listOf(Provider.NETEASE, Provider.KUGOU)) {
-                setHeart(true)
-            } else setMode(PlayMode.ORDER)
-        }
-    }
+    fun cycleMode() = setMode(PlayMode.entries[(_queueState.value.mode.ordinal + 1) % PlayMode.entries.size])
 
     fun setHeart(enabled: Boolean) {
         val track = _now.value.track
         if (token == null || (enabled && track?.provider !in listOf(Provider.NETEASE, Provider.KUGOU))) {
             setQueueNotice("心动模式需要登录，且当前歌曲来自网易云或酷狗", error = true, transient = false); return
         }
-        if (enabled) setMode(PlayMode.ORDER)
         heartGeneration++; heartJob?.cancel(); heartMisses = 0; heartLastAttempt = 0; heartAdvance = null
         _queueState.update { it.copy(heart = enabled, heartBusy = false) }
         setQueueNotice(if (enabled) "心动模式已开启" else "心动模式已关闭")
-        if (enabled) extendHeart(force = true)
+        if (enabled) { setMode(PlayMode.ORDER); extendHeart(force = true) }
         checkpoint()
     }
 
@@ -1000,11 +980,11 @@ internal class EngineRuntime(
             failPlayback(text)
             return
         }
-        if (request.requested == "dolby" && !_now.value.dolby && !NativeSpatial.AVAILABLE) {
+        if (request.requested == "dolby" && !_now.value.dolby) {
             play(request.copy(requested = "auto", fallback = "当前音频设备不支持杜比全景声，已切换自动音质"), start)
             return
         }
-        val supportsDolby = (_now.value.dolby || NativeSpatial.AVAILABLE) && !request.skipDolby
+        val supportsDolby = _now.value.dolby && !request.skipDolby
         val qqSession = qqToken
         playJob = scope.launch {
             try {
@@ -1013,7 +993,7 @@ internal class EngineRuntime(
                 val stream = current.resolvedStream ?: try {
                     api.resolve(
                         current.track, tier, session, qqSession,
-                        supportsDolby && !current.compatible, NativeSpatial.AVAILABLE && !current.compatible, current.refreshed, current.dash
+                        supportsDolby && !current.compatible, false, current.refreshed, current.dash
                     )
                 } catch (error: ApiError) {
                     val canTryYtmusic = current.track.provider == Provider.NETEASE &&
@@ -1028,36 +1008,26 @@ internal class EngineRuntime(
                     }
                 }
                 if (active?.mediaId != current.mediaId || token != session) return@launch
+                if (stream.source == Provider.NETEASE && (stream.tier == "vivid" ||
+                        stream.codec.contains("av3a", ignoreCase = true))) {
+                    if (current.requested == "auto" && !current.compatible) {
+                        enqueue(current.copy(compatible = true, resolvedStream = null,
+                            fallback = "当前设备不支持臻音编码，正在切换兼容音质"), active?.autoplay == true)
+                    } else failPlayback("当前设备不支持这条臻音音轨")
+                    return@launch
+                }
                 if (stream.source == current.track.provider && current.requested != "auto" && stream.tier != current.requested) {
                     failPlayback("所选档位不可用。服务返回${qualityName(stream.tier, stream.source)}，可选择自动或其他音质")
                     return@launch
                 }
-                if (stream.tier == "dolby" && !_now.value.dolby && !NativeSpatial.AVAILABLE) {
+                if (stream.tier == "dolby" && !_now.value.dolby) {
                     _now.update { it.copy(stream = stream) }
                     recoverSpatial(current, "当前音频设备无法播放杜比全景声")
                     return@launch
                 }
-                val vivid = stream.tier == "vivid" || stream.codec.contains("av3a", ignoreCase = true)
-                if (vivid && current.compatible) {
-                    failPlayback("兼容音质仍返回了不可用的臻音音轨，请选择其他歌曲")
-                    return@launch
-                }
-                val mediaUri = if (vivid) {
-                    _now.update { it.copy(notice = "正在准备臻音音轨，首次加载可能较久", noticeError = false) }
-                    try { SpatialAssets.prepare(app, api.base, stream) }
-                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    catch (_: Exception) {
-                        if (active?.mediaId == current.mediaId && token == session) {
-                            enqueue(current.copy(compatible = true, requested = "auto", resolvedStream = null,
-                                fallback = "臻音解码准备失败，已切换兼容音质"), active?.autoplay == true)
-                        }
-                        return@launch
-                    }
-                } else android.net.Uri.parse(stream.url.toString())
-                if (active?.mediaId != current.mediaId || token != session) return@launch
-                val media = MediaItem.Builder().setMediaId(current.mediaId).setUri(mediaUri)
+                val media = MediaItem.Builder().setMediaId(current.mediaId).setUri(stream.url.toString())
                     .setMediaMetadata(current.track.metadata())
-                    .apply { if (!vivid && stream.dash) setMimeType(MimeTypes.APPLICATION_MPD) }.build()
+                    .apply { if (stream.dash) setMimeType(MimeTypes.APPLICATION_MPD) }.build()
                 _now.update {
                     it.copy(
                         stream = stream,
@@ -1117,7 +1087,7 @@ internal class EngineRuntime(
         val available = supportsJoc(app)
         _now.update { it.copy(dolby = available) }
         val current = active ?: return
-        if (!available && !NativeSpatial.AVAILABLE && _now.value.stream?.tier == "dolby") {
+        if (!available && _now.value.stream?.tier == "dolby") {
             recoverSpatial(current, "音频输出已切换，杜比全景声不可用", tryDash = false)
         }
     }
@@ -1256,9 +1226,6 @@ internal class EngineRuntime(
         val position = player?.currentPosition?.coerceAtLeast(0) ?: current.position
         if (error.errorCode in 2000..2999) {
             recoverNetwork(current, stream, current.autoplay, position)
-        } else if (stream.tier == "vivid" && !current.compatible) {
-            enqueue(current.copy(position = position, compatible = true, requested = "auto", resolvedStream = null,
-                fallback = "臻音解码中断，已切换兼容音质"), current.autoplay)
         } else if (stream.tier == "dolby") {
             recoverSpatial(current, "当前设备未能播放杜比全景声")
         } else if (current.requested == "auto" && !current.compatible && stream.tier != "standard") {
@@ -1297,9 +1264,7 @@ internal class EngineRuntime(
             tryDash && _now.value.dolby && stream.tier == "dolby" &&
                 current.track.provider == Provider.BILIBILI && !stream.dash && !current.dash ->
                 current.copy(dash = true, resolvedStream = null, fallback = "正在尝试 DASH 音轨")
-            current.skipDolby -> null
-            current.requested != "auto" -> current.copy(requested = "auto", compatible = true, skipDolby = true,
-                resolvedStream = null, dash = false, fallback = "$reason，已切换兼容音质")
+            current.requested != "auto" || current.skipDolby -> null
             else -> current.copy(skipDolby = true, resolvedStream = null, dash = false, refreshed = false, fallback = reason)
         }
         if (next != null) enqueue(next.copy(position = position), wasPlaying)

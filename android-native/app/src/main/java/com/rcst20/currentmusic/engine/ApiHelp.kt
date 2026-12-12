@@ -35,7 +35,7 @@ internal enum class ApiTopic(val title: String, val page: String, val anchor: St
     YTMUSIC("YouTube Music", "guide-ytmusic-api"),
     SEARCH("搜索与详情", "guide-netease-music-api", "接口清单"),
     PLAYBACK("歌曲播放", "guide-playback-sources"),
-    QUALITY("播放音质与空间音频", "opencm-spatial-audio.html", local = "spatial-audio"),
+    QUALITY("播放音质与杜比音源", "guide-playback-sources", "自动最高音质"),
     LYRICS("同步歌词", "guide-lyrics-api"),
     BILIBILI_LYRICS("B 站 LDDC 歌词匹配", "guide-bilibili-lyrics-api"),
     CHORUS("副歌与播放进度", "guide-song-insights-api", "副歌段落"),
@@ -84,9 +84,8 @@ internal enum class ApiTopic(val title: String, val page: String, val anchor: St
     UPDATES("原生客户端在线更新", "backend-10", "get-cmdownloadfilename", local = "updates"),
     POLICY("接入与内容许可", "about");
 
-    val url: String get() = if (page.endsWith(".html")) "https://music.20110208.xyz/api-docs/$page"
-        else "https://music.20110208.xyz/api-docs/reference/$page/" +
-            if (anchor.isBlank()) "" else "#${android.net.Uri.encode(anchor)}"
+    val url: String get() = "https://music.20110208.xyz/api-docs/reference/$page/" +
+        if (anchor.isBlank()) "" else "#${android.net.Uri.encode(anchor)}"
 
     companion object {
         fun platform(provider: Provider) = when (provider) {

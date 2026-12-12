@@ -62,7 +62,7 @@ internal class QueueStore(context: Context) {
         restoreEnabled = prefs.getBoolean("restore.$owner", true),
         heart = prefs.getBoolean("heart.$owner", false),
         defaultQuality = prefs.getString("quality.$owner", "auto").orEmpty().takeIf {
-            it == "auto" || Provider.entries.any { p -> it in p.tiers }
+            it == "auto" || (it != "vivid" && Provider.entries.any { p -> it in p.tiers })
         } ?: "auto")
     fun read(owner: Long): SavedPlayback? = runCatching {
         if (owner <= 0 || !prefs.getBoolean("restore.$owner", true)) return null
@@ -83,7 +83,7 @@ internal class QueueStore(context: Context) {
         val index = data.getInt("index")
         require(index in tracks.indices)
         val quality = data.optString("quality", "auto").takeIf {
-            it == "auto" || (it in tracks[index].provider.tiers)
+            it == "auto" || (it != "vivid" && it in tracks[index].provider.tiers)
         } ?: "auto"
         SavedPlayback(tracks, index, data.optLong("position").coerceAtLeast(0), quality)
     }.getOrNull()
