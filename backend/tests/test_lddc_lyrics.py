@@ -171,6 +171,35 @@ class TestMerge(unittest.TestCase):
         external = {"source": "lddc:kg", "lines": self.base["lines"]}
         self.assertEqual(L.merge_with_base(base, external)["source"], "lddc:kg")
 
+    def test_accepts_split_lines_with_bilingual_credits(self):
+        base = {"lines": [
+            {"t": 0, "txt": "作词: 刘嘉星"},
+            {"t": 1000, "txt": "吉他: 李荣浩"},
+            {"t": 2000, "txt": "爱像是一场小雨淅沥沥淅沥沥"},
+            {"t": 5000, "txt": "滴入我回忆 爱又像一场旅行走停停走停停"},
+            {"t": 9000, "txt": "忽然遇见你 像风吹过整片森林"},
+        ]}
+        external = {
+            "source": "lddc:kg",
+            "wordLevel": True,
+            "lines": [
+                {"t": 500, "txt": "恋人 - 李荣浩"},
+                {"t": 1000, "txt": "词 Lyricist：刘嘉星 Jiaxing Liu"},
+                {"t": 1500, "txt": "吉他 Guitars：李荣浩 Ronghao Li"},
+                {"t": 2000, "txt": "爱像是一场小雨", "w": [[2000, "爱像"], [2500, "是一场小雨"]]},
+                {"t": 3500, "txt": "淅沥沥淅沥沥", "w": [[3500, "淅沥沥"], [4000, "淅沥沥"]]},
+                {"t": 5000, "txt": "滴入我回忆", "w": [[5000, "滴入"], [5500, "我回忆"]]},
+                {"t": 7000, "txt": "爱又像一场旅行", "w": [[7000, "爱又像"], [7500, "一场旅行"]]},
+                {"t": 8000, "txt": "走停停走停停", "w": [[8000, "走停停"], [8500, "走停停"]]},
+                {"t": 9000, "txt": "忽然遇见你", "w": [[9000, "忽然"], [9500, "遇见你"]]},
+                {"t": 10500, "txt": "像风吹过整片森林", "w": [[10500, "像风吹过"], [11000, "整片森林"]]},
+            ],
+        }
+        out = L.merge_with_base(base, external)
+        self.assertIsNotNone(out)
+        self.assertEqual(out["source"], "lddc:kg")
+        self.assertTrue(out["wordLevel"])
+
 
 class TestCacheTtl(unittest.TestCase):
     def test_official_and_lddc_cache_longer(self):

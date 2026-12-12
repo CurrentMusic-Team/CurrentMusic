@@ -184,7 +184,23 @@ class KugouCatalogueTests(unittest.TestCase):
         self.assertEqual(result["source"], "kugou:krc")
         self.assertTrue(result["wordLevel"])
         self.assertEqual(result["lines"][0]["w"], [[1000, "甲"], [1100, "乙"]])
+        self.assertEqual(result["lines"][0]["words"], [
+            {"start": 1000, "end": 1100, "text": "甲"},
+            {"start": 1100, "end": 1350, "text": "乙"},
+        ])
         self.assertNotIn("fixture-key", json.dumps(result))
+
+    def test_krc_merges_same_start_tokens(self):
+        replies = [
+            {"candidates": [{"id": "123", "accesskey": "fixture-key"}]},
+            {"decodeContent": "[1000,500]<0,100,0>Re<0,80,0> <200,300,0>So"},
+        ]
+        with patch.object(kg, "track", return_value=({"durationMs": 2000, "name": "x", "artists": "y"}, {}, {})), \
+                patch("cm_kugou_catalog._read", side_effect=replies):
+            result = catalog.lyrics(ID)
+        self.assertEqual(result["lines"][0]["w"], [[1000, "Re "], [1200, "So"]])
+        self.assertEqual(result["lines"][0]["words"][0]["end"], 1100)
+        self.assertEqual(result["lines"][0]["words"][1]["end"], 1500)
 
 
     def test_krc_translation_stays_on_original_line_across_blank_timestamps(self):

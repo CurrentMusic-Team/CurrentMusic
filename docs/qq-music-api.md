@@ -27,7 +27,7 @@ QQ ID 为字符串。歌曲包含 `id`、`qq_mid` 和 `provider: "qqmusic"`，�
 | --- | --- | --- |
 | `/ncm/search` | `/search` | `keywords` 1–60 字符，`type` 支持 `song,artist,album,playlist`，可逗号分隔。默认全部类型。支持 `offset` 0–1000 和 `limit` 1–50。返回分类数组、`totals` 和 `hasMore`。 |
 | `/ncm/song/detail` | `/song/detail` | `ids` 逗号分隔，最多 100 个 QQ song MID。返回 `{songs}`，保留输入顺序，略过明确不存在的条目。 |
-| `/ncm/lyric` | `/lyric` | `id` 为 song MID。返回 `lines[].t/txt/trans/roma` 和可选 `w/words/wSynth`。`source` 为 `qqmusic:lrc` 或 `none`，估算逐字标记 `wSynth`。 |
+| `/ncm/lyric` | `/lyric` | `id` 为 song MID。返回 `lines[].t/txt/trans/roma` 和可选 `w/words/wSynth`。配置 LDDC 时优先返回经歌曲元数据与官方正文复核的真实逐字（如 `lddc:qm`），保留官方译文；未命中或未配置时回退 `qqmusic:lrc`（估算逐字标记 `wSynth`）或 `none`。 |
 | `/ncm/album` | `/album` | `id` 为 album MID，返回专辑资料、`size` 和 `songs`。 |
 | `/ncm/artist`、`/ncm/artist/albums` | `/artist`、`/artist/albums` | `id` 为 singer MID，支持 `offset`、`limit`。歌手页返回资料、分页曲目和首屏专辑。 |
 | `/ncm/playlist` | `/playlist` | `id` 为 QQ 歌单 ID，返回 `id/name/cover/creator/description/trackCount/songs`，最多附带 100 首。 |

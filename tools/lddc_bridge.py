@@ -161,7 +161,7 @@ def _qq_songs(src, keyword, deadline):
 
 def _search_candidates(src, meta, keyword, deadline, auto):
     try:
-        if auto and src.name == "QM" and cm_qq.BASE:
+        if src.name == "QM" and cm_qq.BASE:
             items = _qq_songs(src, keyword, deadline)
         else:
             items = list(API["search"](src, keyword, API["SearchType"].SONG))
@@ -201,7 +201,7 @@ def _candidate_lyrics(src, song, meta):
 
 def _try_source(src, meta, allow_line, deadline, reference=None):
     auto = reference is not None
-    if auto and src.name == "QM" and cm_qq.BASE:
+    if src.name == "QM" and cm_qq.BASE:
         full_keyword = " ".join([meta["title"], *meta["artists"][:1]])
     else:
         full_keyword = f"{meta['artist_text']} - {meta['title']}" if meta["artist_text"] else meta["title"]

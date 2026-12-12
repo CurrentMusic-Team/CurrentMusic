@@ -199,6 +199,29 @@ class QQMusicTests(unittest.TestCase):
         self.assertEqual(data["lines"][0]["trans"], "译文")
         self.assertTrue(data["lines"][0]["wSynth"])
 
+    def test_qq_lyric_upgrades_to_verbatim_when_lddc_matches(self):
+        import cm_lddc
+        ext = {
+            "source": "lddc:qm",
+            "wordLevel": True,
+            "lines": [
+                {"t": 1250, "txt": "Fixture lyrics", "trans": "", "roma": "",
+                 "w": [[1250, "Fixture "], [1600, "lyrics"]],
+                 "words": [{"start": 1250, "end": 1600, "text": "Fixture "},
+                           {"start": 1600, "end": 2200, "text": "lyrics"}]},
+                {"t": 4000, "txt": "Second line", "trans": "", "roma": "",
+                 "w": [[4000, "Second "], [4500, "line"]]},
+            ],
+        }
+        with patch.object(cm_lddc, "enabled", return_value=True), \
+                patch.object(cm_lddc, "fetch", return_value=ext):
+            status, _, data = self.qq("/lyric", query={"id": "M1"})
+        self.assertEqual(status, 200)
+        self.assertEqual(data["source"], "lddc:qm")
+        self.assertTrue(data["wordLevel"])
+        self.assertEqual(data["lines"][0]["trans"], "译文")
+        self.assertFalse(data["lines"][0].get("wSynth"))
+
     def test_catalog_adapters(self):
         for path, ident in (("/album", "a1"), ("/artist", "s1"), ("/playlist", "001")):
             with self.subTest(path=path):

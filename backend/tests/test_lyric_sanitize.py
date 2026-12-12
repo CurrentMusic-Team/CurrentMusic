@@ -1,6 +1,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 import cm_lddc  # noqa: E402
@@ -202,6 +203,35 @@ class TestMatchVerified(unittest.TestCase):
     def test_no_meta_artist_passes(self):
         self.assertTrue(cm_lddc._match_verified({"artists": [], "duration": 0}, {"artist": "谁", "duration": 1}))
         self.assertTrue(cm_lddc._match_verified({"artists": ["A"], "duration": 1}, None))
+
+    def test_preserves_real_word_ends_on_same_start_merge(self):
+        line = {
+            "t": 1000,
+            "txt": "Re So",
+            "w": [[1000, "Re"], [1000, " "], [1200, "So"]],
+            "words": [
+                {"start": 1000, "end": 1120, "text": "Re"},
+                {"start": 1000, "end": 1150, "text": " "},
+                {"start": 1200, "end": 1650, "text": "So"},
+            ],
+        }
+        out = cm_lddc.finalize_lines([line, {"t": 3000, "txt": "Next", "trans": "", "roma": ""}])
+        self.assertEqual(out[0]["w"], [[1000, "Re "], [1200, "So"]])
+        self.assertEqual(out[0]["words"], [
+            {"start": 1000, "end": 1150, "text": "Re "},
+            {"start": 1200, "end": 1650, "text": "So"},
+        ])
+
+    def test_official_yrc_does_not_mark_credit_lines_wsynth(self):
+        import cm_ncm
+        yrc = "[1000,1000](1000,500,0)你(1500,500,0)好"
+        lrc = "[00:00.00]作词：张三\n[00:01.00]你好"
+        fake_resp = {"yrc": {"lyric": f"[0,500]作词：张三\n{yrc}"}, "lrc": {"lyric": lrc}}
+        with mock.patch.object(cm_ncm, "call", return_value=fake_resp):
+            res = cm_ncm.lyric(12345, auto=False)
+        self.assertTrue(res["isYrc"])
+        self.assertTrue(res["wordLevel"])
+        self.assertFalse(any(row.get("wSynth") for row in res["lines"]))
 
 
 if __name__ == "__main__":
