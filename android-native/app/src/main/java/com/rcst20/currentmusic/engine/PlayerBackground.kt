@@ -10,9 +10,6 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -150,8 +147,8 @@ private fun liftGlowColor(color: Color): Color {
         ((color.green * 255).toInt().coerceIn(0, 255) shl 8) or
         (color.blue * 255).toInt().coerceIn(0, 255)
     android.graphics.Color.colorToHSV(argb, hsv)
-    hsv[1] = hsv[1].coerceIn(0.48f, 0.88f)
-    hsv[2] = hsv[2].coerceIn(0.56f, 0.88f)
+    hsv[1] = hsv[1].coerceIn(0.58f, 0.94f)
+    hsv[2] = hsv[2].coerceIn(0.68f, 0.95f)
     return Color(android.graphics.Color.HSVToColor(255, hsv))
 }
 
@@ -187,7 +184,7 @@ internal fun BoxScope.PlayerBackground(
             spectrum = spectrum,
             playing = playing,
             speed = appearance.speed,
-            intensity = if (darkTheme) 0.56f else 0.36f
+            intensity = if (darkTheme) 0.72f else 0.52f
         )
         return
     }
@@ -287,6 +284,32 @@ internal fun BoxScope.PlayerBackground(
     )
 }
 
+private class CircularGlowState {
+    var bass = 0f
+    var mid = 0f
+    var high = 0f
+    var punch = 0f
+    var activeFactor = 0f
+    var orbitPhase = 0f
+
+    var bassFloor = 0.25f
+    var bassCeil = 0.65f
+    var midFloor = 0.22f
+    var midCeil = 0.60f
+    var highFloor = 0.16f
+    var highCeil = 0.55f
+
+    var avgBass = 0f
+    var avgTotal = 0f
+    var waveCooldown = 0f
+
+    val waveProgress = FloatArray(3)
+    val waveStrength = FloatArray(3)
+    val waveHueMix = FloatArray(3)
+
+    var tick by mutableLongStateOf(0L)
+}
+
 @Composable
 private fun BoxScope.ReactiveCircularGlow(
     palette: Pair<Color, Color>?,
@@ -295,78 +318,163 @@ private fun BoxScope.ReactiveCircularGlow(
     speed: Float,
     intensity: Float
 ) {
-    val rawBass = if (playing) {
-        (spectrum.getOrElse(0) { 0f } * 0.45f +
-            spectrum.getOrElse(1) { 0f } * 0.35f +
-            spectrum.getOrElse(2) { 0f } * 0.20f).coerceIn(0f, 1f)
-    } else 0f
-    val rawMid = if (playing) {
-        ((spectrum.getOrElse(3) { 0f } +
-            spectrum.getOrElse(4) { 0f } +
-            spectrum.getOrElse(5) { 0f } +
-            spectrum.getOrElse(6) { 0f }) / 4f).coerceIn(0f, 1f)
-    } else 0f
-    val rawHigh = if (playing) {
-        ((spectrum.getOrElse(7) { 0f } +
-            spectrum.getOrElse(8) { 0f } +
-            spectrum.getOrElse(9) { 0f } +
-            spectrum.getOrElse(10) { 0f } +
-            spectrum.getOrElse(11) { 0f }) / 5f).coerceIn(0f, 1f)
-    } else 0f
+    val state = remember { CircularGlowState() }
+    val latestSpectrum by rememberUpdatedState(spectrum)
+    val latestPlaying by rememberUpdatedState(playing)
+    val animatorsEnabled = ValueAnimator.areAnimatorsEnabled()
 
-    val bass by animateFloatAsState(
-        targetValue = rawBass,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
-        label = "glow-bass"
-    )
-    val mid by animateFloatAsState(
-        targetValue = rawMid,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium),
-        label = "glow-mid"
-    )
-    val high by animateFloatAsState(
-        targetValue = rawHigh,
-        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
-        label = "glow-high"
-    )
-    val activeFactor by animateFloatAsState(
-        targetValue = if (playing) 1f else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
-        label = "glow-active"
-    )
+    LaunchedEffect(playing, animatorsEnabled, speed) {
+        if (!animatorsEnabled) {
+            state.activeFactor = if (playing) 1f else 0f
+            state.tick++
+            return@LaunchedEffect
+        }
+        var lastNs = 0L
+        while (true) {
+            val shouldStop = withFrameNanos { frameNs ->
+                val dt = if (lastNs == 0L) 0.016f else ((frameNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                lastNs = frameNs
+                val isPlaying = latestPlaying
+                val spec = latestSpectrum
 
-    val motion = playing && ValueAnimator.areAnimatorsEnabled()
-    val orbitPhase by produceState(0f, motion, speed) {
-        if (motion) {
-            val initial = value
-            val start = android.os.SystemClock.elapsedRealtime()
-            while (true) withFrameNanos {
-                value = (initial + (android.os.SystemClock.elapsedRealtime() - start) / 9000f * speed) % 1f
+                val rawBass = if (isPlaying) {
+                    val b0 = spec.getOrElse(0) { 0f }
+                    val b1 = spec.getOrElse(1) { 0f }
+                    val b2 = spec.getOrElse(2) { 0f }
+                    (maxOf(b0, b1, b2) * 0.60f + (b0 * 0.45f + b1 * 0.35f + b2 * 0.20f) * 0.40f).coerceIn(0f, 1f)
+                } else 0f
+                val rawMid = if (isPlaying) {
+                    val m0 = spec.getOrElse(3) { 0f }
+                    val m1 = spec.getOrElse(4) { 0f }
+                    val m2 = spec.getOrElse(5) { 0f }
+                    val m3 = spec.getOrElse(6) { 0f }
+                    (maxOf(m0, m1, m2, m3) * 0.55f + ((m0 + m1 + m2 + m3) / 4f) * 0.45f).coerceIn(0f, 1f)
+                } else 0f
+                val rawHigh = if (isPlaying) {
+                    val h0 = spec.getOrElse(7) { 0f }
+                    val h1 = spec.getOrElse(8) { 0f }
+                    val h2 = spec.getOrElse(9) { 0f }
+                    val h3 = spec.getOrElse(10) { 0f }
+                    val h4 = spec.getOrElse(11) { 0f }
+                    (maxOf(h0, h1, h2, h3, h4) * 0.55f + ((h0 + h1 + h2 + h3 + h4) / 5f) * 0.45f).coerceIn(0f, 1f)
+                } else 0f
+                val rawTotal = (rawBass * 0.46f + rawMid * 0.34f + rawHigh * 0.20f).coerceIn(0f, 1f)
+                val gate = (rawTotal / 0.16f).coerceIn(0f, 1f)
+
+                if (isPlaying && rawTotal > 0.04f) {
+                    state.bassFloor += (rawBass - state.bassFloor) * (dt * if (rawBass < state.bassFloor) 2.5f else 0.18f).coerceAtMost(1f)
+                    state.bassCeil += (rawBass - state.bassCeil) * (dt * if (rawBass > state.bassCeil) 3.5f else 0.22f).coerceAtMost(1f)
+                    state.midFloor += (rawMid - state.midFloor) * (dt * if (rawMid < state.midFloor) 2.5f else 0.18f).coerceAtMost(1f)
+                    state.midCeil += (rawMid - state.midCeil) * (dt * if (rawMid > state.midCeil) 3.5f else 0.22f).coerceAtMost(1f)
+                    state.highFloor += (rawHigh - state.highFloor) * (dt * if (rawHigh < state.highFloor) 2.5f else 0.18f).coerceAtMost(1f)
+                    state.highCeil += (rawHigh - state.highCeil) * (dt * if (rawHigh > state.highCeil) 3.5f else 0.22f).coerceAtMost(1f)
+                }
+
+                fun shape(value: Float, floor: Float, ceil: Float): Float {
+                    val span = (ceil - floor).coerceAtLeast(0.18f)
+                    val norm = (((value - floor) / span) * gate).coerceIn(0f, 1f)
+                    return norm * norm * 0.35f + norm * 0.65f
+                }
+
+                val targetBass = if (isPlaying) shape(rawBass, state.bassFloor, state.bassCeil) else 0f
+                val targetMid = if (isPlaying) shape(rawMid, state.midFloor, state.midCeil) else 0f
+                val targetHigh = if (isPlaying) shape(rawHigh, state.highFloor, state.highCeil) else 0f
+
+                val bassFlux = (rawBass - state.avgBass).coerceAtLeast(0f)
+                val totalFlux = (rawTotal - state.avgTotal).coerceAtLeast(0f)
+                val avgAlpha = (dt * 3.2f).coerceAtMost(1f)
+                state.avgBass += (rawBass - state.avgBass) * avgAlpha
+                state.avgTotal += (rawTotal - state.avgTotal) * avgAlpha
+
+                val instantPunch = if (isPlaying) ((bassFlux * 4.5f + totalFlux * 3.0f) * gate).coerceIn(0f, 1f) else 0f
+                state.punch += (instantPunch - state.punch) * (dt * if (instantPunch > state.punch) 28f else 4.5f).coerceAtMost(1f)
+
+                state.bass += (targetBass - state.bass) * (dt * if (targetBass > state.bass) 20f else 6.5f).coerceAtMost(1f)
+                state.mid += (targetMid - state.mid) * (dt * if (targetMid > state.mid) 18f else 6.8f).coerceAtMost(1f)
+                state.high += (targetHigh - state.high) * (dt * if (targetHigh > state.high) 20f else 7.5f).coerceAtMost(1f)
+
+                val targetActive = if (isPlaying) 1f else 0f
+                state.activeFactor += (targetActive - state.activeFactor) * (dt * if (isPlaying) 5.5f else 1.7f).coerceAtMost(1f)
+
+                if (isPlaying) {
+                    state.orbitPhase = (state.orbitPhase + dt / 8.5f * speed * (1f + state.mid * 0.55f)) % 1f
+                }
+
+                state.waveCooldown = (state.waveCooldown - dt).coerceAtLeast(0f)
+                if (isPlaying && state.waveCooldown <= 0f && gate > 0.25f && (bassFlux > 0.055f || totalFlux > 0.065f)) {
+                    var slot = -1
+                    var maxProgress = -1f
+                    for (i in state.waveProgress.indices) {
+                        val p = state.waveProgress[i]
+                        if (p <= 0f) {
+                            slot = i
+                            break
+                        }
+                        if (p > maxProgress) {
+                            maxProgress = p
+                            slot = i
+                        }
+                    }
+                    if (slot >= 0) {
+                        state.waveProgress[slot] = 0.001f
+                        state.waveStrength[slot] = (0.45f + instantPunch * 0.55f).coerceIn(0.35f, 1f)
+                        state.waveHueMix[slot] = (rawMid - rawBass + 0.5f).coerceIn(0f, 1f)
+                        state.waveCooldown = 0.21f
+                    }
+                }
+                var anyWaveActive = false
+                for (i in state.waveProgress.indices) {
+                    val p = state.waveProgress[i]
+                    if (p > 0f) {
+                        val next = p + dt * 1.25f
+                        if (next >= 1f) {
+                            state.waveProgress[i] = 0f
+                        } else {
+                            state.waveProgress[i] = next
+                            anyWaveActive = true
+                        }
+                    }
+                }
+
+                state.tick++
+                !isPlaying && state.activeFactor < 0.004f && state.punch < 0.004f && !anyWaveActive
             }
+            if (shouldStop) break
         }
     }
 
     val c1 = liftGlowColor(palette?.first ?: Color(0xFF4C80FF))
     val c2 = liftGlowColor(palette?.second ?: Color(0xFF8B5CF6))
-    val c3 = lerp(c1, c2, 0.5f)
+    val c3 = lerp(c1, c2, 0.55f)
+    val coronaHighlight = lerp(c1, Color.White, 0.38f)
 
     Canvas(Modifier.matchParentSize()) {
+        // Read tick inside draw scope so animation invalidates Draw only without Compose recomposition.
+        @Suppress("UNUSED_VARIABLE")
+        val frameTick = state.tick
+        val minDim = size.minDimension
         val focal = if (size.height >= size.width) {
-            Offset(size.width * 0.50f, size.height * 0.35f)
+            Offset(size.width * 0.50f, size.height * 0.34f)
         } else {
             Offset(size.width * 0.28f, size.height * 0.44f)
         }
-        val baseR = size.minDimension * 0.56f
-        val angle = orbitPhase * Math.PI * 2
-        val breathe = kotlin.math.sin(angle * 2.0).toFloat() * 0.04f * activeFactor
-        val energy = (bass * 0.5f + mid * 0.35f + high * 0.15f).coerceIn(0f, 1f)
 
-        val r1 = (baseR * (0.95f + bass * 0.58f + breathe)).coerceAtLeast(1f)
-        val a1 = ((0.14f + bass * 0.26f) * intensity).coerceIn(0f, 0.42f)
+        val bass = state.bass
+        val mid = state.mid
+        val high = state.high
+        val punch = state.punch
+        val activeFactor = state.activeFactor
+        val angle = state.orbitPhase * Math.PI * 2
+        val breathe = kotlin.math.sin(angle * 2.0).toFloat() * 0.03f * activeFactor
+
+        // 1. Outer bass breathing halo
+        val r1 = (minDim * (0.44f + bass * 0.40f + punch * 0.18f + breathe)).coerceAtLeast(1f)
+        val a1 = ((0.14f + bass * 0.26f + punch * 0.18f) * intensity).coerceIn(0f, 0.58f)
         drawCircle(
             brush = Brush.radialGradient(
                 0f to c1.copy(alpha = a1),
-                0.55f to c1.copy(alpha = a1 * 0.48f),
+                0.38f to c1.copy(alpha = a1 * 0.78f),
+                0.70f to c1.copy(alpha = a1 * 0.34f),
                 1f to Color.Transparent,
                 center = focal,
                 radius = r1
@@ -375,17 +483,19 @@ private fun BoxScope.ReactiveCircularGlow(
             center = focal
         )
 
-        val orbitMid = baseR * (0.10f + mid * 0.14f)
+        // 2. Mid-frequency orbital glow
+        val orbitMid = minDim * (0.05f + mid * 0.16f + punch * 0.05f)
         val cMid = Offset(
             focal.x + kotlin.math.cos(angle).toFloat() * orbitMid,
             focal.y + kotlin.math.sin(angle).toFloat() * orbitMid
         )
-        val r2 = (baseR * (0.72f + mid * 0.48f)).coerceAtLeast(1f)
-        val a2 = ((0.10f + mid * 0.24f) * intensity).coerceIn(0f, 0.36f)
+        val r2 = (minDim * (0.32f + mid * 0.34f + punch * 0.14f)).coerceAtLeast(1f)
+        val a2 = ((0.10f + mid * 0.26f + punch * 0.14f) * intensity).coerceIn(0f, 0.50f)
         drawCircle(
             brush = Brush.radialGradient(
                 0f to c2.copy(alpha = a2),
-                0.58f to c2.copy(alpha = a2 * 0.42f),
+                0.42f to c2.copy(alpha = a2 * 0.72f),
+                0.74f to c2.copy(alpha = a2 * 0.28f),
                 1f to Color.Transparent,
                 center = cMid,
                 radius = r2
@@ -394,17 +504,19 @@ private fun BoxScope.ReactiveCircularGlow(
             center = cMid
         )
 
-        val orbitHigh = baseR * (0.12f + high * 0.12f)
+        // 3. High-frequency counter-orbit harmonic shimmer
+        val orbitHigh = minDim * (0.06f + high * 0.15f)
         val cHigh = Offset(
-            focal.x + kotlin.math.cos(angle + 2.65).toFloat() * orbitHigh,
-            focal.y + kotlin.math.sin(angle + 2.65).toFloat() * orbitHigh
+            focal.x + kotlin.math.cos(-angle * 1.3 + 2.4).toFloat() * orbitHigh,
+            focal.y + kotlin.math.sin(-angle * 1.3 + 2.4).toFloat() * orbitHigh
         )
-        val r3 = (baseR * (0.56f + high * 0.42f)).coerceAtLeast(1f)
-        val a3 = ((0.06f + high * 0.20f) * intensity).coerceIn(0f, 0.28f)
+        val r3 = (minDim * (0.24f + high * 0.22f + punch * 0.08f)).coerceAtLeast(1f)
+        val a3 = ((0.06f + high * 0.22f + punch * 0.12f) * intensity).coerceIn(0f, 0.40f)
         drawCircle(
             brush = Brush.radialGradient(
                 0f to c3.copy(alpha = a3),
-                0.55f to c3.copy(alpha = a3 * 0.36f),
+                0.45f to c3.copy(alpha = a3 * 0.65f),
+                0.76f to c3.copy(alpha = a3 * 0.22f),
                 1f to Color.Transparent,
                 center = cHigh,
                 radius = r3
@@ -413,22 +525,51 @@ private fun BoxScope.ReactiveCircularGlow(
             center = cHigh
         )
 
-        val ringR = (baseR * (0.68f + bass * 0.34f + mid * 0.14f)).coerceAtLeast(1f)
-        val ringA = ((0.03f + energy * 0.16f) * intensity * activeFactor).coerceIn(0f, 0.22f)
-        if (ringA > 0.004f) {
+        // 4. Cover-rim reactive luminous corona
+        val energy = (bass * 0.50f + mid * 0.32f + high * 0.18f).coerceIn(0f, 1f)
+        val coronaR = (minDim * (0.40f + energy * 0.26f + punch * 0.16f)).coerceAtLeast(1f)
+        val coronaA = ((0.08f + energy * 0.24f + punch * 0.20f) * intensity * activeFactor).coerceIn(0f, 0.52f)
+        if (coronaA > 0.004f) {
             drawCircle(
                 brush = Brush.radialGradient(
                     0f to Color.Transparent,
-                    0.38f to Color.Transparent,
-                    0.66f to Color.White.copy(alpha = ringA * 0.45f),
-                    0.76f to c1.copy(alpha = ringA),
+                    0.44f to Color.Transparent,
+                    0.66f to coronaHighlight.copy(alpha = coronaA),
+                    0.74f to c1.copy(alpha = coronaA * 0.85f),
                     1f to Color.Transparent,
                     center = focal,
-                    radius = ringR
+                    radius = coronaR
                 ),
-                radius = ringR,
+                radius = coronaR,
                 center = focal
             )
+        }
+
+        // 5. Expanding circular beat glow waves
+        for (i in state.waveProgress.indices) {
+            val rawP = state.waveProgress[i]
+            if (rawP <= 0f) continue
+            val eased = 1f - (1f - rawP) * (1f - rawP)
+            val waveR = (minDim * (0.36f + eased * 0.66f)).coerceAtLeast(1f)
+            val fade = (1f - rawP) * (1f - rawP)
+            val waveA = (fade * state.waveStrength[i] * 0.42f * intensity * activeFactor).coerceIn(0f, 0.42f)
+            if (waveA > 0.004f) {
+                val waveColor = lerp(c1, c2, state.waveHueMix[i])
+                val wavePeak = lerp(waveColor, Color.White, 0.32f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0f to Color.Transparent,
+                        0.52f to Color.Transparent,
+                        0.72f to wavePeak.copy(alpha = waveA),
+                        0.84f to waveColor.copy(alpha = waveA * 0.60f),
+                        1f to Color.Transparent,
+                        center = focal,
+                        radius = waveR
+                    ),
+                    radius = waveR,
+                    center = focal
+                )
+            }
         }
     }
 }
