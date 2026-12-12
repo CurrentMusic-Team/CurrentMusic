@@ -30,9 +30,15 @@ internal enum class Provider(val label: String, val idPattern: Regex, val tiers:
         listOf("dolby", "vivid", "jymaster", "sky", "jyeffect", "hires", "lossless", "exhigh", "higher", "standard")),
     KUGOU("酷狗概念版", Regex("[a-f0-9]{32}-[1-9][0-9]{0,14}"), listOf("lossless", "exhigh", "standard")),
     QQ("QQ 音乐", Regex("[a-zA-Z0-9]{1,64}"), listOf("lossless", "exhigh", "standard")),
-    BILIBILI("哔哩哔哩", Regex("BV[a-zA-Z0-9]{10}:[1-9][0-9]{0,17}"), listOf("dolby", "standard"));
+    BILIBILI("哔哩哔哩", Regex("BV[a-zA-Z0-9]{10}:[1-9][0-9]{0,17}"), listOf("dolby", "standard")),
+    YTMUSIC("YouTube Music", Regex("[A-Za-z0-9_-]{11}"), listOf("high", "standard"));
 
-    val searchLimit: Int get() = if (this == NETEASE || this == BILIBILI) 100 else 60
+    val searchLimit: Int
+        get() = when (this) {
+            YTMUSIC -> 200
+            NETEASE, BILIBILI -> 100
+            else -> 60
+        }
     val wire: String get() = if (this == QQ) "qqmusic" else name.lowercase(java.util.Locale.ROOT)
 
     companion object {
@@ -48,10 +54,15 @@ internal fun qualityName(level: String, provider: Provider): String = when (leve
     "sky" -> "沉浸环绕声"
     "jyeffect" -> "高清臻音"
     "hires" -> "Hi-Res"
+    "high" -> if (provider == Provider.YTMUSIC) "高码率" else "高音质"
     "lossless" -> "无损"
     "exhigh" -> "极高 320 kbps"
     "higher" -> "较高 192 kbps"
-    "standard" -> if (provider == Provider.BILIBILI) "标准 AAC" else "标准"
+    "standard" -> when (provider) {
+        Provider.BILIBILI -> "标准 AAC"
+        Provider.YTMUSIC -> "标准码率"
+        else -> "标准"
+    }
     "legacy" -> "旧版音源"
     "matched" -> "匹配音源"
     else -> "音质未报告"
@@ -202,6 +213,7 @@ internal class EngineApi(
             Provider.QQ -> request("/qqmusic/search", webQuery, token = token.takeIf { qq != null }, qqSession = qq)
             Provider.KUGOU -> request("/kugou/v1/catalog.search", body = operation)
             Provider.BILIBILI -> request("/bilibili/v1/catalog.search", body = operation)
+            Provider.YTMUSIC -> request("/ytmusic/v1/catalog.search", body = operation)
         }
         val rows = result.optJSONArray("songs") ?: result.optJSONArray("items") ?: JSONArray()
         val found = rows.objects().mapNotNull { parseTrack(provider, it) }
@@ -239,8 +251,31 @@ internal class EngineApi(
                 "id" to track.id, "quality" to tier, "supportsDolby" to dolby,
                 "transport" to if (preferDash) "dash" else "m4a"
             ), token = token)
+            Provider.YTMUSIC -> request("/ytmusic/v1/playback.resolve", body = json(
+                "id" to track.id, "quality" to tier,
+                "format" to if (preferDash) "m4a" else "auto"
+            ), token = token)
         }
         return parseStream(base, track.provider, data)
+    }
+
+    suspend fun resolveYtmusicFallback(track: Track, token: String): Stream? {
+        val query = listOf(track.title, track.artist).filter(String::isNotBlank).joinToString(" ").trim().take(200)
+        if (query.isBlank()) return null
+        return try {
+            val found = search(Provider.YTMUSIC, query, 0, token, null).tracks
+            val targetDuration = track.durationMs
+            val candidate = found.firstOrNull { item ->
+                targetDuration <= 0 || item.durationMs <= 0 || kotlin.math.abs(item.durationMs - targetDuration) <= 18_000
+            } ?: found.firstOrNull() ?: return null
+            val resolved = resolve(candidate, "auto", token, null, dolby = false, vivid = false, preferDash = false)
+            if (resolved.sourceTitle.isBlank()) resolved.copy(sourceTitle = "YouTube Music · ${candidate.title}")
+            else resolved
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: ApiError) {
+            null
+        }
     }
 
     companion object {
@@ -279,33 +314,54 @@ internal class EngineApi(
         }
 
         internal fun parseTrack(provider: Provider, data: JSONObject): Track? {
-            val id = if (provider == Provider.QQ) data.value("qq_mid").ifBlank { data.value("id") }
-                else data.value("id").ifBlank { data.value("ncm_id") }
+            val row = if (provider == Provider.QQ) data.optJSONObject("songInfo") ?: data.optJSONObject("musicData") ?: data else data
+            val id = if (provider == Provider.QQ) {
+                row.value("qq_mid").ifBlank { row.value("mid") }.ifBlank { row.value("songmid") }.ifBlank { row.value("id") }
+            } else row.value("id").ifBlank { row.value("ncm_id") }
             if (!provider.idPattern.matches(id)) return null
-            val title = data.value("name").ifBlank { data.value("title") }
-            val artist = (data.optJSONArray("artists") ?: data.optJSONArray("ar"))?.let { artists ->
+            val title = row.value("name").ifBlank { row.value("title") }.ifBlank { row.value("songname") }
+            val artist = (row.optJSONArray("artists") ?: row.optJSONArray("ar") ?: row.optJSONArray("singer"))?.let { artists ->
                 (0 until artists.length()).map { index ->
-                    artists.optJSONObject(index)?.value("name") ?: artists.optString(index)
+                    artists.optJSONObject(index)?.let { obj -> obj.value("name").ifBlank { obj.value("title") } }
+                        ?: artists.optString(index)
                 }.filter(String::isNotBlank).joinToString(" / ")
-            } ?: data.value("artists").ifBlank { data.value("uploader") }
-            val artwork = data.value("artwork").ifBlank { data.value("pic") }.ifBlank { data.value("picUrl") }
-                .ifBlank { (data.optJSONObject("al") ?: data.optJSONObject("album"))?.value("picUrl").orEmpty() }
+            } ?: row.value("artists").ifBlank { row.value("uploader") }
+            val albumObj = row.optJSONObject("album") ?: row.optJSONObject("al")
+            val qqAlbumMid = if (provider == Provider.QQ) {
+                albumObj?.value("mid").orEmpty().ifBlank { row.value("albummid") }
+            } else ""
+            val rawArtwork = row.value("artwork").ifBlank { row.value("pic") }.ifBlank { row.value("picUrl") }
+                .ifBlank { albumObj?.value("picUrl").orEmpty() }
+                .ifBlank { if (qqAlbumMid.isNotBlank()) "https://y.gtimg.cn/music/photo_new/T002R300x300M000$qqAlbumMid.jpg" else "" }
+            val artwork = if (rawArtwork.startsWith("http://")) "https://" + rawArtwork.removePrefix("http://") else rawArtwork
+            val durationMs = row.optLong("durationMs", -1L).takeIf { it >= 0 }
+                ?: row.optLong("duration", -1L).takeIf { it >= 0 }
+                ?: row.optLong("dt", -1L).takeIf { it >= 0 }
+                ?: row.optLong("interval", 0L).coerceAtLeast(0) * 1000L
             return Track(provider, id, title.ifBlank { "未命名曲目" }, artist, artwork,
-                data.optLong("durationMs", data.optLong("duration", data.optLong("dt"))).coerceAtLeast(0),
-                (data.optJSONObject("album") ?: data.optJSONObject("al"))?.value("name") ?: data.value("album"))
+                durationMs.coerceAtLeast(0),
+                albumObj?.let { it.value("name").ifBlank { it.value("title") } } ?: row.value("album"))
         }
 
         internal fun parseStream(base: HttpUrl, provider: Provider, data: JSONObject): Stream {
-            val source = if (data.value("provider") == "bilibili") Provider.BILIBILI else provider
+            val source = when (data.value("provider")) {
+                "bilibili" -> Provider.BILIBILI
+                "ytmusic" -> Provider.YTMUSIC
+                else -> provider
+            }
             val rawUrl = data.value("url")
             val original = rawUrl.toHttpUrlOrNull()
             val url = if (original != null && !original.isHttps && original.port == 80 &&
                 source in setOf(Provider.QQ, Provider.NETEASE)) original.newBuilder().scheme("https").build() else original
-            val ticket = source == Provider.BILIBILI || source == Provider.KUGOU
-            val path = base.encodedPath + (if (source == Provider.BILIBILI) "/bilibili/media/" else "/kugou/media/")
-            val trustedTicket = !ticket || (url != null && url.host == base.host && url.port == base.port &&
-                url.query == null && url.encodedPath.startsWith(path) &&
-                url.encodedPath.removePrefix(path).matches(Regex("[a-zA-Z0-9_-]{32}")))
+            val ticketPath = when (source) {
+                Provider.BILIBILI -> "/bilibili/media/"
+                Provider.KUGOU -> "/kugou/media/"
+                Provider.YTMUSIC -> "/ytmusic/media/"
+                else -> null
+            }
+            val trustedTicket = ticketPath == null || (url != null && url.host == base.host && url.port == base.port &&
+                url.query == null && url.encodedPath.startsWith(base.encodedPath + ticketPath) &&
+                url.encodedPath.removePrefix(base.encodedPath + ticketPath).matches(Regex("[a-zA-Z0-9_-]{32}")))
             if (url == null || !url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty() ||
                 url.fragment != null || !trustedTicket) {
                 throw ApiError(200, "invalid_media", null, "服务未返回安全的媒体地址")
@@ -323,7 +379,8 @@ internal class EngineApi(
             return Stream(
                 url, data.value("level").ifBlank { data.value("quality") }, source,
                 data.value("sourceTitle"), data.value("format").equals("dash", ignoreCase = true),
-                data.value("codecs").ifBlank { data.value("type") }, expiry, edges
+                data.value("codecs").ifBlank { data.value("codec") }.ifBlank { data.value("type") }.ifBlank { data.value("format") },
+                expiry, edges
             )
         }
     }

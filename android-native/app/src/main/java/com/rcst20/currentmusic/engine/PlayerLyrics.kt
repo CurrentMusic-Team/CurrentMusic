@@ -5,12 +5,21 @@ import org.json.JSONObject
 /** Normalized server lyrics retain provenance and real word endings; invalid axes never get rendered as real timing. */
 internal fun parseLyrics(data: JSONObject): LyricDocument {
     val source = data.value("source").ifBlank { "none" }
-    val raw = data.optJSONArray("lines")?.objects().orEmpty().take(2000)
+    val hasTimestamps = if (data.has("hasTimestamps")) data.optBoolean("hasTimestamps", true) else (source != "ytmusic:plain")
+    val attribution = data.value("attribution")
+    val status = data.value("status")
+    val retryable = data.optBoolean("retryable")
+    val filtered = data.optJSONArray("lines")?.objects().orEmpty().take(2000)
         .filter { it.optLong("t", -1) >= 0 && it.value("txt").isNotBlank() }
-        .sortedBy { it.optLong("t") }.distinctBy { it.optLong("t") to it.value("txt") }
+    val raw = if (hasTimestamps) {
+        filtered.sortedBy { it.optLong("t") }.distinctBy { it.optLong("t") to it.value("txt") }
+    } else filtered
     val lines = raw.mapIndexed { index, row ->
         val start = row.optLong("t")
         val text = row.value("txt").take(4000)
+        if (!hasTimestamps) {
+            return@mapIndexed LyricLine(start, text, row.value("trans"), row.value("roma"), emptyList(), false)
+        }
         val end = minOf(raw.getOrNull(index + 1)?.optLong("t")?.takeIf { it > start } ?: (start + 5000), start + 8000)
         val objects = row.optJSONArray("words")?.objects().orEmpty().mapNotNull { word ->
             val a = word.optLong("start", -1); val b = word.optLong("end", -1); val token = word.value("text")
@@ -45,24 +54,43 @@ internal fun parseLyrics(data: JSONObject): LyricDocument {
         }
         LyricLine(start, text, row.value("trans"), row.value("roma"), words, estimated)
     }
-    return LyricDocument(lines, source, data.optBoolean("wordLevel") && lines.any { it.words.isNotEmpty() && !it.estimated },
-        data.optBoolean("instrumental"), data.value("message"))
+    return LyricDocument(
+        lines = lines,
+        source = source,
+        wordLevel = hasTimestamps && data.optBoolean("wordLevel") && lines.any { it.words.isNotEmpty() && !it.estimated },
+        instrumental = data.optBoolean("instrumental"),
+        notice = data.value("message"),
+        hasTimestamps = hasTimestamps,
+        attribution = attribution,
+        status = status,
+        retryable = retryable
+    )
 }
 
 internal fun LyricDocument.sourceLabel(): String {
     val estimated = lines.any { it.estimated }
+    val estSuffix = if (estimated) " · 含估算逐字" else ""
     return when {
         instrumental -> "纯音乐"
-        estimated -> when {
-            source == "ncm:yrc" -> "网易云官方 YRC · 含估算逐字"
-            source.startsWith("lddc:") -> "LDDC 复核匹配 · 含估算逐字"
-            source == "ncm:lrc" -> "网易云 LRC · 估算逐字"
-            else -> "平台歌词 · 含估算逐字"
+        lines.isEmpty() -> if (status == "unconfirmed") "暂无确认匹配歌词" else "暂无可用歌词"
+        source == "ytmusic:timed" -> "YouTube Music · 同步歌词"
+        source == "ytmusic:plain" -> "YouTube Music · 纯文本歌词"
+        source == "kugou:krc" -> "酷狗概念版 KRC · 逐字"
+        source == "kugou:lrc" -> "酷狗概念版 LRC · 逐行"
+        source == "qqmusic:lrc" -> if (estimated) "QQ 音乐 LRC · 含估算逐字" else "QQ 音乐 LRC · 逐行"
+        source == "ncm:yrc" -> if (wordLevel) "网易云官方 YRC · 逐字$estSuffix" else "网易云官方 YRC$estSuffix"
+        source == "ncm:lrc" -> if (estimated) "网易云 LRC · 估算逐字" else "网易云 LRC · 逐行"
+        source.startsWith("lddc:") -> {
+            val origin = when (source) {
+                "lddc:qm" -> "QQ 源"
+                "lddc:kg" -> "酷狗源"
+                "lddc:ne" -> "网易云源"
+                "lddc:lrclib" -> "LRCLIB"
+                else -> "外部源"
+            }
+            "LDDC 复核（$origin）· ${if (wordLevel) "逐字" else "逐行"}$estSuffix"
         }
-        source == "ncm:yrc" && wordLevel -> "网易云官方 YRC · 逐字"
-        source.startsWith("lddc:") -> "LDDC 复核匹配 · ${if (wordLevel) "逐字" else "逐行"}"
-        lines.isEmpty() -> "暂无可用歌词"
-        wordLevel -> "平台逐字歌词"
-        else -> "逐行歌词"
+        wordLevel -> "平台逐字歌词$estSuffix"
+        else -> if (estimated) "平台歌词 · 含估算逐字" else "逐行歌词"
     }
 }

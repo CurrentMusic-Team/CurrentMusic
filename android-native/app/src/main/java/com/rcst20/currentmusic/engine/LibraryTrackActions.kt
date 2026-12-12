@@ -74,7 +74,7 @@ internal fun TrackActions(track: Track, model: EngineViewModel, favoriteSource: 
                         else -> CircularProgressIndicator(Modifier.size(20.dp))
                     }
                 }
-                if (track.provider != Provider.BILIBILI) TextButton(onClick = { choosing = true; action.reset() },
+                if (track.provider in listOf(Provider.NETEASE, Provider.KUGOU, Provider.QQ)) TextButton(onClick = { choosing = true; action.reset() },
                     enabled = !action.busy, modifier = Modifier.apiHelp(ApiTopic.ADD_TRACK)) { ActionLabel(R.drawable.ic_add, "添加到歌单") }
                 TextButton(onClick = { context.openApiDocs(ApiTopic.PLAYBACK) }, modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) {
                     ActionLabel(R.drawable.ic_book, "如何调用它？")

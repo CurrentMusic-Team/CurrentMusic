@@ -135,7 +135,7 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
         value = try { client.preferences()[provider] } catch (error: ApiError) { preferenceError = error; null }
     }
     val effectiveSource = if (aggregateOnly) "aggregate" else if (source == LibrarySource.AUTO) preference?.source else source.wire
-    val sourceName = if (aggregateOnly) "流声聚合" else when (source) {
+    val sourceName = if (aggregateOnly) "流声聚合（${catalog.provider.label}）" else when (source) {
         LibrarySource.AUTO -> when (preference?.source) {
             "native" -> "${provider.label}歌单"
             "aggregate" -> "流声聚合"

@@ -44,14 +44,16 @@ import java.util.UUID
 internal enum class PlayerBackdrop(val label: String) { FLOW("流动背景"), FROSTED("封面毛玻璃"), CUSTOM("自定义图片"), SOLID("纯色背景") }
 internal class PlayerAppearance(context: Context) {
     private val preferences = context.getSharedPreferences("engine_style", Context.MODE_PRIVATE)
-    var mode by mutableStateOf(PlayerBackdrop.entries.firstOrNull { it.name == preferences.getString("player_background", null) } ?: PlayerBackdrop.FLOW)
+    var mode by mutableStateOf(PlayerBackdrop.entries.firstOrNull { it.name == preferences.getString("player_background", null) } ?: PlayerBackdrop.FROSTED)
         private set
     var blur by mutableFloatStateOf(preferences.getFloat("player_blur", 35f).coerceIn(0f, 100f)); private set
     var speed by mutableFloatStateOf(preferences.getFloat("player_speed", 1f).coerceIn(0.5f, 2f)); private set
     var image by mutableStateOf(preferences.getString("player_image", "").orEmpty()); private set
+    var coverCircle by mutableStateOf(preferences.getBoolean("player_cover_circle", false)); private set
     fun mode(value: PlayerBackdrop) { mode = value; preferences.edit().putString("player_background", value.name).apply() }
     fun blur(value: Float) { blur = value.coerceIn(0f, 100f); preferences.edit().putFloat("player_blur", blur).apply() }
     fun speed(value: Float) { speed = value.coerceIn(0.5f, 2f); preferences.edit().putFloat("player_speed", speed).apply() }
+    fun coverCircle(value: Boolean) { coverCircle = value; preferences.edit().putBoolean("player_cover_circle", value).apply() }
     fun image(context: Context, name: String) {
         val old = image
         image = name; preferences.edit().putString("player_image", name).apply()
@@ -209,9 +211,9 @@ internal fun BoxScope.PlayerBackground(track: Track, playing: Boolean, appearanc
         Box(
             Modifier.matchParentSize().background(
                 Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.24f),
-                    0.45f to Color.Black.copy(alpha = 0.12f),
-                    1f to Color.Black.copy(alpha = 0.48f)
+                    0f to Color.Black.copy(alpha = 0.36f),
+                    0.5f to Color.Black.copy(alpha = 0.44f),
+                    1f to Color.Black.copy(alpha = 0.62f)
                 )
             )
         )
@@ -229,12 +231,13 @@ internal fun BoxScope.PlayerBackground(track: Track, playing: Boolean, appearanc
     }
     AsyncImage(request, null, contentScale = ContentScale.Crop,
         modifier = Modifier.matchParentSize().then(if (Build.VERSION.SDK_INT >= 31 && amount > 0) Modifier.blur((amount * 0.65f).dp) else Modifier))
+    val isCustom = appearance.mode == PlayerBackdrop.CUSTOM
     Box(
         Modifier.matchParentSize().background(
             Brush.verticalGradient(
-                0f to Color.Black.copy(alpha = 0.42f),
-                0.5f to Color.Black.copy(alpha = 0.56f),
-                1f to Color.Black.copy(alpha = 0.78f)
+                0f to Color.Black.copy(alpha = if (isCustom) 0.36f else 0.52f),
+                0.5f to Color.Black.copy(alpha = if (isCustom) 0.48f else 0.56f),
+                1f to Color.Black.copy(alpha = if (isCustom) 0.62f else 0.64f)
             )
         )
     )
@@ -282,6 +285,20 @@ internal fun PlayerBackgroundSheet(appearance: PlayerAppearance, close: () -> Un
                 if (appearance.image.isNotBlank()) TextButton(onClick = { appearance.image(context, ""); appearance.mode(PlayerBackdrop.FROSTED) },
                     enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND)) { Text("移除图片") }
                 Text("图片仅保存在此设备，不上传服务器。", style = MaterialTheme.typography.bodySmall)
+            }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            Row(
+                Modifier.fillMaxWidth().helpClickable(ApiTopic.PLAYER_BACKGROUND) {
+                    appearance.coverCircle(!appearance.coverCircle)
+                }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("圆形唱片封面", style = MaterialTheme.typography.bodyLarge)
+                    Text("默认使用 Web 端圆角方图", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = appearance.coverCircle, onCheckedChange = appearance::coverCircle)
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             error?.let { Status(it, true) }

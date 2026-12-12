@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 internal fun HomePage(provider: Provider, user: User?, model: EngineViewModel, search: () -> Unit,
     open: (CatalogEntry) -> Unit, library: () -> Unit, discover: () -> Unit, actions: (Track) -> Unit) {
     var retry by remember(provider) { mutableIntStateOf(0) }
-    val hasFeed = provider == Provider.NETEASE || provider == Provider.KUGOU
+    val hasFeed = provider == Provider.NETEASE || provider == Provider.KUGOU || provider == Provider.QQ
     val feed = if (hasFeed) Load(provider to user?.id, retry) { model.home(provider) } else null
     LazyColumn(Modifier.fillMaxSize(), contentPadding = shellContentPadding(extraTop = 6.dp, extraBottom = 24.dp)) {
         item {
@@ -38,19 +38,35 @@ internal fun HomePage(provider: Provider, user: User?, model: EngineViewModel, s
                     Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(painterResource(R.drawable.ic_search), null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text("搜索歌曲、歌手或歌单", style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        Text(
+                            when (provider) {
+                                Provider.BILIBILI -> "搜索歌曲、MV 或粘贴 BV 号"
+                                Provider.YTMUSIC -> "搜索歌曲、歌手或粘贴 YouTube 链接"
+                                else -> "搜索${provider.label}歌曲、歌手或歌单"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         }
-        item { Spacer(Modifier.height(6.dp)); PlatformTabs(provider, model::provider) }
+        item {
+            Spacer(Modifier.height(4.dp))
+            GlobalSourceSwitcher(provider, model::provider)
+        }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 HomeShortcut("我的歌单", "收藏与云端曲库", R.drawable.ic_library, ApiTopic.LIBRARY, Modifier.weight(1f), library)
                 HomeShortcut("发现音乐", "热搜与排行榜", R.drawable.ic_chart, ApiTopic.platform(provider), Modifier.weight(1f), discover)
             }
+        }
+        if (provider == Provider.BILIBILI || provider == Provider.YTMUSIC) {
+            item { SourceHeroCard(provider, search) }
         }
         if (feed != null) {
             if (feed.pending) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) }
@@ -67,7 +83,7 @@ internal fun HomePage(provider: Provider, user: User?, model: EngineViewModel, s
                     item { HomeTrackShelf(data.daily, model, actions) }
                 }
                 if (data.forYou.isNotEmpty()) {
-                    item { HomeSectionHeader(if (provider == Provider.KUGOU) "新歌推荐" else "猜你喜欢", "${data.forYou.size} 首", data.forYou, model) }
+                    item { HomeSectionHeader(if (provider == Provider.KUGOU || provider == Provider.QQ) "新歌推荐" else "猜你喜欢", "${data.forYou.size} 首", data.forYou, model) }
                     items(data.forYou.take(5).distinctBy { it.key }, key = { "pick:${it.key}" }) { track ->
                         TrackRow(track, { model.chooseFrom(track, data.forYou) }, actions)
                     }
@@ -83,10 +99,45 @@ internal fun HomePage(provider: Provider, user: User?, model: EngineViewModel, s
                 if (data.daily.isEmpty() && data.forYou.isEmpty() && data.recent.isEmpty() && data.playlists.isEmpty()) item {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("今日推荐暂不可用", style = MaterialTheme.typography.titleMedium)
-                        Text("试试搜索或切换音乐平台。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("试试搜索或切换全局音源。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = { retry++ }, modifier = Modifier.apiHelp(ApiTopic.platform(provider))) { ActionLabel(R.drawable.ic_refresh, "刷新推荐") }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceHeroCard(provider: Provider, search: () -> Unit) {
+    val description = when (provider) {
+        Provider.BILIBILI -> "支持关键词、BV 号与哔哩哔哩视频链接搜索，支持高音质与杜比音源，并可通过 LDDC 复核匹配逐字歌词。"
+        Provider.YTMUSIC -> "覆盖 YouTube Music 单曲、歌手、专辑与公开歌单，支持粘贴 YouTube / YT Music 链接直达与同步/纯文本歌词。"
+        else -> provider.capabilityTag
+    }
+    GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), shape = RoundedCornerShape(22.dp)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(shape = CircleShape, color = provider.accentColor.copy(alpha = 0.16f)) {
+                    Icon(
+                        painterResource(provider.iconRes),
+                        contentDescription = null,
+                        modifier = Modifier.padding(10.dp).size(20.dp),
+                        tint = provider.accentColor
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(provider.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("搜索驱动音源", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(
+                onClick = search,
+                shape = CircleShape,
+                modifier = Modifier.apiHelp(ApiTopic.platform(provider))
+            ) {
+                ActionLabel(R.drawable.ic_search, "搜索${provider.label}")
             }
         }
     }

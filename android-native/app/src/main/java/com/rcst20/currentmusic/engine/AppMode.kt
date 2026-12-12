@@ -28,13 +28,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
@@ -94,12 +97,13 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
     }
 }
 
-/** Segmented liquid-glass capsule switcher for instant OpenCT (影视) <-> OpenCM (音乐) toggling. */
+/** Segmented liquid-glass capsule switcher displaying the current mode brand (OpenCT / OpenCM). */
 @Composable
 internal fun ModePicker(mode: AppMode, change: (AppMode) -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < 0.5f
     val glass = LocalGlassEnabled.current
+    val compactWidth = LocalConfiguration.current.screenWidthDp < 360
     val trackColor = if (glass) {
         if (dark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
     } else colors.surfaceContainerHigh
@@ -116,8 +120,10 @@ internal fun ModePicker(mode: AppMode, change: (AppMode) -> Unit, modifier: Modi
     ) {
         AppMode.entries.forEach { item ->
             val active = item == mode
-            val label = if (item == AppMode.OpenCT) "影视" else "音乐"
+            val brand = item.name
+            val roleLabel = if (item == AppMode.OpenCT) "影视" else "音乐"
             val icon = if (item == AppMode.OpenCT) R.drawable.ic_tv else R.drawable.ic_music
+            val showLabel = active || !compactWidth
             val pillColor by animateColorAsState(
                 targetValue = if (active) colors.primary else Color.Transparent,
                 animationSpec = spring(stiffness = Spring.StiffnessMedium),
@@ -134,26 +140,32 @@ internal fun ModePicker(mode: AppMode, change: (AppMode) -> Unit, modifier: Modi
                     .fillMaxHeight()
                     .clip(CircleShape)
                     .background(pillColor)
-                    .semantics { this.selected = active }
+                    .semantics {
+                        this.selected = active
+                        contentDescription = "$brand · $roleLabel"
+                    }
                     .clickable(
                         interactionSource = interaction,
                         indication = null,
                         role = Role.Tab,
-                        onClickLabel = "切换到$label",
+                        onClickLabel = "切换到 $brand $roleLabel",
                         onClick = { if (!active) change(item) }
                     )
-                    .padding(horizontal = 13.dp),
+                    .padding(horizontal = if (showLabel) 13.dp else 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(15.dp), tint = contentColor)
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    color = contentColor,
-                    maxLines = 1
-                )
+                if (showLabel) {
+                    Text(
+                        brand,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        letterSpacing = (-0.2).sp,
+                        color = contentColor,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }

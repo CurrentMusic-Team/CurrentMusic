@@ -48,8 +48,17 @@ internal data class CommunityPost(
 internal data class LyricWord(val start: Long, val end: Long, val text: String)
 internal data class LyricLine(val start: Long, val text: String, val translation: String,
     val romanization: String = "", val words: List<LyricWord> = emptyList(), val estimated: Boolean = false)
-internal data class LyricDocument(val lines: List<LyricLine> = emptyList(), val source: String = "none",
-    val wordLevel: Boolean = false, val instrumental: Boolean = false, val notice: String = "")
+internal data class LyricDocument(
+    val lines: List<LyricLine> = emptyList(),
+    val source: String = "none",
+    val wordLevel: Boolean = false,
+    val instrumental: Boolean = false,
+    val notice: String = "",
+    val hasTimestamps: Boolean = true,
+    val attribution: String = "",
+    val status: String = "",
+    val retryable: Boolean = false
+)
 internal data class DeviceSession(val id: String, val name: String, val current: Boolean)
 internal data class PlatformConnection(val enabled: Boolean, val bound: Boolean, val name: String)
 
@@ -75,7 +84,25 @@ internal class BrowseApi(private val api: EngineApi) {
             HomeContent(tracks(provider, daily?.rows("items")), tracks(provider, new?.rows("items")),
                 tracks(provider, recent?.rows("items")), entries(provider, Category.PLAYLIST, playlists?.rows("items")))
         }
-        Provider.QQ, Provider.BILIBILI -> HomeContent()
+        Provider.QQ -> {
+            val newSongs = optional { api.request("/qqmusic/native/recommend/new-songs") }
+            val playlists = optional { api.request("/qqmusic/native/recommend/playlists", mapOf("limit" to "12")) }
+            val qqPlaylists = playlists?.rows("playlists").orEmpty().mapNotNull { row ->
+                val id = row.value("tid").ifBlank { row.value("dissid") }.ifBlank { row.value("disstid") }.ifBlank { row.value("id") }
+                val name = row.value("title").ifBlank { row.value("dissname") }.ifBlank { row.value("name") }
+                if (!id.matches(Regex("[A-Za-z0-9]{1,64}")) || name.isBlank()) null
+                else CatalogEntry(
+                    Provider.QQ, Category.PLAYLIST, id, name,
+                    httpsArtwork(row.value("picurl").ifBlank { row.value("logo") }.ifBlank { artwork(row) }),
+                    cleanQqHtml(row.value("desc"))
+                )
+            }.distinctBy { it.id }
+            HomeContent(
+                forYou = tracks(Provider.QQ, newSongs?.rows("songs")),
+                playlists = qqPlaylists
+            )
+        }
+        Provider.BILIBILI, Provider.YTMUSIC -> HomeContent()
     }
 
     suspend fun discover(provider: Provider): DiscoverContent = when (provider) {
@@ -92,14 +119,36 @@ internal class BrowseApi(private val api: EngineApi) {
             if (hot == null && chars == null) throw ApiError(502, "discover", null, "发现内容暂不可用")
             DiscoverContent(hot?.words().orEmpty(), entries(provider, Category.PLAYLIST, chars?.rows("items")))
         }
-        Provider.QQ, Provider.BILIBILI -> DiscoverContent(emptyList(), emptyList())
+        Provider.QQ -> {
+            val hot = optional { api.request("/qqmusic/native/search/hot") }
+            val charts = optional { api.request("/qqmusic/native/recommend/toplists") }
+            val keywords = hot?.rows("hotkeys").orEmpty()
+                .map { it.value("keyword").ifBlank { it.value("title") }.trim() }
+                .filter(String::isNotBlank).distinct()
+            val toplists = charts?.rows("groups").orEmpty().flatMap { group ->
+                group.rows("toplists").mapNotNull { row ->
+                    val id = row.value("id").trim()
+                    val name = row.value("title").ifBlank { row.value("name") }.trim()
+                    if (!id.matches(Regex("[0-9]{1,16}")) || name.isBlank()) null
+                    else CatalogEntry(
+                        Provider.QQ, Category.PLAYLIST, "toplist:$id", name,
+                        httpsArtwork(artwork(row)),
+                        cleanQqHtml(row.value("intro"))
+                    )
+                }
+            }.distinctBy { it.id }
+            DiscoverContent(keywords, toplists)
+        }
+        Provider.BILIBILI, Provider.YTMUSIC -> DiscoverContent(emptyList(), emptyList())
     }
 
     suspend fun suggestions(provider: Provider, input: String): List<String> = when (provider) {
         Provider.NETEASE -> api.request("/ncm/search/suggest", mapOf("keywords" to input, "type" to "mobile"))
             .optJSONObject("result")?.rows("allMatch").orEmpty().map { it.value("keyword") }.filter(String::isNotBlank)
         Provider.KUGOU -> kugou("discover.suggest", json("query" to input)).words()
-        Provider.QQ, Provider.BILIBILI -> emptyList()
+        Provider.QQ -> api.request("/qqmusic/native/search/suggest", mapOf("keyword" to input)).words("suggestions")
+        Provider.YTMUSIC -> ytmusic("discover.suggest", json("query" to input)).words()
+        Provider.BILIBILI -> emptyList()
     }
 
     suspend fun search(provider: Provider, kind: Category, query: String, offset: Int): Page<CatalogEntry> {
@@ -108,6 +157,7 @@ internal class BrowseApi(private val api: EngineApi) {
             Provider.NETEASE -> api.request("/ncm/search", args)
             Provider.QQ -> api.request("/qqmusic/search", args)
             Provider.KUGOU -> kugou("catalog.search", json("query" to query, "kind" to kind.wire, "offset" to offset, "limit" to 24))
+            Provider.YTMUSIC -> ytmusic("catalog.search", json("query" to query, "kind" to kind.wire, "offset" to offset, "limit" to 24))
             Provider.BILIBILI -> return Page(emptyList(), null)
         }
         val rows = result.rows(kind.collection).ifEmpty { result.rows("items") }
@@ -118,12 +168,21 @@ internal class BrowseApi(private val api: EngineApi) {
     }
 
     suspend fun detail(entry: CatalogEntry, offset: Int): Page<Track> {
+        if (entry.provider == Provider.QQ && entry.id.startsWith("toplist:")) {
+            val toplistId = entry.id.removePrefix("toplist:")
+            val result = api.request("/qqmusic/native/recommend/toplist",
+                mapOf("id" to toplistId, "offset" to "$offset", "limit" to "50"))
+            val found = tracks(Provider.QQ, result.rows("songs"))
+            val next = if (result.optBoolean("more") && found.isNotEmpty()) offset + found.size else null
+            return Page(found, next)
+        }
         val route = entry.category.wire
         val args = mapOf("id" to entry.id, "offset" to "$offset", "limit" to "50")
         val result = when (entry.provider) {
             Provider.NETEASE -> api.request("/ncm/$route", args)
             Provider.QQ -> api.request("/qqmusic/$route", args)
             Provider.KUGOU -> kugou("catalog.$route", json("id" to entry.id, "offset" to offset, "limit" to 50))
+            Provider.YTMUSIC -> ytmusic("catalog.$route", json("id" to entry.id, "offset" to offset, "limit" to 50))
             Provider.BILIBILI -> return Page(emptyList(), null)
         }
         return Page(tracks(entry.provider, result.rows("tracks").ifEmpty { result.rows("songs") }), result.next(offset))
@@ -152,6 +211,7 @@ internal class BrowseApi(private val api: EngineApi) {
                 if (title.isNotBlank()) put("title", title.take(200))
                 if (artist.isNotBlank()) put("artist", artist.take(100))
             })
+            Provider.YTMUSIC -> ytmusic("track.lyrics", json("id" to track.id))
         }
         // Never use strategy=auto, which prioritizes QQ ahead of official YRC.
         return parseLyrics(data)
@@ -288,6 +348,18 @@ internal class BrowseApi(private val api: EngineApi) {
     private suspend fun kugou(name: String, input: JSONObject = json(), token: String? = null) =
         api.request("/kugou/v1/$name", body = input, token = token)
 
+    private suspend fun ytmusic(name: String, input: JSONObject = json(), token: String? = null) =
+        api.request("/ytmusic/v1/$name", body = input, token = token)
+
+    private fun httpsArtwork(url: String): String =
+        if (url.startsWith("http://")) "https://" + url.removePrefix("http://") else url
+
+    private fun cleanQqHtml(raw: String): String =
+        raw.replace("<br>", "\n", ignoreCase = true)
+            .replace("<br/>", "\n", ignoreCase = true)
+            .replace("<br />", "\n", ignoreCase = true)
+            .trim()
+
     private fun playlist(row: JSONObject): CloudPlaylist? {
         val id = row.value("id")
         if (!id.matches(Regex("(aggregate|netease|kugou):[1-9][0-9]*"))) return null
@@ -300,11 +372,11 @@ internal class BrowseApi(private val api: EngineApi) {
         rows.orEmpty().mapNotNull { row ->
             val id = row.value("id").ifBlank { row.value("mid") }
             val name = row.value("name").ifBlank { row.value("title") }
-            if (!id.matches(Regex("[a-zA-Z0-9_:-]{1,96}")) || name.isBlank()) null
-            else CatalogEntry(provider, kind, id, name, artwork(row), row.value("description"))
+            if (!id.matches(Regex("[a-zA-Z0-9_:-]{1,160}")) || name.isBlank()) null
+            else CatalogEntry(provider, kind, id, name, httpsArtwork(artwork(row)), row.value("description"))
         }.distinctBy { it.id }
 
-    private fun artwork(row: JSONObject): String = listOf("artwork", "pic", "picUrl", "cover", "coverImgUrl", "img1v1Url")
+    private fun artwork(row: JSONObject): String = listOf("artwork", "pic", "picUrl", "cover", "coverImgUrl", "img1v1Url", "picurl", "logo")
         .firstNotNullOfOrNull { row.value(it).takeIf(String::isNotBlank) }.orEmpty()
 
     private fun tracks(provider: Provider, rows: List<JSONObject>?): List<Track> =
@@ -318,8 +390,8 @@ internal class BrowseApi(private val api: EngineApi) {
     private fun page(offset: Int) = mapOf("offset" to "$offset", "limit" to "50")
     private fun JSONObject.rows(key: String) = optJSONArray(key)?.objects().orEmpty()
     private fun JSONObject.next(offset: Int) = optInt("nextOffset", -1).takeIf { it > offset }
-    private fun JSONObject.words(): List<String> {
-        val values = optJSONArray("items") ?: return emptyList()
+    private fun JSONObject.words(key: String = "items"): List<String> {
+        val values = optJSONArray(key) ?: return emptyList()
         return (0 until values.length()).map { values.optString(it) }.filter(String::isNotBlank)
     }
 

@@ -372,8 +372,15 @@ internal class EngineRuntime(
         val clock = SystemClock.elapsedRealtime()
         lyricCache[key]?.takeIf { clock - it.first < 600_000 }?.let { return it.second }
         val document = browse.lyrics(track, title, artist)
-        lyricCache[key] = clock to document
-        while (lyricCache.size > 8) lyricCache.remove(lyricCache.keys.first())
+        val cacheable = !document.retryable &&
+            document.status != "unconfirmed" &&
+            (document.lines.isNotEmpty() || document.instrumental)
+        if (cacheable) {
+            lyricCache[key] = clock to document
+            while (lyricCache.size > 8) lyricCache.remove(lyricCache.keys.first())
+        } else {
+            lyricCache.remove(key)
+        }
         return document
     }
 
@@ -931,8 +938,24 @@ internal class EngineRuntime(
         playJob = scope.launch {
             try {
                 val tier = if (current.compatible) "standard" else current.requested
-                val stream = current.resolvedStream ?: api.resolve(current.track, tier, session, qqSession,
-                    supportsDolby && !current.compatible, false, current.refreshed, current.dash)
+                var fallbackNotice: String? = null
+                val stream = current.resolvedStream ?: try {
+                    api.resolve(
+                        current.track, tier, session, qqSession,
+                        supportsDolby && !current.compatible, false, current.refreshed, current.dash
+                    )
+                } catch (error: ApiError) {
+                    val canTryYtmusic = current.track.provider == Provider.NETEASE &&
+                        error.status !in setOf(0, 401, 403) &&
+                        error.code !in setOf("network", "authorization_required", "invalid_token")
+                    if (canTryYtmusic) {
+                        api.resolveYtmusicFallback(current.track, session)?.also {
+                            fallbackNotice = "网易云暂不可播，已通过 YouTube Music 兜底播放"
+                        } ?: throw error
+                    } else {
+                        throw error
+                    }
+                }
                 if (active?.mediaId != current.mediaId || token != session) return@launch
                 if (stream.source == Provider.NETEASE && (stream.tier == "vivid" ||
                         stream.codec.contains("av3a", ignoreCase = true))) {
@@ -942,7 +965,7 @@ internal class EngineRuntime(
                     } else failPlayback("当前设备不支持这条臻音音轨")
                     return@launch
                 }
-                if (current.requested != "auto" && stream.tier != current.requested) {
+                if (stream.source == current.track.provider && current.requested != "auto" && stream.tier != current.requested) {
                     failPlayback("所选档位不可用。服务返回${qualityName(stream.tier, stream.source)}，可选择自动或其他音质")
                     return@launch
                 }
@@ -954,7 +977,13 @@ internal class EngineRuntime(
                 val media = MediaItem.Builder().setMediaId(current.mediaId).setUri(stream.url.toString())
                     .setMediaMetadata(current.track.metadata())
                     .apply { if (stream.dash) setMimeType(MimeTypes.APPLICATION_MPD) }.build()
-                _now.update { it.copy(stream = stream, notice = it.notice.takeIf { _ -> it.noticeError }) }
+                _now.update {
+                    it.copy(
+                        stream = stream,
+                        notice = fallbackNotice ?: it.notice.takeIf { _ -> it.noticeError },
+                        noticeError = if (fallbackNotice != null) false else it.noticeError
+                    )
+                }
                 val shouldPlay = active?.autoplay == true
                 player?.apply {
                     setMediaItem(media, current.position)
@@ -984,6 +1013,10 @@ internal class EngineRuntime(
                         endSession()
                         _account.update { it.copy(message = "登录已失效，请重新登录") }
                     }
+                    current.track.provider == Provider.YTMUSIC &&
+                        error.code == "playback_format_unavailable" && !current.dash ->
+                        enqueue(current.copy(dash = true, resolvedStream = null, fallback = "正在切换 M4A 兼容格式"),
+                            active?.autoplay == true)
                     current.requested == "auto" && !current.compatible && error.status in setOf(0, 422, 502, 503, 504) ->
                         enqueue(current.copy(compatible = true, dash = false, fallback = "正在尝试兼容音质"), active?.autoplay == true)
                     else -> failPlayback(issue(error))
@@ -1229,9 +1262,16 @@ internal class EngineRuntime(
     }
 
 
-    private fun issue(error: ApiError): String = if (error.status == 429) {
-        error.retryAfter?.let { "操作过于频繁，请在 $it 秒后重试" } ?: "操作过于频繁，请稍后重试"
-    } else error.message ?: "请求失败"
+    private fun issue(error: ApiError): String = when {
+        error.status == 429 -> error.retryAfter?.let { "操作过于频繁，请在 $it 秒后重试" } ?: "操作过于频繁，请稍后重试"
+        error.code == "ytmusic_media_expired" -> "YouTube Music 播放票据已过期，请点击重试"
+        error.code == "playback_format_unavailable" -> "当前音轨暂无可用封装格式，可尝试其他音质"
+        error.code == "ytmusic_login_required" || error.code == "ytmusic_login_expired" -> "服务端 YouTube Music 凭据暂不可用"
+        error.code == "ytmusic_unavailable" -> "服务端尚未启用 YouTube Music 适配器"
+        error.code == "ytmusic_busy" -> "YouTube Music 请求繁忙，请稍后重试"
+        error.code == "ytmusic_upstream_timeout" -> "YouTube Music 上游响应超时，请稍后重试"
+        else -> error.message ?: "请求失败"
+    }
 
     private companion object {
         val QQ_CHANNELS = setOf("qqmusic", "qq", "wechat", "mobile")

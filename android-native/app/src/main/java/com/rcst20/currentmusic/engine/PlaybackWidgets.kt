@@ -1,14 +1,19 @@
 package com.rcst20.currentmusic.engine
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,23 +23,29 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 internal fun playbackTime(position: Long): String {
@@ -69,7 +80,14 @@ internal fun PlaybackToggle(
         now.stream == null && now.notice != null && now.noticeError -> R.drawable.ic_play to "重试播放"
         else -> R.drawable.ic_play to "播放"
     }
-    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+    val pressInteraction = remember { MutableInteractionSource() }
+    val pressed by pressInteraction.collectIsPressedAsState()
+    val buttonScale by animateFloatAsState(
+        targetValue = if (pressed) 0.93f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "play-press"
+    )
+    Box(Modifier.size(size).scale(buttonScale), contentAlignment = Alignment.Center) {
         FilledIconButton(
             onClick = {
                 when {
@@ -78,6 +96,7 @@ internal fun PlaybackToggle(
                     else -> model.toggle()
                 }
             },
+            interactionSource = pressInteraction,
             shape = CircleShape,
             colors = IconButtonDefaults.filledIconButtonColors(
                 containerColor = containerColor,
@@ -104,7 +123,6 @@ internal fun PlaybackToggle(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PlaybackSeekBar(
     now: NowPlaying,
@@ -127,75 +145,148 @@ internal fun PlaybackSeekBar(
     }
     key(now.generation, now.track?.key, enabled, durationMs) {
         var preview by remember { mutableStateOf<Float?>(null) }
+        var dragging by remember { mutableStateOf(false) }
+        var widthPx by remember { mutableFloatStateOf(0f) }
         val range = if (durationMs > 0) durationMs.toFloat() else 1f
         val shown = (preview ?: clock.value.toFloat()).coerceIn(0f, range)
         val displayPosition = if (durationMs > 0) shown.toLong() else clock.value
+        val remainingMs = (durationMs - displayPosition).coerceAtLeast(0L)
         val progress = if (durationMs > 0) (shown / durationMs).coerceIn(0f, 1f) else 0f
-        val stateText = if (durationMs > 0) "已播放 ${playbackTime(displayPosition)}，共 ${playbackTime(durationMs)}"
-            else "已播放 ${playbackTime(displayPosition)}，时长未知"
-        val input = remember { MutableInteractionSource() }
-        LaunchedEffect(input) {
-            input.interactions.collect { if (it is DragInteraction.Cancel) preview = null }
-        }
-        val timeStyle = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
+        val stateText = if (durationMs > 0) "已播放 ${playbackTime(displayPosition)}，剩余 ${playbackTime(remainingMs)}"
+        else "已播放 ${playbackTime(displayPosition)}，时长未知"
+        val timeStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontFeatureSettings = "tnum")
         val colors = MaterialTheme.colorScheme
         val fg = LocalContentColor.current
-        val labelColor = if (immersive) fg.copy(alpha = 0.72f) else colors.onSurfaceVariant
-        val trackBg = if (immersive) fg.copy(alpha = 0.18f) else colors.onSurface.copy(alpha = 0.14f)
-        val trackBuffered = if (immersive) fg.copy(alpha = 0.34f) else colors.primary.copy(alpha = 0.25f)
-        val trackActive = if (immersive) fg else colors.primary
+        val labelColor = if (immersive) fg.copy(alpha = 0.65f) else colors.onSurfaceVariant
+        val trackBg = if (immersive) fg.copy(alpha = 0.16f) else colors.onSurface.copy(alpha = 0.14f)
+        val trackBuffered = if (immersive) fg.copy(alpha = 0.36f) else colors.primary.copy(alpha = 0.25f)
+        val trackActive = if (immersive) fg.copy(alpha = 0.94f) else colors.primary
+        val barHeight by animateDpAsState(
+            targetValue = if (dragging) 8.dp else if (compact) 4.dp else 5.dp,
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            label = "seekbar-height"
+        )
         fun seekCurrent(target: Long) {
             val current = model.now.value
             if (enabled && current.connected && current.generation == now.generation &&
                 current.track?.key == now.track?.key && current.knownDuration() > 0) model.seek(target)
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(playbackTime(displayPosition), style = timeStyle, color = labelColor, maxLines = 1)
-            Slider(value = if (durationMs > 0) shown else 0f, onValueChange = { if (durationMs > 0) preview = it },
-                interactionSource = input, enabled = enabled,
-                onValueChangeFinished = { preview?.let { seekCurrent(it.toLong()) }; preview = null },
-                colors = SliderDefaults.colors(
-                    thumbColor = trackActive,
-                    disabledThumbColor = fg.copy(alpha = 0.32f),
-                    activeTrackColor = Color.Transparent,
-                    inactiveTrackColor = Color.Transparent
-                ),
-                valueRange = 0f..range, track = {
-                    Canvas(Modifier.fillMaxWidth().height(if (compact) 4.dp else 5.dp)) {
-                        val round = CornerRadius(size.height / 2)
-                        drawRoundRect(trackBg, cornerRadius = round)
-                        val buffered = if (durationMs > 0) (now.buffered.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-                        drawRoundRect(trackBuffered, size = Size(size.width * buffered, size.height), cornerRadius = round)
-                        val playedWidth = size.width * progress
-                        drawRoundRect(trackActive, size = Size(playedWidth, size.height), cornerRadius = round)
-                        for (segment in segments) {
-                            val left = size.width * segment.start.toFloat() / durationMs.toFloat()
-                            val right = size.width * segment.end.toFloat() / durationMs.toFloat()
-                            drawRoundRect(Color(0xFFD7A235), Offset(left, 0f), Size(right - left, size.height), round)
-                            val playedEnd = minOf(right, playedWidth)
-                            if (playedEnd > left) drawRoundRect(Color(0xFFFFD879), Offset(left, 0f), Size(playedEnd - left, size.height), round)
+        fun xToMs(x: Float): Float = if (widthPx <= 1f) 0f else ((x / widthPx).coerceIn(0f, 1f)) * range
+
+        val trackCanvas: @Composable (Modifier) -> Unit = { trackModifier ->
+            Box(
+                trackModifier
+                    .height(34.dp)
+                    .onSizeChanged { widthPx = it.width.toFloat() }
+                    .pointerInput(enabled, durationMs) {
+                        if (!enabled) return@pointerInput
+                        detectTapGestures { offset ->
+                            seekCurrent(xToMs(offset.x).toLong())
                         }
                     }
-                }, modifier = Modifier.weight(1f).semantics {
-                    contentDescription = description
-                    stateDescription = stateText
-                }.apiHelp(ApiTopic.CHORUS))
-            Text(if (durationMs > 0) playbackTime(durationMs) else "—:—", style = timeStyle, color = labelColor, maxLines = 1)
-            if (!compact) Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                if (segments.isNotEmpty()) {
-                    val next = segments.firstOrNull { it.end > shown } ?: segments.first()
-                    IconButton(
-                        onClick = { seekCurrent(next.start) },
-                        enabled = enabled,
-                        colors = IconButtonDefaults.iconButtonColors(
-                            contentColor = fg,
-                            disabledContentColor = fg.copy(alpha = 0.32f)
-                        ),
-                        modifier = Modifier.apiHelp(ApiTopic.CHORUS)
-                    ) {
-                        Icon(painterResource(R.drawable.ic_chorus), "播放副歌，从 ${playbackTime(next.start)} 开始")
+                    .pointerInput(enabled, durationMs) {
+                        if (!enabled) return@pointerInput
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                dragging = true
+                                preview = xToMs(offset.x)
+                            },
+                            onDragCancel = {
+                                dragging = false
+                                preview = null
+                            },
+                            onDragEnd = {
+                                preview?.let { seekCurrent(it.toLong()) }
+                                dragging = false
+                                preview = null
+                            },
+                            onHorizontalDrag = { change, _ ->
+                                change.consume()
+                                preview = xToMs(change.position.x)
+                            }
+                        )
                     }
+                    .semantics {
+                        contentDescription = description
+                        stateDescription = stateText
+                        if (durationMs > 0) {
+                            progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f)
+                            setProgress { fraction ->
+                                if (!enabled) false else {
+                                    seekCurrent((fraction.coerceIn(0f, 1f) * durationMs).toLong())
+                                    true
+                                }
+                            }
+                        }
+                    }
+                    .apiHelp(ApiTopic.CHORUS),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Canvas(Modifier.fillMaxWidth().height(barHeight)) {
+                    val round = CornerRadius(size.height / 2f)
+                    drawRoundRect(trackBg, cornerRadius = round)
+                    val buffered = if (durationMs > 0) (now.buffered.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+                    drawRoundRect(trackBuffered, size = Size(size.width * buffered, size.height), cornerRadius = round)
+                    val playedWidth = size.width * progress
+                    if (playedWidth > 0f) {
+                        drawRoundRect(trackActive, size = Size(playedWidth, size.height), cornerRadius = round)
+                    }
+                    for (segment in segments) {
+                        val left = size.width * segment.start.toFloat() / durationMs.toFloat()
+                        val right = size.width * segment.end.toFloat() / durationMs.toFloat()
+                        if (right > left) {
+                            drawRoundRect(Color(0xFFFFD166).copy(alpha = 0.48f), Offset(left, 0f), Size(right - left, size.height), round)
+                            val playedEnd = minOf(right, playedWidth)
+                            if (playedEnd > left) {
+                                drawRoundRect(Color(0xFFFFD166), Offset(left, 0f), Size(playedEnd - left, size.height), round)
+                            }
+                        }
+                    }
+                    if (dragging && enabled) {
+                        drawCircle(trackActive.copy(alpha = 0.28f), radius = size.height * 1.15f, center = Offset(playedWidth, size.height / 2f))
+                        drawCircle(fg, radius = size.height * 0.68f, center = Offset(playedWidth, size.height / 2f))
+                    }
+                }
+            }
+        }
+
+        if (compact) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(playbackTime(displayPosition), style = timeStyle, color = labelColor, maxLines = 1)
+                trackCanvas(Modifier.weight(1f))
+                Text(if (durationMs > 0) "−${playbackTime(remainingMs)}" else "—:—", style = timeStyle, color = labelColor, maxLines = 1)
+            }
+        } else {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                trackCanvas(Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth().offset(y = (-4).dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(playbackTime(displayPosition), style = timeStyle, color = labelColor, maxLines = 1)
+                    Spacer(Modifier.weight(1f))
+                    if (dragging && durationMs > 0) {
+                        Surface(
+                            shape = CircleShape,
+                            color = fg.copy(alpha = if (immersive) 0.16f else 0.10f)
+                        ) {
+                            Text(
+                                "${playbackTime(displayPosition)} / ${playbackTime(durationMs)}",
+                                style = timeStyle.copy(fontWeight = FontWeight.SemiBold),
+                                color = fg,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                maxLines = 1
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                    }
+                    Text(
+                        if (durationMs > 0) "−${playbackTime(remainingMs)}" else "—:—",
+                        style = timeStyle,
+                        color = labelColor,
+                        maxLines = 1
+                    )
                 }
             }
         }

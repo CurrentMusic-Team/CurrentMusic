@@ -388,7 +388,7 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
                                         Icon(painterResource(R.drawable.ic_back), "返回")
                                     }
                                 }
-                                if (!subpage && tab == MainTab.HOME) {
+                                if (!subpage) {
                                     ModePicker(AppMode.OpenCM, changeMode)
                                     Spacer(Modifier.weight(1f))
                                 } else {

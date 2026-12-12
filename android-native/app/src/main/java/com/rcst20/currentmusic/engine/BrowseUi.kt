@@ -1,6 +1,12 @@
 package com.rcst20.currentmusic.engine
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +16,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -46,12 +54,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
@@ -59,10 +73,10 @@ import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Composable
-internal fun Cover(url: String, size: Dp, modifier: Modifier = Modifier) {
+internal fun Cover(url: String, size: Dp, modifier: Modifier = Modifier, shape: Shape? = null) {
     val parsed = remember(url) { url.toHttpUrlOrNull()?.takeIf { it.isHttps && it.username.isBlank() && it.password.isBlank() } }
-    val shape = RoundedCornerShape(if (size > 180.dp) 22.dp else if (size > 80.dp) 16.dp else 12.dp)
-    Box(modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.secondaryContainer),
+    val clipShape = shape ?: RoundedCornerShape(if (size > 180.dp) 22.dp else if (size > 80.dp) 16.dp else 12.dp)
+    Box(modifier.size(size).clip(clipShape).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center) {
         Icon(painterResource(R.drawable.ic_music), null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
         if (parsed != null) {
@@ -84,21 +98,198 @@ internal fun <T> Load(key: Any?, retry: Int, fetch: suspend () -> T): Loaded<T> 
         }.value
     }
 
+internal val Provider.iconRes: Int
+    get() = when (this) {
+        Provider.NETEASE -> R.drawable.ic_source_netease
+        Provider.KUGOU -> R.drawable.ic_source_kugou
+        Provider.QQ -> R.drawable.ic_source_qq
+        Provider.BILIBILI -> R.drawable.ic_source_bilibili
+        Provider.YTMUSIC -> R.drawable.ic_source_ytmusic
+    }
+
+internal val Provider.accentColor: Color
+    get() = when (this) {
+        Provider.NETEASE -> Color(0xFFE60026)
+        Provider.KUGOU -> Color(0xFF1E88E5)
+        Provider.QQ -> Color(0xFF1DB954)
+        Provider.BILIBILI -> Color(0xFFFB7299)
+        Provider.YTMUSIC -> Color(0xFFFF2442)
+    }
+
+internal val Provider.capabilityTag: String
+    get() = when (this) {
+        Provider.NETEASE -> "每日推荐 · 榜单 · 最高母带"
+        Provider.KUGOU -> "新歌推荐 · 榜单 · 逐字歌词"
+        Provider.QQ -> "新歌热榜 · 个人会话 · 无损"
+        Provider.BILIBILI -> "BV 号直达 · 杜比音源 · LDDC 歌词"
+        Provider.YTMUSIC -> "全球曲库 · 链接直达"
+    }
+
+/** Unified global source switcher on CM Home combining platform icons + names in a liquid-glass strip. */
 @Composable
-internal fun PlatformTabs(provider: Provider, change: (Provider) -> Unit, options: List<Provider> = Provider.entries) {
-    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp)) {
-        items(options) { item ->
-            FilterChip(selected = item == provider, onClick = { change(item) },
-                shape = RoundedCornerShape(18.dp), label = { Text(item.label) }, modifier = Modifier.apiHelp(ApiTopic.platform(item)))
+internal fun GlobalSourceSwitcher(
+    provider: Provider,
+    change: (Provider) -> Unit,
+    options: List<Provider> = Provider.entries
+) {
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.background.luminance() < 0.5f
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .glassCard(RoundedCornerShape(20.dp))
+            .padding(top = 12.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Box(
+                Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(provider.accentColor)
+            )
+            Text(
+                "全局音源",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurface
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                provider.capabilityTag,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        LazyRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp)
+        ) {
+            items(options, key = { it.name }) { item ->
+                val active = item == provider
+                val containerColor by animateColorAsState(
+                    targetValue = if (active) item.accentColor.copy(alpha = if (dark) 0.24f else 0.13f)
+                    else if (dark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.04f),
+                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                    label = "source-bg"
+                )
+                val borderColor by animateColorAsState(
+                    targetValue = if (active) item.accentColor.copy(alpha = if (dark) 0.65f else 0.45f)
+                    else Color.Transparent,
+                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                    label = "source-border"
+                )
+                val iconTint by animateColorAsState(
+                    targetValue = if (active) {
+                        if (dark) Color.White else item.accentColor
+                    } else colors.onSurfaceVariant,
+                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                    label = "source-icon"
+                )
+                val textColor by animateColorAsState(
+                    targetValue = if (active) {
+                        if (dark) Color.White else colors.onSurface
+                    } else colors.onSurfaceVariant,
+                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                    label = "source-text"
+                )
+                val shape = RoundedCornerShape(14.dp)
+                val interaction = remember { MutableInteractionSource() }
+                Row(
+                    modifier = Modifier
+                        .height(40.dp)
+                        .clip(shape)
+                        .background(containerColor)
+                        .border(1.dp, borderColor, shape)
+                        .semantics { this.selected = active }
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Tab,
+                            onClickLabel = "切换全局音源到${item.label}",
+                            onClick = { if (!active) change(item) }
+                        )
+                        .apiHelp(ApiTopic.platform(item))
+                        .padding(horizontal = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Icon(
+                        painterResource(item.iconRes),
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp),
+                        tint = iconTint
+                    )
+                    Text(
+                        item.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        color = textColor,
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
+internal fun PlatformTabs(provider: Provider, change: (Provider) -> Unit, options: List<Provider> = Provider.entries) {
+    GlobalSourceSwitcher(provider, change, options)
+}
+
+/** Compact read-only indicator showing the active global source and letting users jump back to Home to switch. */
+@Composable
 internal fun PlatformLocation(provider: Provider, home: () -> Unit) {
-    TextButton(onClick = home, modifier = Modifier.padding(horizontal = 12.dp).apiHelp(ApiTopic.platform(provider))) {
-        ActionLabel(R.drawable.ic_home, "${provider.label} · 首页切换平台")
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.background.luminance() < 0.5f
+    Surface(
+        onClick = home,
+        shape = CircleShape,
+        color = provider.accentColor.copy(alpha = if (dark) 0.16f else 0.09f),
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .apiHelp(ApiTopic.platform(provider))
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Icon(
+                painterResource(provider.iconRes),
+                contentDescription = null,
+                modifier = Modifier.size(15.dp),
+                tint = if (dark) Color.White else provider.accentColor
+            )
+            Text(
+                provider.label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurface,
+                maxLines = 1
+            )
+            Text(
+                "· 首页切换",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1
+            )
+            Icon(
+                painterResource(R.drawable.ic_chevron),
+                contentDescription = null,
+                modifier = Modifier.size(13.dp),
+                tint = colors.onSurfaceVariant
+            )
+        }
     }
 }
 
