@@ -534,7 +534,7 @@ private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (Th
                 supportingContent = {
                     Text(
                         "${playerAppearance.mode.label} · " + if (playerAppearance.glowEnabled) {
-                            "幅度 ${(playerAppearance.glowAmplitude * 100).roundToInt()}% · 透明度 ${(playerAppearance.glowOpacity * 100).roundToInt()}%"
+                            "幅度 ${(playerAppearance.glowAmplitude * 100).roundToInt()}% · 敏感度 ${(playerAppearance.glowSensitivity * 100).roundToInt()}% · 透明度 ${(playerAppearance.glowOpacity * 100).roundToInt()}%"
                         } else {
                             "律动已关闭"
                         }

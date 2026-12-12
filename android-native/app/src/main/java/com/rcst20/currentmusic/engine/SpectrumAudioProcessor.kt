@@ -221,8 +221,9 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
         }
         val rms = sqrt(sumSq / HOP_SIZE.toDouble()).toFloat().coerceIn(0f, 1f)
         val peakClamped = peak.coerceIn(0f, 1f)
-        val dbLoud = ((20f * ln(max(rms, 1e-4f)) / ln(10f) + 42f) / 38f).coerceIn(0f, 1f)
-        val loudness = (dbLoud * 0.55f + (rms * 2.4f).coerceIn(0f, 1f) * 0.45f).coerceIn(0f, 1f)
+        val dbLoud = ((20f * ln(max(rms, 1e-4f)) / ln(10f) + 36f) / 32f).coerceIn(0f, 1f).pow(1.35f)
+        val linearEnergy = (rms * 1.9f + peakClamped * 0.35f).coerceIn(0f, 1f)
+        val loudness = (dbLoud * 0.45f + linearEnergy * 0.55f).coerceIn(0f, 1f)
 
         // 1024-pt Hann-windowed radix-2 FFT
         for (i in 0 until FFT_SIZE) {
@@ -272,7 +273,7 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
             }
             val tilted = bandPeak * (1f + b * 0.14f)
             val db = 20f * ln(max(tilted, 1e-4f)) / ln(10f)
-            tempBands[b] = ((db + 56f) / 48f).coerceIn(0f, 1f).pow(1.22f)
+            tempBands[b] = ((db + 48f) / 42f).coerceIn(0f, 1f).pow(1.45f)
         }
 
         synchronized(timelineLock) {
