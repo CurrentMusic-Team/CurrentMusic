@@ -1,5 +1,6 @@
 package com.rcst20.currentmusic.engine
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -117,10 +118,20 @@ internal fun CtDiscoverPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit, user: 
                 CtChipStrip(ctUserSorts, sort, change = { sort = it })
             }
         }
+        val reduced = LocalReducedMotion.current
         Box(Modifier.fillMaxWidth().weight(1f)) {
-            key(dataKey) {
-                if (section == "用户") CtDiscoverUsers(tv, submitted, sort, user)
-                else CtDiscoverResults(tv, section, chart, type, tag, bangumi, open)
+            AnimatedContent(
+                targetState = dataKey,
+                transitionSpec = {
+                    EngineMotion.tabTransition(direction = 1, reduced = reduced)
+                },
+                label = "ct-discover-section"
+            ) { keyTarget ->
+                val activeSection = keyTarget.substringBefore('|')
+                key(keyTarget) {
+                    if (activeSection == "用户") CtDiscoverUsers(tv, submitted, sort, user)
+                    else CtDiscoverResults(tv, activeSection, chart, type, tag, bangumi, open)
+                }
             }
         }
     }
@@ -170,8 +181,7 @@ private fun CtDiscoverResults(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = ctPosterColumns(maxWidth)
         val cells = GridCells.Fixed(columns)
-        val shell = LocalShellPadding.current
-    Column(Modifier.fillMaxSize().padding(top = shell.calculateTopPadding())) {
+        Column(Modifier.fillMaxSize()) {
             if (busy && rows.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
             error?.let {
                 Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 8.dp)) { CtMessage(it, error = true) { reload() } }
@@ -283,8 +293,7 @@ private fun CtDiscoverUsers(tv: OpenCtViewModel, submitted: String, sort: String
         catch (e: Exception) { error = e.message ?: "加载失败"; if (page > 0) more = false }
         finally { busy = false }
     }
-    val shell = LocalShellPadding.current
-    Column(Modifier.fillMaxSize().padding(top = shell.calculateTopPadding())) {
+    Column(Modifier.fillMaxSize()) {
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let {
             Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 8.dp)) { CtMessage(it, error = true) { reload() } }

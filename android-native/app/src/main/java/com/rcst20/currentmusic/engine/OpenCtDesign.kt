@@ -1,16 +1,15 @@
 package com.rcst20.currentmusic.engine
 
-import android.animation.ValueAnimator
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -109,7 +108,7 @@ internal fun CtStatusBadge(label: String, tone: CtStatusTone, modifier: Modifier
     }
 }
 
-/** Borderless cinema surface card using tonal elevation instead of 1dp borders. */
+/** Borderless cinema surface card using tonal elevation and subtle hairline depth. */
 @Composable
 internal fun CtSurfaceCard(
     modifier: Modifier = Modifier,
@@ -121,13 +120,29 @@ internal fun CtSurfaceCard(
     val colors = MaterialTheme.colorScheme
     val light = colors.background.luminance() >= .5f
     val container = if (elevated) colors.surfaceContainer else colors.surfaceContainerLow
-    val cardModifier = if (light) modifier.shadow(2.dp, shape, ambientColor = Color.Black.copy(alpha = .05f), spotColor = Color.Black.copy(alpha = .05f)) else modifier
+    val borderColor = if (light) Color.Black.copy(alpha = .055f) else Color.White.copy(alpha = .07f)
+    val baseModifier = if (light) {
+        modifier.shadow(3.dp, shape, ambientColor = Color.Black.copy(alpha = .05f), spotColor = Color.Black.copy(alpha = .06f))
+    } else modifier
     if (onClick != null) {
-        Surface(onClick = onClick, modifier = cardModifier, shape = shape, color = container) {
+        val interaction = remember { MutableInteractionSource() }
+        Surface(
+            onClick = onClick,
+            interactionSource = interaction,
+            modifier = baseModifier.engineFocusRing(shape).enginePressScale(interaction, 0.985f),
+            shape = shape,
+            color = container,
+            border = BorderStroke(0.5.dp, borderColor)
+        ) {
             Column(Modifier.fillMaxWidth(), content = content)
         }
     } else {
-        Surface(modifier = cardModifier, shape = shape, color = container) {
+        Surface(
+            modifier = baseModifier,
+            shape = shape,
+            color = container,
+            border = BorderStroke(0.5.dp, borderColor)
+        ) {
             Column(Modifier.fillMaxWidth(), content = content)
         }
     }
@@ -287,9 +302,10 @@ internal fun CtSectionHeader(title: String, modifier: Modifier = Modifier, trail
 
 @Composable
 internal fun CtExpandableText(text: String, collapsedLines: Int = 4) {
+    val reduced = LocalReducedMotion.current
     var expanded by remember(text) { mutableStateOf(false) }
     var canExpand by remember(text) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().animateContentSize()) {
+    Column(Modifier.fillMaxWidth().animateContentSize(animationSpec = EngineMotion.microSpring(reduced))) {
         Text(
             text,
             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 25.sp),
@@ -299,7 +315,11 @@ internal fun CtExpandableText(text: String, collapsedLines: Int = 4) {
             onTextLayout = { if (!expanded) canExpand = it.hasVisualOverflow }
         )
         if (canExpand || expanded) {
-            TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)) {
+            TextButton(
+                onClick = { expanded = !expanded },
+                modifier = Modifier.engineFocusRing(RoundedCornerShape(10.dp)),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+            ) {
                 Text(if (expanded) "收起" else "展开", style = MaterialTheme.typography.labelLarge)
             }
         }
@@ -323,16 +343,27 @@ internal fun CtPosterCard(
 ) {
     val meta = if (showSource && video.sourceName.isNotBlank()) ctSourceLabel(video.sourceName)
     else video.meta.replace(Regex("评分[ ]*[0-9]+(?:[.][0-9]+)?"), "").trim(' ', '·')
+    val interaction = remember { MutableInteractionSource() }
+    val indication = LocalIndication.current
     val clickModifier = if (onLongClick != null) {
-        Modifier.combinedClickable(onClick = click, onLongClick = onLongClick)
-    } else Modifier.clickable(onClick = click)
+        Modifier.combinedClickable(interactionSource = interaction, indication = indication, onClick = click, onLongClick = onLongClick)
+    } else Modifier.clickable(interactionSource = interaction, indication = indication, onClick = click)
     val posterShape = RoundedCornerShape(CtDimens.PosterRadius)
-    Column(modifier.clip(posterShape).then(clickModifier)) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+    val borderColor = if (dark) Color.White.copy(alpha = .08f) else Color.Black.copy(alpha = .06f)
+    Column(
+        modifier
+            .engineFocusRing(posterShape)
+            .enginePressScale(interaction, 0.975f)
+            .clip(posterShape)
+            .then(clickModifier)
+    ) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(2f / 3f)
                 .shadow(6.dp, posterShape, ambientColor = Color.Black.copy(alpha = .28f), spotColor = Color.Black.copy(alpha = .28f))
                 .clip(posterShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .border(0.5.dp, borderColor, posterShape)
         ) {
             Icon(
                 painterResource(R.drawable.ic_tv), null,
@@ -434,16 +465,8 @@ internal fun CtMediaBadges(video: String, audio: String, actual: Boolean = false
 
 @Composable
 internal fun CtPosterSkeleton(modifier: Modifier = Modifier) {
-    val animate = remember { ValueAnimator.areAnimatorsEnabled() }
-    val pulse = if (animate) {
-        val transition = rememberInfiniteTransition(label = "poster-skeleton")
-        transition.animateFloat(
-            initialValue = 0.52f, targetValue = 0.92f,
-            animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-            label = "poster-skeleton-alpha"
-        ).value
-    } else 0.78f
-    val fill = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = pulse)
+    // Calm tonal placeholder keeps the viewport free of multi-card shimmer flicker.
+    val fill = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
     Column(modifier) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(2f / 3f)
@@ -461,15 +484,33 @@ internal fun CtPosterSkeleton(modifier: Modifier = Modifier) {
 internal fun CtEpisodeCell(
     index: Int, count: Int, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier
 ) {
+    val reduced = LocalReducedMotion.current
+    val interaction = remember { MutableInteractionSource() }
+    val cellShape = RoundedCornerShape(12.dp)
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
+        animationSpec = EngineMotion.microSpring(reduced),
+        label = "episode-bg"
+    )
+    val fgColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        animationSpec = EngineMotion.microSpring(reduced),
+        label = "episode-fg"
+    )
     Surface(
         onClick = onClick,
-        modifier = modifier.heightIn(min = CtDimens.EpisodeHeight).semantics {
-            this.selected = selected
-            contentDescription = if (count == 1) "播放正片" else "播放第 ${index + 1} 集"
-        },
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+        interactionSource = interaction,
+        modifier = modifier
+            .heightIn(min = CtDimens.EpisodeHeight)
+            .engineFocusRing(cellShape)
+            .enginePressScale(interaction, 0.96f)
+            .semantics {
+                this.selected = selected
+                contentDescription = if (count == 1) "播放正片" else "播放第 ${index + 1} 集"
+            },
+        shape = cellShape,
+        color = bgColor,
+        contentColor = fgColor
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp),

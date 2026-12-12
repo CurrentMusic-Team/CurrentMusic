@@ -7,8 +7,6 @@
 package com.rcst20.currentmusic.engine
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -16,6 +14,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -82,14 +81,19 @@ internal fun OpenCtVideoStage(
             controls = false
         }
     }
+    val reduced = LocalReducedMotion.current
     val topBar: (@Composable BoxScope.(Player?, Boolean) -> Unit)? = if (pip) null else {
         { _, visible ->
-            AnimatedVisibility(visible = visible && controls && !pip && error == null, enter = fadeIn(), exit = fadeOut()) {
+            AnimatedVisibility(
+                visible = visible && controls && !pip && error == null,
+                enter = EngineMotion.overlayEnter(reduced),
+                exit = EngineMotion.overlayExit(reduced)
+            ) {
                 Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(
                     Color.Black.copy(alpha = .62f), Color.Transparent)))
                     .then(if (fullscreen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)) else Modifier)
                     .padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, modifier = Modifier.engineFocusRing(CircleShape)) {
                         Icon(painterResource(R.drawable.ic_back), "返回", tint = Color.White)
                     }
                     Column(Modifier.weight(1f)) {
@@ -171,7 +175,7 @@ internal fun OpenCtVideoStage(
                                     speedSelection = listOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f, 3f)
                                 )
                                 CtStageActionPill("小窗", onClick = onPip)
-                                IconButton(onClick = onFullscreen) {
+                                IconButton(onClick = onFullscreen, modifier = Modifier.engineFocusRing(CircleShape)) {
                                     Icon(
                                         painterResource(if (fullscreen) R.drawable.ic_minimize else R.drawable.ic_maximize),
                                         if (fullscreen) "退出全屏" else "全屏", tint = Color.White
@@ -214,8 +218,12 @@ internal fun OpenCtVideoStage(
                         .background(Color.Black.copy(alpha = .55f), RoundedCornerShape(8.dp))
                         .padding(horizontal = 8.dp, vertical = 4.dp))
             }
-            AnimatedVisibility(visible = boosting && !pip, enter = fadeIn(), exit = fadeOut(),
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 64.dp else 14.dp)) {
+            AnimatedVisibility(
+                visible = boosting && !pip,
+                enter = EngineMotion.overlayEnter(reduced),
+                exit = EngineMotion.overlayExit(reduced),
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 64.dp else 14.dp)
+            ) {
                 Surface(color = Color.Black.copy(alpha = .68f), contentColor = Color.White,
                     shape = RoundedCornerShape(50)) {
                     Text("2× 快进中", modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -233,8 +241,11 @@ internal fun OpenCtVideoStage(
 
 @Composable
 private fun CtStageActionPill(label: String, active: Boolean = false, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
+        interactionSource = interaction,
+        modifier = Modifier.engineFocusRing(CircleShape).enginePressScale(interaction, 0.96f),
         shape = RoundedCornerShape(50),
         color = if (active) Color.White.copy(alpha = .26f) else Color.White.copy(alpha = .13f),
         contentColor = Color.White

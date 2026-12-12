@@ -2,8 +2,6 @@ package com.rcst20.currentmusic.engine
 
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -98,9 +96,11 @@ internal fun Modifier.engineBackdrop(): Modifier = background(MaterialTheme.colo
 internal fun Modifier.glassCard(shape: Shape = MaterialTheme.shapes.large): Modifier {
     val colors = MaterialTheme.colorScheme
     val light = colors.background.luminance() >= 0.5f
-    return (if (light) shadow(2.dp, shape, ambientColor = Color.Black.copy(alpha = 0.06f), spotColor = Color.Black.copy(alpha = 0.06f)) else this)
+    val border = if (light) Color.Black.copy(alpha = 0.055f) else Color.White.copy(alpha = 0.07f)
+    return (if (light) shadow(3.dp, shape, ambientColor = Color.Black.copy(alpha = 0.05f), spotColor = Color.Black.copy(alpha = 0.06f)) else this)
         .clip(shape)
         .background(colors.surfaceContainerLow)
+        .border(0.5.dp, border, shape)
 }
 
 /** Restrict blur to a small artwork copy. Interactive content stays in a separate, sharp layer. */
@@ -230,6 +230,7 @@ internal fun FloatingNavDock(
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < 0.5f
+    val reduced = LocalReducedMotion.current
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -250,18 +251,20 @@ internal fun FloatingNavDock(
                     val active = tab.id == selectedId
                     val pillColor by animateColorAsState(
                         targetValue = if (active) colors.primary.copy(alpha = if (dark) 0.20f else 0.14f) else Color.Transparent,
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        animationSpec = EngineMotion.microSpring(reduced),
                         label = "dock-pill"
                     )
                     val contentColor by animateColorAsState(
                         targetValue = if (active) colors.primary else colors.onSurfaceVariant,
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        animationSpec = EngineMotion.microSpring(reduced),
                         label = "dock-fg"
                     )
                     val interaction = remember { MutableInteractionSource() }
                     val itemModifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .engineFocusRing(CircleShape)
+                        .enginePressScale(interaction, 0.96f)
                         .clip(CircleShape)
                         .background(pillColor)
                         .semantics { this.selected = active }
@@ -308,13 +311,15 @@ internal fun GlassPanel(
     val colors = MaterialTheme.colorScheme
     val glass = LocalGlassEnabled.current
     val light = colors.background.luminance() >= 0.5f
+    val border = if (light) Color.Black.copy(alpha = 0.055f) else Color.White.copy(alpha = 0.075f)
     val container = if (artwork.isNotBlank() && glass) colors.surfaceContainerLow.copy(alpha = 0.86f)
     else colors.surfaceContainerLow
     Box(
         modifier
-            .let { if (light) it.shadow(2.dp, shape, ambientColor = Color.Black.copy(alpha = 0.05f), spotColor = Color.Black.copy(alpha = 0.05f)) else it }
+            .let { if (light) it.shadow(3.dp, shape, ambientColor = Color.Black.copy(alpha = 0.05f), spotColor = Color.Black.copy(alpha = 0.05f)) else it }
             .clip(shape)
             .background(container)
+            .border(0.5.dp, border, shape)
     ) {
         if (glass && artwork.isNotBlank()) ArtworkMist(artwork)
         content()

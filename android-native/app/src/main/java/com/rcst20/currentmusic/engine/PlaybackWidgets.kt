@@ -1,12 +1,8 @@
 package com.rcst20.currentmusic.engine
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -80,11 +76,12 @@ internal fun PlaybackToggle(
         now.stream == null && now.notice != null && now.noticeError -> R.drawable.ic_play to "重试播放"
         else -> R.drawable.ic_play to "播放"
     }
+    val reduced = LocalReducedMotion.current
     val pressInteraction = remember { MutableInteractionSource() }
     val pressed by pressInteraction.collectIsPressedAsState()
     val buttonScale by animateFloatAsState(
-        targetValue = if (pressed) 0.93f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        targetValue = if (!reduced && pressed) 0.93f else 1f,
+        animationSpec = EngineMotion.tactileSpring(reduced),
         label = "play-press"
     )
     Box(Modifier.size(size).scale(buttonScale), contentAlignment = Alignment.Center) {
@@ -102,10 +99,13 @@ internal fun PlaybackToggle(
                 containerColor = containerColor,
                 contentColor = contentColor
             ),
-            modifier = Modifier.size((size - 6.dp).coerceAtLeast(40.dp)).apiHelp(ApiTopic.PLAYBACK)
+            modifier = Modifier.size((size - 6.dp).coerceAtLeast(40.dp)).engineFocusRing(CircleShape).apiHelp(ApiTopic.PLAYBACK)
         ) {
-            AnimatedContent(targetState = icon, transitionSpec = { fadeIn() togetherWith fadeOut() },
-                label = "playPauseIcon") { iconResource ->
+            AnimatedContent(
+                targetState = icon,
+                transitionSpec = { EngineMotion.overlayEnter(reduced) togetherWith EngineMotion.overlayExit(reduced) },
+                label = "playPauseIcon"
+            ) { iconResource ->
                 Icon(
                     painterResource(iconResource),
                     description,
@@ -161,9 +161,10 @@ internal fun PlaybackSeekBar(
         val trackBg = if (immersive) fg.copy(alpha = 0.16f) else colors.onSurface.copy(alpha = 0.14f)
         val trackBuffered = if (immersive) fg.copy(alpha = 0.36f) else colors.primary.copy(alpha = 0.25f)
         val trackActive = if (immersive) fg.copy(alpha = 0.94f) else colors.primary
+        val reduced = LocalReducedMotion.current
         val barHeight by animateDpAsState(
             targetValue = if (dragging) 8.dp else if (compact) 4.dp else 5.dp,
-            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            animationSpec = EngineMotion.microSpring(reduced),
             label = "seekbar-height"
         )
         fun seekCurrent(target: Long) {
@@ -416,11 +417,12 @@ private fun MiniInfo(now: NowPlaying, queue: QueueState, track: Track, modifier:
 internal fun PreviousButton(now: NowPlaying, queue: QueueState, model: EngineViewModel, iconSize: Dp = 24.dp) {
     val enabled = queue.canPrevious || (now.track != null && now.position > 4_000)
     val fg = LocalContentColor.current
+    val reduced = LocalReducedMotion.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.90f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        targetValue = if (!reduced && pressed) 0.90f else 1f,
+        animationSpec = EngineMotion.tactileSpring(reduced),
         label = "prev-press"
     )
     IconButton(
@@ -431,7 +433,7 @@ internal fun PreviousButton(now: NowPlaying, queue: QueueState, model: EngineVie
             contentColor = fg,
             disabledContentColor = fg.copy(alpha = 0.32f)
         ),
-        modifier = Modifier.scale(pressScale).apiHelp(ApiTopic.QUEUE)
+        modifier = Modifier.scale(pressScale).engineFocusRing(CircleShape, ringColor = fg).apiHelp(ApiTopic.QUEUE)
     ) {
         Icon(painterResource(R.drawable.ic_previous), "上一首", Modifier.size(iconSize))
     }
@@ -440,11 +442,12 @@ internal fun PreviousButton(now: NowPlaying, queue: QueueState, model: EngineVie
 @Composable
 internal fun NextButton(now: NowPlaying, queue: QueueState, model: EngineViewModel, iconSize: Dp = 24.dp) {
     val fg = LocalContentColor.current
+    val reduced = LocalReducedMotion.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.90f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        targetValue = if (!reduced && pressed) 0.90f else 1f,
+        animationSpec = EngineMotion.tactileSpring(reduced),
         label = "next-press"
     )
     IconButton(
@@ -455,7 +458,7 @@ internal fun NextButton(now: NowPlaying, queue: QueueState, model: EngineViewMod
             contentColor = fg,
             disabledContentColor = fg.copy(alpha = 0.32f)
         ),
-        modifier = Modifier.scale(pressScale).apiHelp(ApiTopic.QUEUE)
+        modifier = Modifier.scale(pressScale).engineFocusRing(CircleShape, ringColor = fg).apiHelp(ApiTopic.QUEUE)
     ) {
         Icon(painterResource(R.drawable.ic_next), "下一首", Modifier.size(iconSize))
     }
@@ -467,7 +470,7 @@ internal fun QueueButton(queue: QueueState, open: () -> Unit) {
     IconButton(
         onClick = open,
         colors = IconButtonDefaults.iconButtonColors(contentColor = fg),
-        modifier = Modifier.apiHelp(ApiTopic.QUEUE)
+        modifier = Modifier.engineFocusRing(CircleShape, ringColor = fg).apiHelp(ApiTopic.QUEUE)
     ) {
         Icon(painterResource(R.drawable.ic_queue), "播放队列，共 ${queue.tracks.size} 首")
     }

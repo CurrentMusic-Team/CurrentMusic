@@ -1,18 +1,26 @@
 package com.rcst20.currentmusic.engine
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, actions: (Track) -> Unit,
     deleted: () -> Unit, login: () -> Unit) {
@@ -39,82 +47,181 @@ internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, ac
     val saved: (CloudPlaylist) -> Unit = { result ->
         details = result; edit = false; sharing = false; order = null; refresh()
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = shellContentPadding(extraTop = 4.dp, extraBottom = 24.dp)) {
-        item { CoverHeader(details.name, details.description.ifBlank { details.sourceLabel }, details.cover) }
-        item {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(listOfNotNull(details.sourceLabel, details.trackCount?.let { "$it 首" },
-                    if (details.sharedView) "他人分享 · 只读" else if (!details.canEdit) "只读歌单" else null).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { if (account.user == null) login() else preparation.run {
+    val shell = LocalShellPadding.current
+    val reduced = LocalReducedMotion.current
+    val actionControls: @Composable (Modifier) -> Unit = { mod ->
+        Column(mod.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(listOfNotNull(details.sourceLabel, details.trackCount?.let { "$it 首" },
+                if (details.sharedView) "他人分享 · 只读" else if (!details.canEdit) "只读歌单" else null).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onClick = { if (account.user == null) login() else preparation.run {
+                    val complete = client.allTracks(details)
+                    if (complete.tracks.items.isNotEmpty()) model.chooseFrom(complete.tracks.items.first(), complete.tracks.items)
+                    if (complete.tracks.items.isEmpty()) "歌单暂无曲目" else null
+                } }, enabled = ready && pages.rows.isNotEmpty(), modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) {
+                    ActionLabel(if (account.user == null) R.drawable.ic_login else R.drawable.ic_play,
+                        if (account.user == null) "登录后播放" else "播放全部")
+                }
+                TextButton(onClick = refresh, enabled = !pages.busy && !preparation.busy,
+                    modifier = Modifier.apiHelp(ApiTopic.PLAYLIST_DETAIL)) { ActionLabel(R.drawable.ic_refresh, "刷新") }
+                if (details.canEdit) {
+                    TextButton(onClick = { edit = true }, enabled = ready, modifier = Modifier.apiHelp(ApiTopic.EDIT_PLAYLIST)) {
+                        ActionLabel(R.drawable.ic_more, "编辑资料")
+                    }
+                    TextButton(onClick = { selecting = !selecting; selected = emptySet() }, enabled = ready,
+                        modifier = Modifier.apiHelp(ApiTopic.REMOVE_TRACKS)) { ActionLabel(R.drawable.ic_clear, if (selecting) "结束多选" else "批量移除") }
+                    TextButton(onClick = { preparation.run {
                         val complete = client.allTracks(details)
-                        if (complete.tracks.items.isNotEmpty()) model.chooseFrom(complete.tracks.items.first(), complete.tracks.items)
-                        if (complete.tracks.items.isEmpty()) "歌单暂无曲目" else null
-                    } }, enabled = ready && pages.rows.isNotEmpty(), modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) {
-                        ActionLabel(if (account.user == null) R.drawable.ic_login else R.drawable.ic_play,
-                            if (account.user == null) "登录后播放" else "播放全部")
+                        if (!complete.playlist.canEdit) throw ApiError(403, "not_editable", null, "歌单已变为只读")
+                        order = complete; null
+                    } }, enabled = ready && pages.rows.isNotEmpty(), modifier = Modifier.apiHelp(ApiTopic.ORDER_PLAYLIST)) {
+                        ActionLabel(R.drawable.ic_library, "调整曲序")
                     }
-                    TextButton(onClick = refresh, enabled = !pages.busy && !preparation.busy,
-                        modifier = Modifier.apiHelp(ApiTopic.PLAYLIST_DETAIL)) { ActionLabel(R.drawable.ic_refresh, "刷新") }
-                    if (details.canEdit) {
-                        TextButton(onClick = { edit = true }, enabled = ready, modifier = Modifier.apiHelp(ApiTopic.EDIT_PLAYLIST)) {
-                            ActionLabel(R.drawable.ic_more, "编辑资料")
-                        }
-                        TextButton(onClick = { selecting = !selecting; selected = emptySet() }, enabled = ready,
-                            modifier = Modifier.apiHelp(ApiTopic.REMOVE_TRACKS)) { ActionLabel(R.drawable.ic_clear, if (selecting) "结束多选" else "批量移除") }
-                        TextButton(onClick = { preparation.run {
-                            val complete = client.allTracks(details)
-                            if (!complete.playlist.canEdit) throw ApiError(403, "not_editable", null, "歌单已变为只读")
-                            order = complete; null
-                        } }, enabled = ready && pages.rows.isNotEmpty(), modifier = Modifier.apiHelp(ApiTopic.ORDER_PLAYLIST)) {
-                            ActionLabel(R.drawable.ic_library, "调整曲序")
-                        }
-                        if (details.aggregate) TextButton(onClick = { sharing = true }, enabled = ready,
-                            modifier = Modifier.apiHelp(ApiTopic.SHARE_PLAYLIST)) { ActionLabel(R.drawable.ic_link, if (details.shared) "分享管理" else "开启分享") }
-                        TextButton(onClick = { delete = true }, enabled = ready, modifier = Modifier.apiHelp(ApiTopic.DELETE_PLAYLIST)) {
-                            ActionLabel(R.drawable.ic_clear, "删除歌单")
-                        }
-                    }
-                }
-                LibraryMutationMessage(preparation, refresh)
-            }
-        }
-        if (selecting && details.canEdit) item {
-            GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Column(Modifier.padding(12.dp)) {
-                    Text("已选 ${selected.size} / 50 首", style = MaterialTheme.typography.titleSmall)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { selected = pages.rows.take(50).map { it.key }.toSet() }, enabled = ready,
-                            modifier = Modifier.apiHelp(ApiTopic.REMOVE_TRACKS)) { Text("选择已加载前 50 首") }
-                        TextButton(onClick = { selected = emptySet() }, enabled = ready,
-                            modifier = Modifier.apiHelp(ApiTopic.REMOVE_TRACKS)) { Text("清除选择") }
-                        TextButton(onClick = { remove = true }, enabled = ready && selected.isNotEmpty(),
-                            modifier = Modifier.apiHelp(ApiTopic.REMOVE_TRACKS)) { ActionLabel(R.drawable.ic_clear, "移除所选") }
+                    if (details.aggregate) TextButton(onClick = { sharing = true }, enabled = ready,
+                        modifier = Modifier.apiHelp(ApiTopic.SHARE_PLAYLIST)) { ActionLabel(R.drawable.ic_link, if (details.shared) "分享管理" else "开启分享") }
+                    TextButton(onClick = { delete = true }, enabled = ready, modifier = Modifier.apiHelp(ApiTopic.DELETE_PLAYLIST)) {
+                        ActionLabel(R.drawable.ic_clear, "删除歌单")
                     }
                 }
             }
+            LibraryMutationMessage(preparation, refresh)
         }
-        items(pages.rows, key = Track::key) { track ->
-            if (selecting && details.canEdit) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).glassCard()
-                    .helpClickable(ApiTopic.REMOVE_TRACKS) {
-                        if (ready) selected = if (track.key in selected) selected - track.key
-                            else if (selected.size < 50) selected + track.key else selected
-                    }.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Checkbox(track.key in selected, onCheckedChange = { checked ->
-                        selected = if (!checked) selected - track.key else if (selected.size < 50) selected + track.key else selected
-                    }, enabled = ready && (track.key in selected || selected.size < 50), modifier = Modifier.apiHelp(ApiTopic.REMOVE_TRACKS))
-                    Cover(track.artwork, 40.dp)
-                    Column(Modifier.weight(1f)) {
-                        Text(track.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wideSplit = maxWidth >= 680.dp
+        if (wideSplit) {
+            val leftWidth = minOf(maxWidth * 0.40f, 360.dp)
+            Row(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier
+                        .width(leftWidth)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .padding(top = shell.calculateTopPadding() + 6.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CoverHeader(details.name, details.description.ifBlank { details.sourceLabel }, details.cover)
+                    actionControls(Modifier.padding(horizontal = 16.dp))
+                }
+                LazyColumn(
+                    Modifier.weight(1f).fillMaxHeight(),
+                    contentPadding = PaddingValues(top = shell.calculateTopPadding() + 6.dp, bottom = shell.calculateBottomPadding() + 24.dp)
+                ) {
+                    if (selecting && details.canEdit) item {
+                        GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text("已选 ${selected.size} / 50 首", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(onClick = { selected = pages.rows.take(50).map { it.key }.toSet() }, enabled = ready,
+                                        modifier = Modifier.apiHelp(ApiTopic.REMOVE_TRACKS)) { Text("选择已加载前 50 首") }
+                                    TextButton(onClick = { selected = emptySet() }, enabled = ready,
+                                        modifier = Modifier.apiHelp(ApiTopic.REMOVE_TRACKS)) { Text("清除选择") }
+                                    TextButton(onClick = { remove = true }, enabled = ready && selected.isNotEmpty(),
+                                        modifier = Modifier.apiHelp(ApiTopic.REMOVE_TRACKS)) { ActionLabel(R.drawable.ic_clear, "移除所选") }
+                                }
+                            }
+                        }
+                    }
+                    items(pages.rows, key = Track::key) { track ->
+                        if (selecting && details.canEdit) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).glassCard()
+                                .helpClickable(ApiTopic.REMOVE_TRACKS) {
+                                    if (ready) selected = if (track.key in selected) selected - track.key
+                                        else if (selected.size < 50) selected + track.key else selected
+                                }.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Checkbox(track.key in selected, onCheckedChange = { checked ->
+                                    selected = if (!checked) selected - track.key else if (selected.size < 50) selected + track.key else selected
+                                }, enabled = ready && (track.key in selected || selected.size < 50), modifier = Modifier.apiHelp(ApiTopic.REMOVE_TRACKS))
+                                Cover(track.artwork, 40.dp)
+                                Column(Modifier.weight(1f)) {
+                                    Text(track.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        } else TrackRow(track, { if (account.user == null) login() else model.chooseFrom(track, pages.rows) }, actions)
+                    }
+                    item { LibraryFeedback(pages, "歌单暂无曲目", if (details.sharedView) ApiTopic.SHARE_PLAYLIST else ApiTopic.PLAYLIST_DETAIL) }
+                }
+            }
+        } else {
+            val listState = rememberLazyListState()
+            val headerScrollPx by remember(listState) {
+                derivedStateOf {
+                    if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else 600f
+                }
+            }
+            val barStuck by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex >= 1 } }
+            val stickyTopPad by animateDpAsState(
+                targetValue = if (barStuck) shell.calculateTopPadding() else 0.dp,
+                animationSpec = EngineMotion.decelTween(EngineMotion.DurationTab, reduced),
+                label = "cloud-sticky-top"
+            )
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = shellContentPadding(extraTop = 4.dp, extraBottom = 24.dp)
+            ) {
+                item(key = "cover") {
+                    Box(Modifier.clipToBounds().graphicsLayer {
+                        if (!reduced) {
+                            translationY = headerScrollPx * 0.22f
+                            alpha = (1f - headerScrollPx / 520f).coerceIn(0.4f, 1f)
+                        }
+                    }) {
+                        CoverHeader(details.name, details.description.ifBlank { details.sourceLabel }, details.cover)
                     }
                 }
-            } else TrackRow(track, { if (account.user == null) login() else model.chooseFrom(track, pages.rows) }, actions)
+                stickyHeader(key = "actions") {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.background.copy(alpha = if (barStuck) 0.95f else 0f))
+                            .padding(top = stickyTopPad, bottom = 6.dp)
+                    ) {
+                        actionControls(Modifier.padding(horizontal = 16.dp))
+                        if (barStuck) HorizontalDivider(Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .24f))
+                    }
+                }
+                if (selecting && details.canEdit) item {
+                    GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text("已选 ${selected.size} / 50 首", style = MaterialTheme.typography.titleSmall)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { selected = pages.rows.take(50).map { it.key }.toSet() }, enabled = ready,
+                                    modifier = Modifier.apiHelp(ApiTopic.REMOVE_TRACKS)) { Text("选择已加载前 50 首") }
+                                TextButton(onClick = { selected = emptySet() }, enabled = ready,
+                                    modifier = Modifier.apiHelp(ApiTopic.REMOVE_TRACKS)) { Text("清除选择") }
+                                TextButton(onClick = { remove = true }, enabled = ready && selected.isNotEmpty(),
+                                    modifier = Modifier.apiHelp(ApiTopic.REMOVE_TRACKS)) { ActionLabel(R.drawable.ic_clear, "移除所选") }
+                            }
+                        }
+                    }
+                }
+                items(pages.rows, key = Track::key) { track ->
+                    if (selecting && details.canEdit) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).glassCard()
+                            .helpClickable(ApiTopic.REMOVE_TRACKS) {
+                                if (ready) selected = if (track.key in selected) selected - track.key
+                                    else if (selected.size < 50) selected + track.key else selected
+                            }.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Checkbox(track.key in selected, onCheckedChange = { checked ->
+                                selected = if (!checked) selected - track.key else if (selected.size < 50) selected + track.key else selected
+                            }, enabled = ready && (track.key in selected || selected.size < 50), modifier = Modifier.apiHelp(ApiTopic.REMOVE_TRACKS))
+                            Cover(track.artwork, 40.dp)
+                            Column(Modifier.weight(1f)) {
+                                Text(track.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    } else TrackRow(track, { if (account.user == null) login() else model.chooseFrom(track, pages.rows) }, actions)
+                }
+                item { LibraryFeedback(pages, "歌单暂无曲目", if (details.sharedView) ApiTopic.SHARE_PLAYLIST else ApiTopic.PLAYLIST_DETAIL) }
+            }
         }
-        item { LibraryFeedback(pages, "歌单暂无曲目", if (details.sharedView) ApiTopic.SHARE_PLAYLIST else ApiTopic.PLAYLIST_DETAIL) }
     }
     if (edit) EditPlaylistDialog(details, client, { edit = false }, refresh, saved)
     if (delete) LibraryConfirmDialog("删除歌单？", "将删除「${details.name}」及其曲序，此操作无法撤销。不会删除音乐平台上的歌曲文件。",

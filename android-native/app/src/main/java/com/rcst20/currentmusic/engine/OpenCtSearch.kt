@@ -1,7 +1,9 @@
 package com.rcst20.currentmusic.engine
 
 import android.content.Context
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -118,7 +120,16 @@ internal fun CtSearchPage(
             ) { source = it; pickedId = null }
             CtFilterPill("来源管理", leadingIcon = R.drawable.ic_settings, onClick = sources)
         }
-        if (word.isBlank()) {
+        val emptyQuery = word.isBlank()
+        AnimatedContent(
+            targetState = emptyQuery,
+            transitionSpec = {
+                EngineMotion.tabTransition(direction = if (targetState) -1 else 1, reduced = LocalReducedMotion.current)
+            },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            label = "ct-search-stage"
+        ) { isIdle ->
+        if (isIdle) {
             LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
@@ -167,7 +178,9 @@ internal fun CtSearchPage(
                                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                                             }
                                             Row(
-                                                Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                                                Modifier.weight(1f)
+                                                    .engineFocusRing(RoundedCornerShape(10.dp))
+                                                    .clip(RoundedCornerShape(10.dp))
                                                     .clickable { submit(title) }
                                                     .padding(horizontal = 14.dp, vertical = 12.dp),
                                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -196,79 +209,85 @@ internal fun CtSearchPage(
                 }
             }
         } else {
-            if (showCandidates) {
-                CtSurfaceCard(Modifier.padding(horizontal = CtDimens.Page, vertical = 6.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        candidates.take(6).forEachIndexed { idx, (title, origin) ->
-                            if (idx > 0) HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f))
-                            Row(
-                                Modifier.fillMaxWidth().clickable { submit(title) }.padding(horizontal = 14.dp, vertical = 11.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+            Column(Modifier.fillMaxSize()) {
+                if (showCandidates) {
+                    CtSurfaceCard(Modifier.padding(horizontal = CtDimens.Page, vertical = 6.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            candidates.take(6).forEachIndexed { idx, (title, origin) ->
+                                if (idx > 0) HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f))
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .engineFocusRing(RoundedCornerShape(10.dp))
+                                        .clickable { submit(title) }
+                                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(painterResource(R.drawable.ic_search), null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                        Text(origin, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (state.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (state.searched) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = CtDimens.Page, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "${results.size} 部影片 · ${results.sumOf { it.sources.size }} 条片源${if (state.searching) " · 搜索中" else ""}",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f).padding(vertical = 4.dp)
+                        )
+                        if (state.searching) TextButton(onClick = tv::cancelSearch) { Text("暂停") }
+                    }
+                    state.searchMessage?.let {
+                        Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 4.dp)) { CtMessage(it) { tv.search(state.query) } }
+                    }
+                    if (state.failures.isNotEmpty()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = CtDimens.Page),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CtStatusBadge("${state.failures.size} 个来源未返回", CtStatusTone.WARN)
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = tv::restoreSearchSources, enabled = !state.searching) { Text("恢复并重试") }
+                        }
+                    }
+                    if (!state.searching && results.isEmpty() && state.searchMessage == null) {
+                        Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 14.dp)) {
+                            CtEmptyState(R.drawable.ic_search, "没有找到相关影片", "请更换关键词，或前往点播源管理启用其他来源。", actionLabel = "管理来源", onAction = sources)
+                        }
+                    } else {
+                        BoxWithConstraints(Modifier.weight(1f)) {
+                            LazyVerticalGrid(
+                                GridCells.Fixed(ctPosterColumns(maxWidth)),
+                                contentPadding = PaddingValues(
+                                    start = CtDimens.Page, end = CtDimens.Page,
+                                    top = 12.dp, bottom = shell.calculateBottomPadding() + 20.dp
+                                ),
+                                horizontalArrangement = Arrangement.spacedBy(CtDimens.Gap),
+                                verticalArrangement = Arrangement.spacedBy(18.dp)
                             ) {
-                                Icon(painterResource(R.drawable.ic_search), null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                                    Text(origin, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                                items(results, key = { it.id }) { group ->
+                                    CtPosterCard(
+                                        group.displayVideo, {
+                                            if (group.sources.size == 1) open(group.withDoubanSubject(group.video)) else pickedId = group.id
+                                        }, Modifier.fillMaxWidth(), showSource = false, sourceCount = group.sourceCount,
+                                        showQualities = group.video.source != CT_BILI_SOURCE
+                                    )
                                 }
                             }
                         }
                     }
                 }
             }
-            if (state.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (state.searched) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = CtDimens.Page, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "${results.size} 部影片 · ${results.sumOf { it.sources.size }} 条片源${if (state.searching) " · 搜索中" else ""}",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f).padding(vertical = 4.dp)
-                    )
-                    if (state.searching) TextButton(onClick = tv::cancelSearch) { Text("暂停") }
-                }
-                state.searchMessage?.let {
-                    Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 4.dp)) { CtMessage(it) { tv.search(state.query) } }
-                }
-                if (state.failures.isNotEmpty()) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = CtDimens.Page),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CtStatusBadge("${state.failures.size} 个来源未返回", CtStatusTone.WARN)
-                        Spacer(Modifier.weight(1f))
-                        TextButton(onClick = tv::restoreSearchSources, enabled = !state.searching) { Text("恢复并重试") }
-                    }
-                }
-                if (!state.searching && results.isEmpty() && state.searchMessage == null) {
-                    Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 14.dp)) {
-                        CtEmptyState(R.drawable.ic_search, "没有找到相关影片", "请更换关键词，或前往点播源管理启用其他来源。", actionLabel = "管理来源", onAction = sources)
-                    }
-                } else {
-                    BoxWithConstraints(Modifier.weight(1f)) {
-                        LazyVerticalGrid(
-                            GridCells.Fixed(ctPosterColumns(maxWidth)),
-                            contentPadding = PaddingValues(
-                                start = CtDimens.Page, end = CtDimens.Page,
-                                top = 12.dp, bottom = shell.calculateBottomPadding() + 20.dp
-                            ),
-                            horizontalArrangement = Arrangement.spacedBy(CtDimens.Gap),
-                            verticalArrangement = Arrangement.spacedBy(18.dp)
-                        ) {
-                            items(results, key = { it.id }) { group ->
-                                CtPosterCard(
-                                    group.displayVideo, {
-                                        if (group.sources.size == 1) open(group.withDoubanSubject(group.video)) else pickedId = group.id
-                                    }, Modifier.fillMaxWidth(), showSource = false, sourceCount = group.sourceCount,
-                                    showQualities = group.video.source != CT_BILI_SOURCE
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+        }
         }
     }
     if (clearHistory) CtConfirm("清空搜索历史？", "删除最近搜索记录，并在连接云同步后同步删除。", { clearHistory = false }) {

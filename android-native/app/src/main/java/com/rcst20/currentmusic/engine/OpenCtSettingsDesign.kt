@@ -1,9 +1,11 @@
 package com.rcst20.currentmusic.engine
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -30,7 +32,15 @@ internal fun CtSettingsDivider() {
 @Composable
 internal fun CtSettingsRow(title: String, description: String, icon: Int, danger: Boolean = false, onClick: () -> Unit) {
     val tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    Surface(onClick = onClick, color = Color.Transparent) {
+    val interaction = remember { MutableInteractionSource() }
+    val rowShape = RoundedCornerShape(14.dp)
+    Surface(
+        onClick = onClick,
+        interactionSource = interaction,
+        shape = rowShape,
+        color = Color.Transparent,
+        modifier = Modifier.engineFocusRing(rowShape).enginePressScale(interaction, 0.985f)
+    ) {
         Row(Modifier.fillMaxWidth().heightIn(min = 66.dp).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Surface(shape = RoundedCornerShape(12.dp), color = tint.copy(alpha = .12f)) {
@@ -48,7 +58,16 @@ internal fun CtSettingsRow(title: String, description: String, icon: Int, danger
 
 @Composable
 internal fun CtSettingsToggle(title: String, description: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
-    Surface(onClick = { change(!checked) }, enabled = enabled, color = Color.Transparent) {
+    val interaction = remember { MutableInteractionSource() }
+    val rowShape = RoundedCornerShape(14.dp)
+    Surface(
+        onClick = { change(!checked) },
+        enabled = enabled,
+        interactionSource = interaction,
+        shape = rowShape,
+        color = Color.Transparent,
+        modifier = Modifier.engineFocusRing(rowShape).enginePressScale(interaction, 0.985f)
+    ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {

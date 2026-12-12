@@ -387,11 +387,16 @@ internal class EngineRuntime(
         return result
     }
 
-    suspend fun lyrics(track: Track, title: String = "", artist: String = ""): LyricDocument {
-        val key = "${track.key}|${title.take(200)}|${artist.take(100)}"
+    suspend fun lyrics(
+        track: Track,
+        title: String = "",
+        artist: String = "",
+        priority: LyricPriorityMode = LyricPriorityMode.AUTO_VERBATIM
+    ): LyricDocument {
+        val key = "${track.key}|${priority.name}|${title.take(200)}|${artist.take(100)}"
         val clock = SystemClock.elapsedRealtime()
         lyricCache[key]?.takeIf { clock - it.first < 600_000 }?.let { return it.second }
-        val document = browse.lyrics(track, title, artist)
+        val document = browse.lyrics(track, title, artist, priority)
         val cacheable = !document.retryable &&
             document.status != "unconfirmed" &&
             (document.lines.isNotEmpty() || document.instrumental)
@@ -1197,8 +1202,12 @@ internal class EngineRuntime(
         val key = track.key
         val stylePrefs = app.getSharedPreferences("engine_lyrics", Context.MODE_PRIVATE)
         val matchQuery = stylePrefs.getString("match.$key", "").orEmpty()
+        val parts = matchQuery.split('\n', limit = 2)
+        val priority = LyricPriorityMode.entries.firstOrNull {
+            it.name == stylePrefs.getString("pref.priority_mode", null)
+        } ?: LyricPriorityMode.AUTO_VERBATIM
         desktopLyricsFetchJob = scope.launch {
-            runCatching { lyrics(track, matchQuery, "") }
+            runCatching { lyrics(track, parts.first(), parts.getOrElse(1) { "" }, priority) }
         }
     }
 

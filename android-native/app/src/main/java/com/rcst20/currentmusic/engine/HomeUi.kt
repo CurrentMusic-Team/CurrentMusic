@@ -1,6 +1,7 @@
 package com.rcst20.currentmusic.engine
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -29,11 +30,17 @@ internal fun HomePage(provider: Provider, user: User?, model: EngineViewModel, s
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val searchInteraction = remember { MutableInteractionSource() }
                 Surface(
                     onClick = search,
+                    interactionSource = searchInteraction,
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth().apiHelp(ApiTopic.platform(provider))
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .engineFocusRing(CircleShape)
+                        .enginePressScale(searchInteraction, 0.985f)
+                        .apiHelp(ApiTopic.platform(provider))
                 ) {
                     Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {

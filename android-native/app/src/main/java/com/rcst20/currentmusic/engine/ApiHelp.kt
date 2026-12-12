@@ -174,7 +174,7 @@ internal fun Modifier.apiHelp(topic: ApiTopic = LocalApiTopic.current): Modifier
 internal fun Modifier.helpClickable(topic: ApiTopic = LocalApiTopic.current, onClickLabel: String? = null,
     onClick: () -> Unit): Modifier {
     val show = LocalHelpMenu.current
-    return semantics {
+    return engineFocusRing().semantics {
         customActions = listOf(CustomAccessibilityAction("如何调用它？") { show(topic); true })
     }.combinedClickable(onClick = onClick, onClickLabel = onClickLabel,
         onLongClickLabel = "如何调用它？", onLongClick = { show(topic) })

@@ -1,6 +1,7 @@
 package com.rcst20.currentmusic.engine
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -57,7 +58,10 @@ internal data class LyricDocument(
     val hasTimestamps: Boolean = true,
     val attribution: String = "",
     val status: String = "",
-    val retryable: Boolean = false
+    val retryable: Boolean = false,
+    val crossMatched: Boolean = false,
+    val queryTitle: String = "",
+    val queryArtist: String = ""
 )
 internal data class DeviceSession(val id: String, val name: String, val current: Boolean)
 internal data class PlatformConnection(val enabled: Boolean, val bound: Boolean, val name: String)
@@ -200,21 +204,142 @@ internal class BrowseApi(private val api: EngineApi) {
         return Page(posts, (offset + rows.size).takeIf { rows.isNotEmpty() && it < data.optInt("total") })
     }
 
-    suspend fun lyrics(track: Track, title: String = "", artist: String = ""): LyricDocument {
+    suspend fun lyrics(
+        track: Track,
+        title: String = "",
+        artist: String = "",
+        priority: LyricPriorityMode = LyricPriorityMode.AUTO_VERBATIM
+    ): LyricDocument {
         val id = mapOf("id" to track.id)
-        val data = when (track.provider) {
-            Provider.NETEASE -> api.request("/ncm/lyric", id + ("strategy" to "official-first"))
-            Provider.KUGOU -> kugou("track.lyrics", json("id" to track.id))
-            Provider.QQ -> api.request("/qqmusic/lyric", id)
-            Provider.BILIBILI -> api.request("/bilibili/lyrics", buildMap {
-                put("id", track.id)
-                if (title.isNotBlank()) put("title", title.take(200))
-                if (artist.isNotBlank()) put("artist", artist.take(100))
-            })
-            Provider.YTMUSIC -> ytmusic("track.lyrics", json("id" to track.id))
+        return when (track.provider) {
+            Provider.NETEASE -> {
+                val primary = if (priority == LyricPriorityMode.AUTO_VERBATIM) {
+                    try {
+                        parseLyrics(api.request("/ncm/lyric", id + ("strategy" to "auto")))
+                    } catch (error: ApiError) {
+                        if (error.status == 0 || error.status >= 500) {
+                            parseLyrics(api.request("/ncm/lyric", id + ("strategy" to "official-first")))
+                        } else throw error
+                    }
+                } else {
+                    val off = parseLyrics(api.request("/ncm/lyric", id + ("strategy" to "official-first")))
+                    if (off.wordLevel || off.instrumental) off
+                    else {
+                        val autoDoc = withTimeoutOrNull(5000L) {
+                            optional { parseLyrics(api.request("/ncm/lyric", id + ("strategy" to "auto"))) }
+                        }
+                        if (autoDoc != null && autoDoc.wordLevel) {
+                            mergeCrossLyricsWithBase(autoDoc, off).copy(crossMatched = false)
+                        } else off
+                    }
+                }
+                if (primary.wordLevel || primary.instrumental) primary
+                else findKugouVerbatim(track.title, track.artist, track.durationMs, primary) ?: primary
+            }
+            Provider.QQ -> {
+                val base = parseLyrics(api.request("/qqmusic/lyric", id))
+                if (base.wordLevel || base.instrumental) base
+                else findNeteaseVerbatim(track.title, track.artist, track.durationMs, base)
+                    ?: findKugouVerbatim(track.title, track.artist, track.durationMs, base)
+                    ?: base
+            }
+            Provider.KUGOU -> {
+                val base = parseLyrics(kugou("track.lyrics", json("id" to track.id)))
+                if (base.wordLevel || base.instrumental) base
+                else findNeteaseVerbatim(track.title, track.artist, track.durationMs, base) ?: base
+            }
+            Provider.YTMUSIC -> {
+                val base = parseLyrics(ytmusic("track.lyrics", json("id" to track.id)))
+                if (base.instrumental) base
+                else {
+                    val ref = base.takeIf { it.lines.isNotEmpty() }
+                    findNeteaseVerbatim(track.title, track.artist, track.durationMs, ref)
+                        ?: findKugouVerbatim(track.title, track.artist, track.durationMs, ref)
+                        ?: base
+                }
+            }
+            Provider.BILIBILI -> {
+                val base = parseLyrics(api.request("/bilibili/lyrics", buildMap {
+                    put("id", track.id)
+                    if (title.isNotBlank()) put("title", title.take(200))
+                    if (artist.isNotBlank()) put("artist", artist.take(100))
+                }))
+                if (base.wordLevel || base.instrumental) base
+                else {
+                    val qTitle = title.ifBlank { base.queryTitle }.trim()
+                    val qArtist = artist.ifBlank { base.queryArtist }.trim()
+                    val ref = base.takeIf { it.lines.isNotEmpty() }
+                    if (qTitle.isBlank()) base
+                    else findKugouVerbatim(qTitle, qArtist, track.durationMs, ref)
+                        ?: findNeteaseVerbatim(qTitle, qArtist, track.durationMs, ref)
+                        ?: base
+                }
+            }
         }
-        // Never use strategy=auto, which prioritizes QQ ahead of official YRC.
-        return parseLyrics(data)
+    }
+
+    private suspend fun findKugouVerbatim(
+        queryTitle: String,
+        queryArtist: String,
+        durationMs: Long,
+        base: LyricDocument?
+    ): LyricDocument? {
+        val cleanTitle = queryTitle.trim()
+        if (cleanTitle.isBlank()) return null
+        val primaryArtist = queryArtist.split(Regex("\\s*(?:/|,|、|&)\\s*")).firstOrNull { it.isNotBlank() }.orEmpty()
+        val query = listOf(cleanTitle, primaryArtist).filter { it.isNotBlank() }.joinToString(" ").take(60)
+        return withTimeoutOrNull(4500L) {
+            val found = optional {
+                kugou("catalog.search", json("query" to query, "kind" to "song", "offset" to 0, "limit" to 6))
+            } ?: return@withTimeoutOrNull null
+            val candidates = tracks(Provider.KUGOU, found.rows("items"))
+                .mapNotNull { cand ->
+                    val s = scoreCrossMatchTrack(cleanTitle, queryArtist, durationMs, cand)
+                    if (s > 0.0) s to cand else null
+                }
+                .sortedByDescending { it.first }
+                .take(2)
+            for ((_, cand) in candidates) {
+                val raw = optional { kugou("track.lyrics", json("id" to cand.id)) } ?: continue
+                val doc = parseLyrics(raw, crossMatched = true)
+                if (doc.wordLevel && verifyCrossLyricBody(base, doc)) {
+                    return@withTimeoutOrNull mergeCrossLyricsWithBase(doc, base)
+                }
+            }
+            null
+        }
+    }
+
+    private suspend fun findNeteaseVerbatim(
+        queryTitle: String,
+        queryArtist: String,
+        durationMs: Long,
+        base: LyricDocument?
+    ): LyricDocument? {
+        val cleanTitle = queryTitle.trim()
+        if (cleanTitle.isBlank()) return null
+        val primaryArtist = queryArtist.split(Regex("\\s*(?:/|,|、|&)\\s*")).firstOrNull { it.isNotBlank() }.orEmpty()
+        val query = listOf(cleanTitle, primaryArtist).filter { it.isNotBlank() }.joinToString(" ").take(60)
+        return withTimeoutOrNull(4500L) {
+            val found = optional {
+                api.request("/ncm/search", mapOf("keywords" to query, "type" to "song", "offset" to "0", "limit" to "6"))
+            } ?: return@withTimeoutOrNull null
+            val candidates = tracks(Provider.NETEASE, found.rows("songs"))
+                .mapNotNull { cand ->
+                    val s = scoreCrossMatchTrack(cleanTitle, queryArtist, durationMs, cand)
+                    if (s > 0.0) s to cand else null
+                }
+                .sortedByDescending { it.first }
+                .take(2)
+            for ((_, cand) in candidates) {
+                val raw = optional { api.request("/ncm/lyric", mapOf("id" to cand.id, "strategy" to "auto")) } ?: continue
+                val doc = parseLyrics(raw, crossMatched = true)
+                if (doc.wordLevel && verifyCrossLyricBody(base, doc)) {
+                    return@withTimeoutOrNull mergeCrossLyricsWithBase(doc, base)
+                }
+            }
+            null
+        }
     }
 
     suspend fun heart(seed: Track, excluded: List<Track>, token: String): List<Track> {

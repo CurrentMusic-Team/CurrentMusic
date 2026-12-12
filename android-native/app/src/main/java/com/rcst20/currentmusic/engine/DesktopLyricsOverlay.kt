@@ -1,5 +1,6 @@
 package com.rcst20.currentmusic.engine
 
+import android.animation.ValueAnimator
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -184,9 +185,10 @@ internal class DesktopLyricsOverlay(
                 val now = runtime.now.value
                 val lyrics = runtime.currentLyrics.value
                 refreshSnapshot(now, lyrics)
-                val activeEnergy = runtime.spectrumProcessor.sampleAtPlayhead(audioSample, now.playing) &&
+                val reduced = !ValueAnimator.areAnimatorsEnabled()
+                val activeEnergy = !reduced && runtime.spectrumProcessor.sampleAtPlayhead(audioSample, now.playing) &&
                     (audioSample.loudness > 0.02f || audioSample.bands.any { it > 0.015f })
-                delay(if (now.playing || activeEnergy) 33L else 220L)
+                delay(if (!reduced && (now.playing || activeEnergy)) 33L else 220L)
             }
         }
     }
@@ -231,13 +233,14 @@ internal class DesktopLyricsOverlay(
             }
         }
 
-        val hasAudio = now.playing && runtime.spectrumProcessor.sampleAtPlayhead(audioSample, playingHint = true)
+        val reduced = !ValueAnimator.areAnimatorsEnabled()
+        val hasAudio = !reduced && now.playing && runtime.spectrumProcessor.sampleAtPlayhead(audioSample, playingHint = true)
         if (!hasAudio) audioSample.clear()
         view.setSnapshot(
             primary = primaryText,
             secondary = secondaryText,
             progress = progress,
-            playing = now.playing,
+            playing = !reduced && now.playing,
             bands = audioSample.bands
         )
     }

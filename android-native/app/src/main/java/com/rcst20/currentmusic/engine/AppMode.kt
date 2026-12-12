@@ -1,18 +1,8 @@
 package com.rcst20.currentmusic.engine
 
-import android.animation.ValueAnimator
 import android.content.Context
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -27,7 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -48,6 +37,7 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
     val app = context.applicationContext as EngineApplication
     val prefs = remember { app.getSharedPreferences("engine_style", Context.MODE_PRIVATE) }
     val appearance = remember(context) { EngineAppearance(context) }
+    val reducedMotion = rememberReducedMotion()
     var mode by remember {
         // Apply the new default once to both existing installations and fresh installs.
         if (!prefs.getBoolean("openct_default_applied", false)) {
@@ -70,28 +60,32 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
         }
     }
     LaunchedEffect(incomingAuthorization) { if (incomingAuthorization != null) change(AppMode.OpenCM) }
-    LaunchedEffect(mode, switching) {
-        if (switching) delay(220)
+    LaunchedEffect(mode, switching, reducedMotion) {
+        if (switching && !reducedMotion) delay(EngineMotion.DurationStandard.toLong())
         switching = false
         if (mode == AppMode.OpenCT) model.pause()
     }
-    AnimatedContent(
-        targetState = mode,
-        transitionSpec = {
-            if (!ValueAnimator.areAnimatorsEnabled()) EnterTransition.None togetherWith ExitTransition.None
-            else (fadeIn(tween(180)) + scaleIn(initialScale = .985f, animationSpec = tween(180))) togetherWith fadeOut(tween(120))
-        },
-        label = "app-mode"
-    ) { current ->
-        holder.SaveableStateProvider(current.name) {
-            if (current == AppMode.OpenCM) MusicScreen(model, incomingAuthorization, consumeAuthorization, change, appearance)
-            else OpenCtScreen(tv, model, account, change, appearance)
+    CompositionLocalProvider(LocalReducedMotion provides reducedMotion) {
+        AnimatedContent(
+            targetState = mode,
+            transitionSpec = {
+                EngineMotion.modeTransition(
+                    forward = targetState == AppMode.OpenCM,
+                    reduced = reducedMotion
+                )
+            },
+            label = "app-mode"
+        ) { current ->
+            holder.SaveableStateProvider(current.name) {
+                if (current == AppMode.OpenCM) MusicScreen(model, incomingAuthorization, consumeAuthorization, change, appearance)
+                else OpenCtScreen(tv, model, account, change, appearance)
+            }
         }
-    }
-    val dark = appearance.theme == ThemeChoice.DARK ||
-        (appearance.theme != ThemeChoice.LIGHT && isSystemInDarkTheme())
-    MaterialTheme(colorScheme = if (dark) Dark else Light, shapes = EngineShapes, typography = EngineTypography) {
-        StartupUpdatePrompt()
+        val dark = appearance.theme == ThemeChoice.DARK ||
+            (appearance.theme != ThemeChoice.LIGHT && isSystemInDarkTheme())
+        MaterialTheme(colorScheme = if (dark) Dark else Light, shapes = EngineShapes, typography = EngineTypography) {
+            StartupUpdatePrompt()
+        }
     }
 }
 
@@ -99,18 +93,22 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
 @Composable
 internal fun ModePicker(mode: AppMode, change: (AppMode) -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val reduced = LocalReducedMotion.current
     var expanded by remember { mutableStateOf(false) }
     val rotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = EngineMotion.microSpring(reduced),
         label = "mode-chevron"
     )
     val roleLabel = if (mode == AppMode.OpenCT) "影视" else "音乐"
     val interaction = remember { MutableInteractionSource() }
+    val pillShape = RoundedCornerShape(12.dp)
     Box(modifier = modifier) {
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
+                .engineFocusRing(pillShape)
+                .enginePressScale(interaction)
+                .clip(pillShape)
                 .semantics { contentDescription = "${mode.name} $roleLabel，点击切换模式" }
                 .clickable(
                     interactionSource = interaction,
@@ -119,7 +117,7 @@ internal fun ModePicker(mode: AppMode, change: (AppMode) -> Unit, modifier: Modi
                     onClickLabel = "展开模式切换菜单",
                     onClick = { expanded = true }
                 )
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {

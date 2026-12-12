@@ -1,21 +1,25 @@
 package com.rcst20.currentmusic.engine
 
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +30,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -54,9 +59,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -136,12 +143,15 @@ internal fun GlobalSourceSwitcher(
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < 0.5f
+    val reduced = LocalReducedMotion.current
     var expanded by remember { mutableStateOf(false) }
     val rotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = EngineMotion.microSpring(reduced),
         label = "source-chevron"
     )
+    val interaction = remember { MutableInteractionSource() }
+    val cardShape = RoundedCornerShape(20.dp)
     Box(
         Modifier
             .fillMaxWidth()
@@ -150,16 +160,20 @@ internal fun GlobalSourceSwitcher(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .glassCard(RoundedCornerShape(20.dp))
+                .engineFocusRing(cardShape)
+                .enginePressScale(interaction, 0.985f)
+                .glassCard(cardShape)
                 .border(
                     width = 1.dp,
                     color = provider.accentColor.copy(alpha = if (dark) 0.34f else 0.22f),
-                    shape = RoundedCornerShape(20.dp)
+                    shape = cardShape
                 )
                 .semantics {
                     contentDescription = "全局音源：${provider.label}，${provider.capabilityTag}，点击展开切换"
                 }
                 .clickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
                     role = Role.DropdownList,
                     onClickLabel = "展开全局音源切换列表",
                     onClick = { expanded = true }
@@ -314,12 +328,16 @@ internal fun PlatformTabs(provider: Provider, change: (Provider) -> Unit, option
 internal fun PlatformLocation(provider: Provider, home: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < 0.5f
+    val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = home,
+        interactionSource = interaction,
         shape = CircleShape,
         color = provider.accentColor.copy(alpha = if (dark) 0.16f else 0.09f),
         modifier = Modifier
             .padding(horizontal = 16.dp, vertical = 4.dp)
+            .engineFocusRing(CircleShape)
+            .enginePressScale(interaction, 0.97f)
             .apiHelp(ApiTopic.platform(provider))
     ) {
         Row(
@@ -423,18 +441,105 @@ internal fun CatalogSearchResults(query: String, provider: Provider, category: C
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun CatalogDetailPage(entry: CatalogEntry, model: EngineViewModel, actions: (Track) -> Unit) {
     var pageLimit by remember(entry) { mutableIntStateOf(1) }
     var retry by remember { mutableIntStateOf(0) }
     val result = Load(entry to pageLimit, retry) { loadPages(pageLimit) { model.detail(entry, it) } }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = shellContentPadding(extraTop = 4.dp, extraBottom = 24.dp)) {
-        item { CoverHeader(entry.name, entry.description.ifBlank { entry.provider.label }, entry.artwork) }
-        if (result.pending || result.error != null) item { LoadNotice(result.pending, result.error) { retry++ } }
-        result.data?.let { page ->
-            items(page.items) { TrackRow(it, { model.chooseFrom(it, page.items) }, actions) }
-            if (page.items.isEmpty()) item { LoadNotice(false, "暂时没有可播放的曲目") }
-            if (page.next != null) item { MoreButton { pageLimit++ } }
+    val shell = LocalShellPadding.current
+    val reduced = LocalReducedMotion.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wideSplit = maxWidth >= 680.dp
+        if (wideSplit) {
+            val leftWidth = minOf(maxWidth * 0.40f, 360.dp)
+            Row(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier
+                        .width(leftWidth)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .padding(top = shell.calculateTopPadding() + 6.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CoverHeader(entry.name, entry.description.ifBlank { entry.provider.label }, entry.artwork)
+                    result.data?.let { page ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("共 ${page.items.size} 首", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            if (page.items.isNotEmpty()) {
+                                Button(onClick = { model.chooseFrom(page.items.first(), page.items) }, shape = CircleShape) {
+                                    Text("播放全部")
+                                }
+                            }
+                        }
+                    }
+                }
+                LazyColumn(
+                    Modifier.weight(1f).fillMaxHeight(),
+                    contentPadding = PaddingValues(top = shell.calculateTopPadding() + 6.dp, bottom = shell.calculateBottomPadding() + 24.dp)
+                ) {
+                    if (result.pending || result.error != null) item { LoadNotice(result.pending, result.error) { retry++ } }
+                    result.data?.let { page ->
+                        items(page.items) { TrackRow(it, { model.chooseFrom(it, page.items) }, actions) }
+                        if (page.items.isEmpty()) item { LoadNotice(false, "暂时没有可播放的曲目") }
+                        if (page.next != null) item { MoreButton { pageLimit++ } }
+                    }
+                }
+            }
+        } else {
+            val listState = rememberLazyListState()
+            val headerScrollPx by remember(listState) {
+                derivedStateOf {
+                    if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else 600f
+                }
+            }
+            val barStuck by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex >= 1 } }
+            val stickyTopPad by animateDpAsState(
+                targetValue = if (barStuck) shell.calculateTopPadding() else 0.dp,
+                animationSpec = EngineMotion.decelTween(EngineMotion.DurationTab, reduced),
+                label = "catalog-sticky-top"
+            )
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = shellContentPadding(extraTop = 4.dp, extraBottom = 24.dp)
+            ) {
+                item(key = "header") {
+                    Box(Modifier.clipToBounds().graphicsLayer {
+                        if (!reduced) {
+                            translationY = headerScrollPx * 0.22f
+                            alpha = (1f - headerScrollPx / 520f).coerceIn(0.4f, 1f)
+                        }
+                    }) {
+                        CoverHeader(entry.name, entry.description.ifBlank { entry.provider.label }, entry.artwork)
+                    }
+                }
+                val items = result.data?.items.orEmpty()
+                if (items.isNotEmpty()) {
+                    stickyHeader(key = "play-all") {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.background.copy(alpha = if (barStuck) 0.95f else 0f))
+                                .padding(top = stickyTopPad, start = 16.dp, end = 16.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("共 ${items.size} 首曲目", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { model.chooseFrom(items.first(), items) }) { Text("播放全部") }
+                        }
+                    }
+                }
+                if (result.pending || result.error != null) item { LoadNotice(result.pending, result.error) { retry++ } }
+                result.data?.let { page ->
+                    items(page.items) { TrackRow(it, { model.chooseFrom(it, page.items) }, actions) }
+                    if (page.items.isEmpty()) item { LoadNotice(false, "暂时没有可播放的曲目") }
+                    if (page.next != null) item { MoreButton { pageLimit++ } }
+                }
+            }
         }
     }
 }
@@ -497,8 +602,18 @@ internal fun SectionTitle(title: String) {
 internal fun CatalogShelf(rows: List<CatalogEntry>, open: (CatalogEntry) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(rows.take(18)) { entry ->
-            Surface(onClick = { open(entry) }, shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(156.dp).apiHelp(ApiTopic.platform(entry.provider))) {
+            val interaction = remember { MutableInteractionSource() }
+            Surface(
+                onClick = { open(entry) },
+                interactionSource = interaction,
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .width(156.dp)
+                    .engineFocusRing(MaterialTheme.shapes.large)
+                    .enginePressScale(interaction, 0.975f)
+                    .apiHelp(ApiTopic.platform(entry.provider))
+            ) {
                 Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Cover(entry.artwork, 140.dp)
                     Text(entry.name, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,

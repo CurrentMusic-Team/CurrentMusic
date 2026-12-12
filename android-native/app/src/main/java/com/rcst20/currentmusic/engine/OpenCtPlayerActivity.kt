@@ -60,9 +60,13 @@ class OpenCtPlayerActivity : ComponentActivity() {
             val appearance = remember { EngineAppearance(this) }
             val dark = appearance.theme == ThemeChoice.DARK ||
                 (appearance.theme != ThemeChoice.LIGHT && androidx.compose.foundation.isSystemInDarkTheme())
+            val reduced = rememberReducedMotion()
             MaterialTheme(colorScheme = ctCinemaColors(dark), shapes = EngineShapes, typography = EngineTypography) {
-                CompositionLocalProvider(LocalGlassEnabled provides appearance.glass,
-                    LocalCoverMistEnabled provides appearance.mist) {
+                CompositionLocalProvider(
+                    LocalReducedMotion provides reduced,
+                    LocalGlassEnabled provides appearance.glass,
+                    LocalCoverMistEnabled provides appearance.mist
+                ) {
                     CtPlayerPage(tv, intent, pip, playerReady = { controller = it }, finish = { controller?.pause(); finish() },
                         pictureInPicture = ::enterPip, activity = this)
                 }

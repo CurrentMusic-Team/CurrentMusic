@@ -2,13 +2,13 @@ package com.rcst20.currentmusic.engine
 
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -113,14 +114,22 @@ internal fun NowPlayingScreen(
 
     CompositionLocalProvider(LocalContentColor provides fg) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            PlayerBackground(track, snapshot.playing, appearance, model.audioAnalyzer)
             val screenWidth = maxWidth
             val screenHeight = maxHeight
             val split = screenWidth >= 600.dp
+            val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+            val reduced = LocalReducedMotion.current
+            PlayerBackground(
+                track = track,
+                playing = snapshot.playing,
+                appearance = appearance,
+                analyzer = model.audioAnalyzer,
+                suppressAmbientMotion = !split && pagerState.currentPage == 1
+            )
             val lyricRequest = remember(track.key) { PlayerLyricRequest(context, track) }
-            val document = Load(lyricRequest to lyricRequest.query, lyricRequest.revision) {
+            val document = Load(Triple(lyricRequest, lyricRequest.query, lyricPrefs.priorityMode), lyricRequest.revision) {
                 val parts = lyricRequest.query.split('\n', limit = 2)
-                model.lyrics(track, parts.first(), parts.getOrElse(1) { "" })
+                model.lyrics(track, parts.first(), parts.getOrElse(1) { "" }, lyricPrefs.priorityMode)
             }
             val margin = when {
                 screenWidth >= 900.dp -> 32.dp
@@ -132,7 +141,6 @@ internal fun NowPlayingScreen(
             val viewport = if (screenHeight < minimumHeight) Modifier.verticalScroll(rememberScrollState()).height(minimumHeight)
             else Modifier.fillMaxHeight()
 
-            val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
             val durationMs = snapshot.knownDuration()
             val stream = snapshot.stream
             val chorusSegments = remember(chorus, durationMs, stream?.source, stream?.tier) {
@@ -157,16 +165,18 @@ internal fun NowPlayingScreen(
                     IconButton(
                         onClick = close,
                         colors = IconButtonDefaults.iconButtonColors(contentColor = fg),
-                        modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)
+                        modifier = Modifier.engineFocusRing(CircleShape, ringColor = fg).apiHelp(ApiTopic.PLAYBACK)
                     ) {
                         Icon(painterResource(R.drawable.ic_chevron_down), "收起播放器", Modifier.size(24.dp))
                     }
                     Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                        val pillInteraction = remember { MutableInteractionSource() }
                         Surface(
                             onClick = { sheet = PlayerSheet.QUALITY },
+                            interactionSource = pillInteraction,
                             shape = CircleShape,
                             color = pillBg,
-                            modifier = Modifier.apiHelp(ApiTopic.QUALITY)
+                            modifier = Modifier.engineFocusRing(CircleShape, ringColor = fg).enginePressScale(pillInteraction, 0.97f).apiHelp(ApiTopic.QUALITY)
                         ) {
                             Text(
                                 playbackQualityPill(snapshot, track),
@@ -182,7 +192,7 @@ internal fun NowPlayingScreen(
                     IconButton(
                         onClick = { sheet = PlayerSheet.OPTIONS },
                         colors = IconButtonDefaults.iconButtonColors(contentColor = fg),
-                        modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)
+                        modifier = Modifier.engineFocusRing(CircleShape, ringColor = fg).apiHelp(ApiTopic.PLAYBACK)
                     ) {
                         Icon(painterResource(R.drawable.ic_more_vertical), "更多播放选项", Modifier.size(22.dp))
                     }
@@ -241,25 +251,47 @@ internal fun NowPlayingScreen(
                         state = pagerState,
                         modifier = Modifier.fillMaxWidth().weight(1f)
                     ) { page ->
+                        val pageModifier = Modifier.fillMaxSize().graphicsLayer {
+                            if (!reduced) {
+                                val offset = kotlin.math.abs((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+                                val s = 1f - 0.04f * offset
+                                scaleX = s
+                                scaleY = s
+                                alpha = 1f - 0.24f * offset
+                            }
+                        }
                         if (page == 0) {
-                            Box(Modifier.fillMaxSize().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                            Box(pageModifier.padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
                                 WebCoverPane(
                                     track = track,
                                     now = snapshot,
                                     circleCover = appearance.coverCircle,
                                     fg = fg,
                                     fgMuted = fgMuted,
-                                    onCoverTap = { coroutineScope.launch { pagerState.animateScrollToPage(1) } }
+                                    onCoverTap = {
+                                        coroutineScope.launch {
+                                            if (reduced) pagerState.scrollToPage(1)
+                                            else pagerState.animateScrollToPage(1, animationSpec = EngineMotion.decelTween(EngineMotion.DurationStandard))
+                                        }
+                                    }
                                 )
                             }
                         } else {
-                            Column(Modifier.fillMaxSize().padding(bottom = 4.dp)) {
+                            Column(pageModifier.padding(bottom = 4.dp)) {
                                 // Compact tappable mini-header (Web .pl-lyric-head): tap returns to Cover
+                                val headInteraction = remember { MutableInteractionSource() }
                                 Row(
                                     Modifier
                                         .fillMaxWidth()
+                                        .engineFocusRing(RoundedCornerShape(14.dp), ringColor = fg)
+                                        .enginePressScale(headInteraction, 0.985f)
                                         .clip(RoundedCornerShape(14.dp))
-                                        .clickable { coroutineScope.launch { pagerState.animateScrollToPage(0) } }
+                                        .clickable(interactionSource = headInteraction, indication = LocalIndication.current) {
+                                            coroutineScope.launch {
+                                                if (reduced) pagerState.scrollToPage(0)
+                                                else pagerState.animateScrollToPage(0, animationSpec = EngineMotion.decelTween(EngineMotion.DurationStandard))
+                                            }
+                                        }
                                         .padding(horizontal = 6.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -452,9 +484,10 @@ private fun WebCoverPane(
     fgMuted: Color,
     onCoverTap: (() -> Unit)? = null
 ) {
+    val reduced = LocalReducedMotion.current
     val coverScale by animateFloatAsState(
         targetValue = if (now.playing) 1f else 0.94f,
-        animationSpec = spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessLow),
+        animationSpec = EngineMotion.decelTween(EngineMotion.DurationStandard, reduced),
         label = "cover-scale"
     )
     BoxWithConstraints(Modifier.widthIn(max = 520.dp).fillMaxSize()) {
@@ -530,7 +563,11 @@ private fun WebCoverPane(
                             .clip(coverShape)
                             .border(1.dp, Color.White.copy(alpha = 0.16f), coverShape)
                             .let { mod ->
-                                if (onCoverTap != null) mod.clickable(onClickLabel = "查看歌词", onClick = onCoverTap) else mod
+                                if (onCoverTap != null) {
+                                    val tapInteraction = remember { MutableInteractionSource() }
+                                    mod.engineFocusRing(coverShape, ringColor = fg)
+                                        .clickable(interactionSource = tapInteraction, indication = LocalIndication.current, onClickLabel = "查看歌词", onClick = onCoverTap)
+                                } else mod
                             },
                         shape = coverShape
                     )
@@ -591,6 +628,7 @@ private fun WebPlayerDock(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        val reduced = LocalReducedMotion.current
         if (onSelectPage != null) {
             Row(
                 Modifier.padding(top = 4.dp, bottom = 2.dp),
@@ -601,15 +639,17 @@ private fun WebPlayerDock(
                     val active = pagerPage == index
                     val dotWidth by animateDpAsState(
                         targetValue = if (active) 18.dp else 6.dp,
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        animationSpec = EngineMotion.microSpring(reduced),
                         label = "dot-width"
                     )
                     val dotColor by animateColorAsState(
                         targetValue = if (active) fg else fg.copy(alpha = 0.32f),
+                        animationSpec = EngineMotion.microSpring(reduced),
                         label = "dot-color"
                     )
                     Box(
                         Modifier
+                            .engineFocusRing(CircleShape, ringColor = fg)
                             .height(6.dp)
                             .width(dotWidth)
                             .clip(CircleShape)
@@ -644,8 +684,8 @@ private fun WebPlayerDock(
         ) {
             val favSelected = favoriteState?.selected == true
             val favScale by animateFloatAsState(
-                targetValue = if (favSelected) 1.08f else 1f,
-                animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+                targetValue = if (favSelected) 1.06f else 1f,
+                animationSpec = EngineMotion.microSpring(reduced, stiffness = 460f, dampingRatio = 0.84f),
                 label = "fav-scale"
             )
             IconButton(
@@ -678,7 +718,7 @@ private fun WebPlayerDock(
                 colors = IconButtonDefaults.iconButtonColors(
                     contentColor = if (favSelected) Color(0xFFFF5E7E) else fg.copy(alpha = 0.88f)
                 ),
-                modifier = Modifier.size(44.dp).apiHelp(ApiTopic.FAVORITES)
+                modifier = Modifier.size(44.dp).engineFocusRing(CircleShape, ringColor = fg).apiHelp(ApiTopic.FAVORITES)
             ) {
                 Icon(
                     painterResource(if (favSelected) R.drawable.ic_heart_filled else R.drawable.ic_heart),
@@ -689,7 +729,7 @@ private fun WebPlayerDock(
             IconButton(
                 onClick = onActions,
                 colors = IconButtonDefaults.iconButtonColors(contentColor = fg.copy(alpha = 0.88f)),
-                modifier = Modifier.size(44.dp).apiHelp(ApiTopic.LIBRARY)
+                modifier = Modifier.size(44.dp).engineFocusRing(CircleShape, ringColor = fg).apiHelp(ApiTopic.LIBRARY)
             ) {
                 Icon(painterResource(R.drawable.ic_add), "添加到歌单与更多操作", Modifier.size(22.dp))
             }
@@ -701,6 +741,7 @@ private fun WebPlayerDock(
                     colors = IconButtonDefaults.iconButtonColors(contentColor = heartTint),
                     modifier = Modifier
                         .size(44.dp)
+                        .engineFocusRing(CircleShape, ringColor = fg)
                         .clip(CircleShape)
                         .background(if (queue.heart) Color(0xFFFF5E7E).copy(alpha = 0.16f) else Color.Transparent)
                         .apiHelp(ApiTopic.HEART)
@@ -729,7 +770,7 @@ private fun WebPlayerDock(
                         contentColor = Color(0xFFFFD166),
                         disabledContentColor = fg.copy(alpha = 0.32f)
                     ),
-                    modifier = Modifier.size(44.dp).apiHelp(ApiTopic.CHORUS)
+                    modifier = Modifier.size(44.dp).engineFocusRing(CircleShape, ringColor = fg).apiHelp(ApiTopic.CHORUS)
                 ) {
                     Icon(painterResource(R.drawable.ic_chorus), "跳转到副歌 ${playbackTime(nextChorus.start)}", Modifier.size(22.dp))
                 }
@@ -739,7 +780,7 @@ private fun WebPlayerDock(
                     colors = IconButtonDefaults.iconButtonColors(
                         contentColor = if (pagerPage == 1) fg else fg.copy(alpha = 0.84f)
                     ),
-                    modifier = Modifier.size(44.dp).apiHelp(if (track.provider == Provider.BILIBILI) ApiTopic.BILIBILI_LYRICS else ApiTopic.LYRICS)
+                    modifier = Modifier.size(44.dp).engineFocusRing(CircleShape, ringColor = fg).apiHelp(if (track.provider == Provider.BILIBILI) ApiTopic.BILIBILI_LYRICS else ApiTopic.LYRICS)
                 ) {
                     Icon(painterResource(R.drawable.ic_lyrics), if (pagerPage == 1) "查看封面" else "查看歌词", Modifier.size(22.dp))
                 }
@@ -747,7 +788,7 @@ private fun WebPlayerDock(
             IconButton(
                 onClick = onOpenQueue,
                 colors = IconButtonDefaults.iconButtonColors(contentColor = fg.copy(alpha = 0.88f)),
-                modifier = Modifier.size(44.dp).apiHelp(ApiTopic.QUEUE)
+                modifier = Modifier.size(44.dp).engineFocusRing(CircleShape, ringColor = fg).apiHelp(ApiTopic.QUEUE)
             ) {
                 Icon(painterResource(R.drawable.ic_queue), "播放队列，共 ${queue.tracks.size} 首", Modifier.size(22.dp))
             }

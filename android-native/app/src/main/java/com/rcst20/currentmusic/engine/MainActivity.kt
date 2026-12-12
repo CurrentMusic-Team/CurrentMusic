@@ -9,6 +9,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +36,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -67,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -129,6 +134,8 @@ private enum class MainTab(val label: String, val icon: Int) {
 }
 
 private enum class Subpage { SEARCH, DEVICES, SETTINGS, PLATFORM, ACCOUNT, WELCOME }
+
+private data class MusicDestination(val key: String, val depth: Int, val tabIndex: Int)
 
 @Composable
 internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: AuthorizationRequest?, consumeAuthorization: () -> Unit,
@@ -306,32 +313,58 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
                     ) {
                         Box(Modifier.fillMaxSize()) {
                             Box(Modifier.fillMaxSize().hazeSource(hazeState), contentAlignment = Alignment.TopCenter) {
-                                Column(Modifier.widthIn(max = 900.dp).fillMaxSize()) {
-                                    val catalogEntry = entry
-                                    val cloudPlaylist = playlist
+                                val reduced = LocalReducedMotion.current
+                                val catalogEntry = entry
+                                val cloudPlaylist = playlist
+                                val destination = remember(catalogEntry, cloudPlaylist, route, tab) {
                                     when {
-                                        catalogEntry != null -> CatalogDetailPage(catalogEntry, model, trackActions)
-                                        cloudPlaylist != null -> CloudDetailPage(cloudPlaylist, model, actions = { track ->
-                                            if (account.user == null) login() else {
-                                                favoriteSource = if (cloudPlaylist.aggregate) "aggregate" else "native"
-                                                trackMenu = track
-                                            }
-                                        }, deleted = { playlist = null }, login = login)
-                                        route == Subpage.SEARCH -> SearchPanel(catalog, searchSeed, model, { entry = it }, trackActions, openHome)
-                                        route == Subpage.ACCOUNT -> account.user?.let { user ->
+                                        catalogEntry != null -> MusicDestination("catalog:${catalogEntry.id}:${catalogEntry.provider.name}", depth = 2, tabIndex = tab.ordinal)
+                                        cloudPlaylist != null -> MusicDestination("cloud:${cloudPlaylist.id}:${cloudPlaylist.sharedView}", depth = 2, tabIndex = tab.ordinal)
+                                        route != null -> MusicDestination("route:${route?.name}", depth = 1, tabIndex = tab.ordinal)
+                                        else -> MusicDestination("tab:${tab.name}", depth = 0, tabIndex = tab.ordinal)
+                                    }
+                                }
+                                AnimatedContent(
+                                    targetState = destination,
+                                    contentKey = { it.key },
+                                    transitionSpec = {
+                                        when {
+                                            targetState.depth != initialState.depth ->
+                                                EngineMotion.pageTransition(enteringSubpage = targetState.depth > initialState.depth, reduced = reduced)
+                                            targetState.depth == 0 ->
+                                                EngineMotion.tabTransition(direction = targetState.tabIndex - initialState.tabIndex, reduced = reduced)
+                                            else ->
+                                                EngineMotion.pageTransition(enteringSubpage = true, reduced = reduced)
+                                        }
+                                    },
+                                    modifier = Modifier.widthIn(max = 900.dp).fillMaxSize(),
+                                    label = "music-destination"
+                                ) { target ->
+                                    when {
+                                        target.key.startsWith("catalog:") && catalogEntry != null ->
+                                            CatalogDetailPage(catalogEntry, model, trackActions)
+                                        target.key.startsWith("cloud:") && cloudPlaylist != null ->
+                                            CloudDetailPage(cloudPlaylist, model, actions = { track ->
+                                                if (account.user == null) login() else {
+                                                    favoriteSource = if (cloudPlaylist.aggregate) "aggregate" else "native"
+                                                    trackMenu = track
+                                                }
+                                            }, deleted = { playlist = null }, login = login)
+                                        target.key == "route:SEARCH" -> SearchPanel(catalog, searchSeed, model, { entry = it }, trackActions, openHome)
+                                        target.key == "route:ACCOUNT" -> account.user?.let { user ->
                                             AccountCenter(user, account.revision, model, accountInitial, authorization,
                                                 welcome = { route = Subpage.WELCOME },
                                                 authorizationDone = { authorization = null; accountInitial = AccountSection.OVERVIEW })
                                         }
-                                        route == Subpage.WELCOME -> account.user?.let { user ->
+                                        target.key == "route:WELCOME" -> account.user?.let { user ->
                                             WelcomePage(user, security = {
                                                 preferences.edit().putBoolean("welcome.${user.id}", true).apply()
                                                 accountInitial = AccountSection.SECURITY; route = Subpage.ACCOUNT
                                             }, complete = finishWelcome)
                                         }
-                                        route == Subpage.DEVICES -> DevicesPage(account.user, model)
-                                        route == Subpage.PLATFORM -> PlatformAccountPage(binding, account.user, model)
-                                        route == Subpage.SETTINGS -> SettingsPage(model, appearance.theme, {
+                                        target.key == "route:DEVICES" -> DevicesPage(account.user, model)
+                                        target.key == "route:PLATFORM" -> PlatformAccountPage(binding, account.user, model)
+                                        target.key == "route:SETTINGS" -> SettingsPage(model, appearance.theme, {
                                             appearance.theme(it)
                                         }, glass = appearance.glass, changeGlass = {
                                             appearance.glass(it)
@@ -341,20 +374,28 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
                                             devicesFromSettings = true
                                             route = Subpage.DEVICES
                                         }, openPlatform = { binding = it; route = Subpage.PLATFORM })
-                                        tab == MainTab.HOME -> HomePage(catalog.provider, account.user, model, { openSearch("") }, { entry = it },
+                                        target.key == "tab:HOME" -> HomePage(catalog.provider, account.user, model, { openSearch("") }, { entry = it },
                                             library = { tab = MainTab.LIBRARY }, discover = { showCommunity = false; tab = MainTab.DISCOVER },
                                             actions = trackActions)
-                                        tab == MainTab.DISCOVER -> Column(Modifier.fillMaxSize().padding(top = shellTop)) {
+                                        target.key == "tab:DISCOVER" -> Column(Modifier.fillMaxSize().padding(top = shellTop)) {
                                             Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 FilterChip(!showCommunity, { showCommunity = false },
-                                                    { ActionLabel(R.drawable.ic_explore, "音乐") }, modifier = Modifier.apiHelp(ApiTopic.platform(catalog.provider)))
+                                                    { ActionLabel(R.drawable.ic_explore, "音乐") }, modifier = Modifier.engineFocusRing(CircleShape).apiHelp(ApiTopic.platform(catalog.provider)))
                                                 FilterChip(showCommunity, { showCommunity = true },
-                                                    { ActionLabel(R.drawable.ic_messages, "动态") }, modifier = Modifier.apiHelp(ApiTopic.COMMUNITY))
+                                                    { ActionLabel(R.drawable.ic_messages, "动态") }, modifier = Modifier.engineFocusRing(CircleShape).apiHelp(ApiTopic.COMMUNITY))
                                             }
-                                            if (showCommunity) CommunityPage(account.user, model)
-                                            else DiscoverPage(catalog.provider, model, openSearch, { entry = it }, openHome)
+                                            AnimatedContent(
+                                                targetState = showCommunity,
+                                                transitionSpec = {
+                                                    EngineMotion.tabTransition(direction = if (targetState) 1 else -1, reduced = reduced)
+                                                },
+                                                label = "discover-sub"
+                                            ) { communityActive ->
+                                                if (communityActive) CommunityPage(account.user, model)
+                                                else DiscoverPage(catalog.provider, model, openSearch, { entry = it }, openHome)
+                                            }
                                         }
-                                        tab == MainTab.LIBRARY -> libraryState.SaveableStateProvider("library-${account.user?.id ?: 0}") {
+                                        target.key == "tab:LIBRARY" -> libraryState.SaveableStateProvider("library-${account.user?.id ?: 0}") {
                                             CloudPage(account.user, model, login, { playlist = it }, home = openHome, onBind = {
                                                 binding = it
                                                 route = Subpage.PLATFORM
@@ -363,7 +404,7 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
                                                 trackMenu = track
                                             })
                                         }
-                                        tab == MainTab.PROFILE -> Box(Modifier.fillMaxSize()) {
+                                        else -> Box(Modifier.fillMaxSize()) {
                                             AccountPanel(account, qq, mode, { model.clearChallenge(); mode = it }, model,
                                                 accountCenter = openAccount,
                                                 editProfile = { accountInitial = AccountSection.PROFILE; route = Subpage.ACCOUNT },
@@ -391,7 +432,7 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
                                 Modifier.align(Alignment.TopCenter).onSizeChanged { headerHeightPx = it.height }
                             ) {
                                 if (subpage) {
-                                    IconButton(onClick = back, modifier = Modifier.apiHelp()) {
+                                    IconButton(onClick = back, modifier = Modifier.engineFocusRing(CircleShape).apiHelp()) {
                                         Icon(painterResource(R.drawable.ic_back), "返回")
                                     }
                                 }
@@ -409,20 +450,25 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
                                 }
                                 if (!subpage) {
                                     if (tab != MainTab.HOME) {
-                                        IconButton(onClick = { openSearch("") }, modifier = Modifier.apiHelp(ApiTopic.platform(catalog.provider))) {
+                                        IconButton(onClick = { openSearch("") }, modifier = Modifier.engineFocusRing(CircleShape).apiHelp(ApiTopic.platform(catalog.provider))) {
                                             Icon(painterResource(R.drawable.ic_search), "搜索")
                                         }
                                     }
-                                    IconButton(onClick = { route = Subpage.SETTINGS }, modifier = Modifier.apiHelp(ApiTopic.THEME)) {
+                                    IconButton(onClick = { route = Subpage.SETTINGS }, modifier = Modifier.engineFocusRing(CircleShape).apiHelp(ApiTopic.THEME)) {
                                         Icon(painterResource(R.drawable.ic_settings), "设置")
                                     }
                                 }
                             }
 
-                            if (showBottomArea) {
+                            AnimatedVisibility(
+                                visible = showBottomArea,
+                                enter = EngineMotion.floatingBarEnter(LocalReducedMotion.current),
+                                exit = EngineMotion.floatingBarExit(LocalReducedMotion.current),
+                                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            ) {
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomHeightPx = it.height }
+                                    modifier = Modifier.fillMaxWidth().onSizeChanged { bottomHeightPx = it.height }
                                 ) {
                                     if (now.track != null) {
                                         MiniPlayer(now, model, open = { playerOpen = true }, login = login,
@@ -450,15 +496,53 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
     }
 }
 
-/** Keep the browsing composition (including loaded pages) while only placing the visible screen. */
+/** Keep the browsing composition while animating player expand/collapse with position, scale, and clip mask. */
 @Composable
 private fun PlayerHost(expanded: Boolean, player: @Composable () -> Unit, browse: @Composable () -> Unit) {
+    val reduced = LocalReducedMotion.current
+    val progress by animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = EngineMotion.decelTween(EngineMotion.DurationSpatial, reduced),
+        label = "player-host"
+    )
     Layout(content = {
-        Box(Modifier.fillMaxSize()) { browse() }
-        if (expanded) Box(Modifier.fillMaxSize()) { player() }
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                if (progress > 0.001f) {
+                    val scale = 1f - 0.045f * progress
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = 1f - 0.16f * progress
+                    shape = RoundedCornerShape((24f * progress).dp)
+                    clip = true
+                }
+            }
+        ) { browse() }
+        if (expanded || progress > 0.001f) {
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    translationY = size.height * (1f - progress)
+                    val playerScale = 0.96f + 0.04f * progress
+                    scaleX = playerScale
+                    scaleY = playerScale
+                    alpha = if (progress >= 0.999f) 1f else (progress * 1.4f).coerceIn(0f, 1f)
+                    if (progress < 0.999f) {
+                        shape = RoundedCornerShape((28f * (1f - progress)).dp)
+                        clip = true
+                    }
+                }
+            ) { player() }
+        }
     }) { screens, constraints ->
-        val visible = screens.last().measure(constraints)
-        layout(visible.width, visible.height) { visible.placeRelative(0, 0) }
+        val showBrowse = progress < 0.999f
+        val browsePlaceable = if (showBrowse) screens[0].measure(constraints) else null
+        val playerPlaceable = if (screens.size > 1) screens[1].measure(constraints) else null
+        val width = (playerPlaceable ?: browsePlaceable)?.width ?: constraints.maxWidth
+        val height = (playerPlaceable ?: browsePlaceable)?.height ?: constraints.maxHeight
+        layout(width, height) {
+            browsePlaceable?.placeRelative(0, 0)
+            playerPlaceable?.placeRelative(0, 0)
+        }
     }
 }
 

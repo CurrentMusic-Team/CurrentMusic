@@ -2,12 +2,7 @@ package com.rcst20.currentmusic.engine
 
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,6 +10,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -87,12 +83,18 @@ internal class PlayerLyricPreferences(context: Context) {
         private set
     var showSource by mutableStateOf(preferences.getBoolean("pref.show_source", false))
         private set
+    var priorityMode by mutableStateOf(
+        LyricPriorityMode.entries.firstOrNull { it.name == preferences.getString("pref.priority_mode", null) }
+            ?: LyricPriorityMode.AUTO_VERBATIM
+    )
+        private set
 
     fun lang(value: LyricLang) { lang = value; preferences.edit().putString("pref.lang", value.name).apply() }
     fun size(value: LyricSize) { size = value; preferences.edit().putString("pref.size", value.name).apply() }
     fun karaoke(value: Boolean) { karaokeEnabled = value; preferences.edit().putBoolean("pref.karaoke", value).apply() }
     fun estimated(value: Boolean) { estimatedEnabled = value; preferences.edit().putBoolean("pref.estimated", value).apply() }
     fun showSource(value: Boolean) { showSource = value; preferences.edit().putBoolean("pref.show_source", value).apply() }
+    fun priorityMode(value: LyricPriorityMode) { priorityMode = value; preferences.edit().putString("pref.priority_mode", value.name).apply() }
 }
 
 @Composable
@@ -169,8 +171,8 @@ internal fun LyricPage(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (prefs.showSource) {
-                    val sourceText = remember(document, result.pending) {
-                        document?.sourceLabel() ?: if (result.pending) "正在读取歌词…" else "歌词"
+                    val sourceText = remember(document, result.pending, prefs.estimatedEnabled) {
+                        document?.sourceLabel(prefs.estimatedEnabled) ?: if (result.pending) "正在读取歌词…" else "歌词"
                     }
                     Text(
                         sourceText,
@@ -216,7 +218,8 @@ internal fun LyricPage(
             val inset = 20.dp
             val verticalPad = if (lines.isEmpty() || viewportHeightPx <= 0) 16.dp
             else with(density) { (viewportHeightPx / 2f).toDp() }
-            LaunchedEffect(current, follow, viewportHeightPx, lines, hasTimestamps, prefs.size, prefs.lang) {
+            val reduced = LocalReducedMotion.current
+            LaunchedEffect(current, follow, viewportHeightPx, lines, hasTimestamps, prefs.size, prefs.lang, reduced) {
                 if (hasTimestamps && follow && current >= 0 && viewportHeightPx > 0) {
                     val fallbackItemHeight = with(density) {
                         ((prefs.size.sp * 1.65f).sp.toPx() + 18.dp.toPx()).roundToInt()
@@ -224,7 +227,7 @@ internal fun LyricPage(
                     val visibleItem = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.index == current }
                     val itemHeight = visibleItem?.size ?: fallbackItemHeight
                     val centerOffset = (itemHeight / 2).coerceAtLeast(0)
-                    if (kotlin.math.abs(scroll.firstVisibleItemIndex - current) > 8) {
+                    if (reduced || kotlin.math.abs(scroll.firstVisibleItemIndex - current) > 8) {
                         scroll.scrollToItem(current, centerOffset)
                         // Re-refine once newly laid-out item height is measured.
                         if (visibleItem == null) {
@@ -277,12 +280,12 @@ internal fun LyricPage(
                     }
                     val lineAlpha by animateFloatAsState(
                         targetValue = targetAlpha,
-                        animationSpec = tween(260),
+                        animationSpec = EngineMotion.decelTween(EngineMotion.DurationTab, reduced),
                         label = "lyric-alpha"
                     )
                     val lineScale by animateFloatAsState(
                         targetValue = if (active) 1.028f else 1f,
-                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                        animationSpec = EngineMotion.microSpring(reduced),
                         label = "lyric-scale"
                     )
                     val primaryText = when (prefs.lang) {
@@ -312,7 +315,8 @@ internal fun LyricPage(
                         }
                         .let { mod ->
                             if (hasTimestamps) {
-                                mod.helpClickable(topic, onClickLabel = "跳转到此句") {
+                                mod.engineFocusRing(RoundedCornerShape(10.dp), ringColor = fg)
+                                    .helpClickable(topic, onClickLabel = "跳转到此句") {
                                     val now = model.now.value
                                     if (now.track?.key == track.key && now.connected && now.knownDuration() > 0 &&
                                         model.seek((line.start - offset).coerceAtLeast(0))) {
@@ -394,8 +398,8 @@ internal fun LyricPage(
             }
             androidx.compose.animation.AnimatedVisibility(
                 visible = hasTimestamps && lines.isNotEmpty() && !follow,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                enter = EngineMotion.overlayEnter(reduced),
+                exit = EngineMotion.overlayExit(reduced),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 12.dp, bottom = 12.dp)
@@ -443,9 +447,29 @@ internal fun LyricSettingsDialog(
                 Modifier.verticalScroll(rememberScrollState()).imePadding(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                document?.sourceLabel()?.let {
+                document?.sourceLabel(prefs.estimatedEnabled)?.let {
                     Text("当前来源：$it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }
+                Text("逐字匹配优先级", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    LyricPriorityMode.entries.forEach { option ->
+                        FilterChip(
+                            selected = prefs.priorityMode == option,
+                            onClick = {
+                                if (prefs.priorityMode != option) {
+                                    prefs.priorityMode(option)
+                                    request.retry()
+                                }
+                            },
+                            label = { Text(option.label) }
+                        )
+                    }
+                }
+                Text(
+                    prefs.priorityMode.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Text("显示语言", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     LyricLang.entries.forEach { option ->

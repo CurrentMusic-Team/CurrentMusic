@@ -1,7 +1,9 @@
 package com.rcst20.currentmusic.engine
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -34,12 +36,29 @@ internal fun CtFilterPill(
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val reduced = LocalReducedMotion.current
+    val interaction = remember { MutableInteractionSource() }
+    val bg by animateColorAsState(
+        targetValue = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
+        animationSpec = EngineMotion.microSpring(reduced),
+        label = "pill-bg"
+    )
+    val fg by animateColorAsState(
+        targetValue = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+        animationSpec = EngineMotion.microSpring(reduced),
+        label = "pill-fg"
+    )
     Surface(
         onClick = onClick,
-        modifier = Modifier.heightIn(min = 38.dp).widthIn(max = 260.dp),
+        interactionSource = interaction,
+        modifier = Modifier
+            .heightIn(min = 38.dp)
+            .widthIn(max = 260.dp)
+            .engineFocusRing(CircleShape)
+            .enginePressScale(interaction, 0.965f),
         shape = CircleShape,
-        color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
-        contentColor = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
+        color = bg,
+        contentColor = fg
     ) {
         Row(
             Modifier.padding(start = 14.dp, end = if (trailingIcon != null) 8.dp else 14.dp, top = 8.dp, bottom = 8.dp),
@@ -72,6 +91,7 @@ internal fun CtFilterPill(
 @Composable
 internal fun CtTabs(labels: List<String>, selected: String, onSelect: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val reduced = LocalReducedMotion.current
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = CtDimens.Page, vertical = 8.dp),
         shape = CircleShape,
@@ -80,11 +100,26 @@ internal fun CtTabs(labels: List<String>, selected: String, onSelect: (String) -
         Row(Modifier.selectableGroup().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             labels.forEach { label ->
                 val active = label == selected
+                val interaction = remember { MutableInteractionSource() }
+                val bg by animateColorAsState(
+                    targetValue = if (active) colors.primary else Color.Transparent,
+                    animationSpec = EngineMotion.microSpring(reduced),
+                    label = "tab-bg"
+                )
+                val fg by animateColorAsState(
+                    targetValue = if (active) colors.onPrimary else colors.onSurfaceVariant,
+                    animationSpec = EngineMotion.microSpring(reduced),
+                    label = "tab-fg"
+                )
                 Surface(
-                    Modifier.weight(1f).selectable(active, role = Role.Tab, onClick = { onSelect(label) }),
+                    Modifier
+                        .weight(1f)
+                        .engineFocusRing(CircleShape)
+                        .enginePressScale(interaction, 0.965f)
+                        .selectable(active, interactionSource = interaction, indication = null, role = Role.Tab, onClick = { onSelect(label) }),
                     shape = CircleShape,
-                    color = if (active) colors.primary else Color.Transparent,
-                    contentColor = if (active) colors.onPrimary else colors.onSurfaceVariant
+                    color = bg,
+                    contentColor = fg
                 ) {
                     Box(Modifier.heightIn(min = 38.dp).padding(horizontal = 6.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
                         Text(
@@ -108,11 +143,20 @@ internal fun CtRadioOptionRow(
     subtitle: String? = null
 ) {
     val colors = MaterialTheme.colorScheme
+    val reduced = LocalReducedMotion.current
+    val interaction = remember { MutableInteractionSource() }
+    val rowShape = RoundedCornerShape(16.dp)
+    val bg by animateColorAsState(
+        targetValue = if (selected) colors.primaryContainer else colors.surfaceContainer,
+        animationSpec = EngineMotion.microSpring(reduced),
+        label = "radio-bg"
+    )
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) colors.primaryContainer else colors.surfaceContainer
+        interactionSource = interaction,
+        modifier = Modifier.fillMaxWidth().engineFocusRing(rowShape).enginePressScale(interaction, 0.985f),
+        shape = rowShape,
+        color = bg
     ) {
         Row(
             Modifier.padding(horizontal = 16.dp, vertical = 12.dp),

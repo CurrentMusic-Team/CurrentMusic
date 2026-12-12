@@ -57,7 +57,12 @@ internal class EngineViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun suggestions(provider: Provider, query: String) = runtime.suggestions(provider, query)
     suspend fun find(provider: Provider, kind: Category, query: String, offset: Int) = runtime.find(provider, kind, query, offset)
     suspend fun community(offset: Int) = runtime.community(offset)
-    suspend fun lyrics(track: Track, title: String = "", artist: String = "") = runtime.lyrics(track, title, artist)
+    suspend fun lyrics(
+        track: Track,
+        title: String = "",
+        artist: String = "",
+        priority: LyricPriorityMode = LyricPriorityMode.AUTO_VERBATIM
+    ) = runtime.lyrics(track, title, artist, priority)
     suspend fun detail(entry: CatalogEntry, offset: Int) = runtime.detail(entry, offset)
     suspend fun playlists(platform: Provider, source: String, offset: Int) = runtime.playlists(platform, source, offset)
     suspend fun playlistDetail(id: String) = runtime.playlistDetail(id, 0)

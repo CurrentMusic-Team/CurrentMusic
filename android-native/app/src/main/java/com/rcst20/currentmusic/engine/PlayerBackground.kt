@@ -211,10 +211,12 @@ internal fun BoxScope.PlayerBackground(
     track: Track,
     playing: Boolean,
     appearance: PlayerAppearance,
-    analyzer: SpectrumAudioProcessor? = null
+    analyzer: SpectrumAudioProcessor? = null,
+    suppressAmbientMotion: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
     val glass = LocalGlassEnabled.current
+    val reducedMotion = LocalReducedMotion.current
     val context = LocalContext.current
     val palette by produceState<Pair<Color, Color>?>(null, track.artwork) {
         value = null
@@ -243,14 +245,17 @@ internal fun BoxScope.PlayerBackground(
                 amplitude = appearance.glowAmplitude,
                 sensitivity = appearance.glowSensitivity,
                 opacity = appearance.glowOpacity,
-                centerY = appearance.glowCenterY
+                centerY = appearance.glowCenterY,
+                reducedMotion = reducedMotion,
+                suppressMotion = suppressAmbientMotion
             )
         }
         return
     }
     Box(Modifier.matchParentSize().background(Color(0xFF0A0B0F)))
     if (appearance.mode == PlayerBackdrop.FLOW) {
-        val motion = glass && playing && ValueAnimator.areAnimatorsEnabled()
+        // Keep background mesh static whenever glow is active or lyrics own the viewport so only one visual protagonist moves.
+        val motion = glass && playing && !reducedMotion && !appearance.glowEnabled && !suppressAmbientMotion
         val phase by produceState(0f, motion, appearance.speed) {
             if (motion) {
                 val initial = value
@@ -314,7 +319,9 @@ internal fun BoxScope.PlayerBackground(
                 amplitude = appearance.glowAmplitude,
                 sensitivity = appearance.glowSensitivity,
                 opacity = appearance.glowOpacity,
-                centerY = appearance.glowCenterY
+                centerY = appearance.glowCenterY,
+                reducedMotion = reducedMotion,
+                suppressMotion = suppressAmbientMotion
             )
         }
         return
@@ -347,12 +354,21 @@ internal fun BoxScope.PlayerBackground(
             analyzer = analyzer,
             playing = playing,
             speed = appearance.speed,
-            intensity = 1f,
-            amplitude = appearance.glowAmplitude,
-            sensitivity = appearance.glowSensitivity,
-            opacity = appearance.glowOpacity,
-            centerY = appearance.glowCenterY
-        )
+        if (appearance.glowEnabled) {
+            ReactiveCircularGlow(
+                palette = palette,
+                analyzer = analyzer,
+                playing = playing,
+                speed = appearance.speed,
+                intensity = 1f,
+                amplitude = appearance.glowAmplitude,
+                sensitivity = appearance.glowSensitivity,
+                opacity = appearance.glowOpacity,
+                centerY = appearance.glowCenterY,
+                reducedMotion = reducedMotion,
+                suppressMotion = suppressAmbientMotion
+            )
+        }
     }
 }
 
@@ -405,16 +421,27 @@ private fun BoxScope.ReactiveCircularGlow(
     amplitude: Float,
     sensitivity: Float,
     opacity: Float,
-    centerY: Float
+    centerY: Float,
+    reducedMotion: Boolean,
+    suppressMotion: Boolean
 ) {
     val state = remember { CircularGlowState() }
     val latestPlaying by rememberUpdatedState(playing)
     val latestSensitivity by rememberUpdatedState(sensitivity)
-    val animatorsEnabled = ValueAnimator.areAnimatorsEnabled()
+    val latestSuppress by rememberUpdatedState(suppressMotion)
 
-    LaunchedEffect(playing, analyzer, animatorsEnabled, speed) {
-        if (!animatorsEnabled) {
-            state.activeFactor = if (playing) 1f else 0f
+    LaunchedEffect(playing, analyzer, reducedMotion, suppressMotion, speed) {
+        if (reducedMotion) {
+            state.loudness = 0f
+            state.subBass = 0f
+            state.mid = 0f
+            state.high = 0f
+            state.beatPos = 0f
+            state.beatVel = 0f
+            state.glowLuma = 0f
+            state.coronaLuma = 0f
+            state.waveProgress.fill(0f)
+            state.activeFactor = if (playing) 0.55f else 0f
             state.tick++
             return@LaunchedEffect
         }
@@ -424,9 +451,10 @@ private fun BoxScope.ReactiveCircularGlow(
                 val dt = if (lastNs == 0L) 0.016f else ((frameNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNs = frameNs
                 val isPlaying = latestPlaying
+                val suppressed = latestSuppress
                 val sens = latestSensitivity.coerceIn(PlayerAppearance.MIN_GLOW_SCALE, PlayerAppearance.MAX_GLOW_SCALE)
                 val sensGain = 0.55f + sens * 1.15f
-                val hasAudio = isPlaying && analyzer != null && analyzer.sampleAtPlayhead(state.sample, playingHint = true)
+                val hasAudio = isPlaying && !suppressed && analyzer != null && analyzer.sampleAtPlayhead(state.sample, playingHint = true)
 
                 var bassFlux = 0f
                 var midFlux = 0f
@@ -536,11 +564,15 @@ private fun BoxScope.ReactiveCircularGlow(
                 state.coronaLuma += (targetCoronaLuma - state.coronaLuma) *
                     (dt * if (targetCoronaLuma > state.coronaLuma) 13f else 4.6f).coerceAtMost(1f)
 
-                val targetActive = if (isPlaying) 1f else 0f
+                val targetActive = when {
+                    !isPlaying -> 0f
+                    suppressed -> 0.35f
+                    else -> 1f
+                }
                 state.activeFactor += (targetActive - state.activeFactor) *
-                    (dt * if (isPlaying) 6f else 2f).coerceAtMost(1f)
+                    (dt * if (isPlaying && !suppressed) 6f else 2.6f).coerceAtMost(1f)
 
-                if (isPlaying) {
+                if (isPlaying && !suppressed) {
                     state.orbitPhase = (state.orbitPhase + dt / 11f * speed * (0.65f + state.loudness * 0.70f)) % 1f
                 }
 
@@ -581,7 +613,12 @@ private fun BoxScope.ReactiveCircularGlow(
                 }
 
                 state.tick++
-                !isPlaying && state.activeFactor < 0.004f && state.loudness < 0.004f && state.beatPos < 0.004f && state.glowLuma < 0.004f && !anyWaveActive
+                (!isPlaying || suppressed) &&
+                    state.loudness < 0.004f &&
+                    state.beatPos < 0.004f &&
+                    state.glowLuma < 0.004f &&
+                    !anyWaveActive &&
+                    abs(state.activeFactor - targetActive) < 0.01f
             }
             if (shouldStop) break
         }
