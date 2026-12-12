@@ -94,6 +94,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 class EngineApplication : Application(), ViewModelStoreOwner {
     override val viewModelStore = ViewModelStore()
@@ -154,6 +155,7 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
     var authorization by remember { mutableStateOf<AuthorizationRequest?>(null) }
     val appContext = LocalContext.current.applicationContext
     val preferences = remember(appContext) { appContext.getSharedPreferences("engine_style", Context.MODE_PRIVATE) }
+    val playerAppearance = remember(appContext) { PlayerAppearance(appContext) }
     val dark = when (appearance.theme) {
         ThemeChoice.DARK -> true
         ThemeChoice.LIGHT -> false
@@ -277,6 +279,7 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
         CompositionLocalProvider(
             LocalGlassEnabled provides appearance.glass,
             LocalCoverMistEnabled provides appearance.mist,
+            LocalPlayerAppearance provides playerAppearance,
             LocalHazeState provides hazeState,
             LocalShellPadding provides PaddingValues(top = shellTop, bottom = shellBottom)
         ) {
@@ -466,6 +469,9 @@ private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (Th
     signedIn: Boolean, openDevices: () -> Unit, openAccount: () -> Unit,
     openPlatform: (Provider) -> Unit) {
     val context = LocalContext.current
+    val playerAppearance = LocalPlayerAppearance.current ?: remember(context) { PlayerAppearance(context) }
+    var showPlayerBackground by remember { mutableStateOf(false) }
+    if (showPlayerBackground) PlayerBackgroundSheet(playerAppearance) { showPlayerBackground = false }
     val playback by model.queueState.collectAsStateWithLifecycle()
     val account by model.account.collectAsStateWithLifecycle()
     val desktopEnabled by model.desktopLyricsEnabled.collectAsStateWithLifecycle()
@@ -520,6 +526,22 @@ private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (Th
                 trailingContent = {
                     androidx.compose.material3.Switch(mist, changeMist, modifier = Modifier.apiHelp(ApiTopic.THEME))
                 }
+            )
+            CtSettingsDivider()
+            ListItem(
+                headlineContent = { Text("播放页背景与律动") },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                supportingContent = {
+                    Text(
+                        "${playerAppearance.mode.label} · " + if (playerAppearance.glowEnabled) {
+                            "幅度 ${(playerAppearance.glowAmplitude * 100).roundToInt()}% · 透明度 ${(playerAppearance.glowOpacity * 100).roundToInt()}%"
+                        } else {
+                            "律动已关闭"
+                        }
+                    )
+                },
+                leadingContent = { Icon(painterResource(R.drawable.ic_disc), null) },
+                modifier = Modifier.helpClickable(ApiTopic.PLAYER_BACKGROUND) { showPlayerBackground = true }
             )
         }
         CtSettingsGroup("播放") {

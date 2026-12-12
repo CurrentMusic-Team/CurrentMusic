@@ -42,9 +42,24 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+internal val LocalPlayerAppearance = staticCompositionLocalOf<PlayerAppearance?> { null }
 
 internal enum class PlayerBackdrop(val label: String) { FLOW("流动背景"), FROSTED("封面毛玻璃"), CUSTOM("自定义图片"), SOLID("纯色背景") }
 internal class PlayerAppearance(context: Context) {
+    companion object {
+        const val DEFAULT_GLOW_ENABLED = true
+        const val DEFAULT_GLOW_AMPLITUDE = 0.50f
+        const val DEFAULT_GLOW_OPACITY = 0.45f
+        const val DEFAULT_GLOW_CENTER_Y = 0.46f
+        const val MIN_GLOW_SCALE = 0.10f
+        const val MAX_GLOW_SCALE = 1.00f
+        const val MIN_GLOW_CENTER_Y = 0.25f
+        const val MAX_GLOW_CENTER_Y = 0.75f
+    }
+
     private val preferences = context.getSharedPreferences("engine_style", Context.MODE_PRIVATE)
     var mode by mutableStateOf(PlayerBackdrop.entries.firstOrNull { it.name == preferences.getString("player_background", null) } ?: PlayerBackdrop.FROSTED)
         private set
@@ -52,10 +67,39 @@ internal class PlayerAppearance(context: Context) {
     var speed by mutableFloatStateOf(preferences.getFloat("player_speed", 1f).coerceIn(0.5f, 2f)); private set
     var image by mutableStateOf(preferences.getString("player_image", "").orEmpty()); private set
     var coverCircle by mutableStateOf(preferences.getBoolean("player_cover_circle", false)); private set
+    var glowEnabled by mutableStateOf(preferences.getBoolean("player_glow_enabled", DEFAULT_GLOW_ENABLED)); private set
+    var glowAmplitude by mutableFloatStateOf(preferences.getFloat("player_glow_amplitude", DEFAULT_GLOW_AMPLITUDE).coerceIn(MIN_GLOW_SCALE, MAX_GLOW_SCALE)); private set
+    var glowOpacity by mutableFloatStateOf(preferences.getFloat("player_glow_opacity", DEFAULT_GLOW_OPACITY).coerceIn(MIN_GLOW_SCALE, MAX_GLOW_SCALE)); private set
+    var glowCenterY by mutableFloatStateOf(preferences.getFloat("player_glow_center_y", DEFAULT_GLOW_CENTER_Y).coerceIn(MIN_GLOW_CENTER_Y, MAX_GLOW_CENTER_Y)); private set
     fun mode(value: PlayerBackdrop) { mode = value; preferences.edit().putString("player_background", value.name).apply() }
     fun blur(value: Float) { blur = value.coerceIn(0f, 100f); preferences.edit().putFloat("player_blur", blur).apply() }
     fun speed(value: Float) { speed = value.coerceIn(0.5f, 2f); preferences.edit().putFloat("player_speed", speed).apply() }
     fun coverCircle(value: Boolean) { coverCircle = value; preferences.edit().putBoolean("player_cover_circle", value).apply() }
+    fun glowEnabled(value: Boolean) { glowEnabled = value; preferences.edit().putBoolean("player_glow_enabled", value).apply() }
+    fun glowAmplitude(value: Float) {
+        glowAmplitude = value.coerceIn(MIN_GLOW_SCALE, MAX_GLOW_SCALE)
+        preferences.edit().putFloat("player_glow_amplitude", glowAmplitude).apply()
+    }
+    fun glowOpacity(value: Float) {
+        glowOpacity = value.coerceIn(MIN_GLOW_SCALE, MAX_GLOW_SCALE)
+        preferences.edit().putFloat("player_glow_opacity", glowOpacity).apply()
+    }
+    fun glowCenterY(value: Float) {
+        glowCenterY = value.coerceIn(MIN_GLOW_CENTER_Y, MAX_GLOW_CENTER_Y)
+        preferences.edit().putFloat("player_glow_center_y", glowCenterY).apply()
+    }
+    fun resetGlow() {
+        glowEnabled = DEFAULT_GLOW_ENABLED
+        glowAmplitude = DEFAULT_GLOW_AMPLITUDE
+        glowOpacity = DEFAULT_GLOW_OPACITY
+        glowCenterY = DEFAULT_GLOW_CENTER_Y
+        preferences.edit()
+            .putBoolean("player_glow_enabled", DEFAULT_GLOW_ENABLED)
+            .putFloat("player_glow_amplitude", DEFAULT_GLOW_AMPLITUDE)
+            .putFloat("player_glow_opacity", DEFAULT_GLOW_OPACITY)
+            .putFloat("player_glow_center_y", DEFAULT_GLOW_CENTER_Y)
+            .apply()
+    }
     fun image(context: Context, name: String) {
         val old = image
         image = name; preferences.edit().putString("player_image", name).apply()
@@ -148,8 +192,8 @@ private fun liftGlowColor(color: Color): Color {
         ((color.green * 255).toInt().coerceIn(0, 255) shl 8) or
         (color.blue * 255).toInt().coerceIn(0, 255)
     android.graphics.Color.colorToHSV(argb, hsv)
-    hsv[1] = hsv[1].coerceIn(0.58f, 0.94f)
-    hsv[2] = hsv[2].coerceIn(0.68f, 0.95f)
+    hsv[1] = hsv[1].coerceIn(0.50f, 0.90f)
+    hsv[2] = hsv[2].coerceIn(0.64f, 0.92f)
     return Color(android.graphics.Color.HSVToColor(255, hsv))
 }
 
@@ -180,13 +224,18 @@ internal fun BoxScope.PlayerBackground(
 
     if (appearance.mode == PlayerBackdrop.SOLID) {
         Box(Modifier.matchParentSize().background(colors.background))
-        ReactiveCircularGlow(
-            palette = palette,
-            analyzer = analyzer,
-            playing = playing,
-            speed = appearance.speed,
-            intensity = if (darkTheme) 0.72f else 0.52f
-        )
+        if (appearance.glowEnabled) {
+            ReactiveCircularGlow(
+                palette = palette,
+                analyzer = analyzer,
+                playing = playing,
+                speed = appearance.speed,
+                intensity = if (darkTheme) 0.72f else 0.52f,
+                amplitude = appearance.glowAmplitude,
+                opacity = appearance.glowOpacity,
+                centerY = appearance.glowCenterY
+            )
+        }
         return
     }
     Box(Modifier.matchParentSize().background(Color(0xFF0A0B0F)))
@@ -245,13 +294,18 @@ internal fun BoxScope.PlayerBackground(
                 )
             )
         )
-        ReactiveCircularGlow(
-            palette = palette,
-            analyzer = analyzer,
-            playing = playing,
-            speed = appearance.speed,
-            intensity = 1f
-        )
+        if (appearance.glowEnabled) {
+            ReactiveCircularGlow(
+                palette = palette,
+                analyzer = analyzer,
+                playing = playing,
+                speed = appearance.speed,
+                intensity = 1f,
+                amplitude = appearance.glowAmplitude,
+                opacity = appearance.glowOpacity,
+                centerY = appearance.glowCenterY
+            )
+        }
         return
     }
     val source: Any? = if (appearance.mode == PlayerBackdrop.CUSTOM) {
@@ -276,13 +330,18 @@ internal fun BoxScope.PlayerBackground(
             )
         )
     )
-    ReactiveCircularGlow(
-        palette = palette,
-        analyzer = analyzer,
-        playing = playing,
-        speed = appearance.speed,
-        intensity = 1f
-    )
+    if (appearance.glowEnabled) {
+        ReactiveCircularGlow(
+            palette = palette,
+            analyzer = analyzer,
+            playing = playing,
+            speed = appearance.speed,
+            intensity = 1f,
+            amplitude = appearance.glowAmplitude,
+            opacity = appearance.glowOpacity,
+            centerY = appearance.glowCenterY
+        )
+    }
 }
 
 private const val POLAR_POINTS = 24
@@ -319,7 +378,10 @@ private fun BoxScope.ReactiveCircularGlow(
     analyzer: SpectrumAudioProcessor?,
     playing: Boolean,
     speed: Float,
-    intensity: Float
+    intensity: Float,
+    amplitude: Float,
+    opacity: Float,
+    centerY: Float
 ) {
     val state = remember { CircularGlowState() }
     val latestPlaying by rememberUpdatedState(playing)
@@ -437,10 +499,11 @@ private fun BoxScope.ReactiveCircularGlow(
         @Suppress("UNUSED_VARIABLE")
         val frameTick = state.tick
         val minDim = size.minDimension
+        val cy = centerY.coerceIn(PlayerAppearance.MIN_GLOW_CENTER_Y, PlayerAppearance.MAX_GLOW_CENTER_Y)
         val focal = if (size.height >= size.width) {
-            Offset(size.width * 0.50f, size.height * 0.34f)
+            Offset(size.width * 0.50f, size.height * cy)
         } else {
-            Offset(size.width * 0.28f, size.height * 0.44f)
+            Offset(size.width * 0.28f, size.height * cy)
         }
 
         val loud = state.loudness
@@ -450,10 +513,12 @@ private fun BoxScope.ReactiveCircularGlow(
         val kick = state.kickPunch
         val active = state.activeFactor
         val angle = state.orbitPhase * (Math.PI * 2.0)
+        val amp = amplitude.coerceIn(PlayerAppearance.MIN_GLOW_SCALE, PlayerAppearance.MAX_GLOW_SCALE)
+        val effOpacity = intensity * opacity.coerceIn(PlayerAppearance.MIN_GLOW_SCALE, PlayerAppearance.MAX_GLOW_SCALE)
 
         // 1. Loudness-driven global breathing ambient halo (quiet verses soft, loud choruses expansive)
-        val haloR = (minDim * (0.36f + loud * 0.40f + subBass * 0.14f + kick * 0.08f)).coerceAtLeast(1f)
-        val haloA = ((0.10f + loud * 0.30f + subBass * 0.12f) * intensity).coerceIn(0f, 0.52f)
+        val haloR = (minDim * (0.32f + (loud * 0.38f + subBass * 0.13f + kick * 0.07f) * amp)).coerceAtLeast(1f)
+        val haloA = ((0.08f + loud * 0.28f + subBass * 0.12f) * effOpacity).coerceIn(0f, 0.50f)
         drawCircle(
             brush = Brush.radialGradient(
                 0f to c1.copy(alpha = haloA),
@@ -467,13 +532,13 @@ private fun BoxScope.ReactiveCircularGlow(
             center = focal
         )
 
-        val midOrbit = minDim * (0.04f + mid * 0.13f + loud * 0.05f)
+        val midOrbit = minDim * (0.03f + (mid * 0.12f + loud * 0.05f) * amp)
         val midCenter = Offset(
             focal.x + kotlin.math.cos(angle).toFloat() * midOrbit,
             focal.y + kotlin.math.sin(angle).toFloat() * midOrbit
         )
-        val midR = (minDim * (0.28f + loud * 0.26f + mid * 0.24f)).coerceAtLeast(1f)
-        val midA = ((0.06f + loud * 0.18f + mid * 0.18f) * intensity).coerceIn(0f, 0.42f)
+        val midR = (minDim * (0.25f + (loud * 0.24f + mid * 0.22f) * amp)).coerceAtLeast(1f)
+        val midA = ((0.05f + loud * 0.17f + mid * 0.16f) * effOpacity).coerceIn(0f, 0.40f)
         drawCircle(
             brush = Brush.radialGradient(
                 0f to c2.copy(alpha = midA),
@@ -489,7 +554,7 @@ private fun BoxScope.ReactiveCircularGlow(
 
         // 2. Smooth 24-point polar spectrum aura (symmetric WaveFill merged softly into backdrop)
         if (active > 0.01f && (loud > 0.01f || subBass > 0.01f || mid > 0.01f)) {
-            val basePolar = minDim * (0.34f + loud * 0.16f + kick * 0.05f)
+            val basePolar = minDim * (0.32f + (loud * 0.15f + kick * 0.05f) * amp)
             val stepAngle = (Math.PI * 2.0) / POLAR_POINTS
             val spin = angle * 0.65
             var maxPolarR = basePolar
@@ -498,14 +563,14 @@ private fun BoxScope.ReactiveCircularGlow(
                 val half = i % 12
                 val bandIdx = if (half < 6) half * 2 else (11 - half) * 2 + 1
                 val mag = state.smoothedBands[bandIdx]
-                val r = basePolar + minDim * (mag * (0.18f + loud * 0.18f))
+                val r = basePolar + minDim * (mag * (0.17f + loud * 0.17f) * amp)
                 if (r > maxPolarR) maxPolarR = r
                 val theta = i * stepAngle + spin
                 state.polarX[i] = focal.x + kotlin.math.cos(theta).toFloat() * r
                 state.polarY[i] = focal.y + kotlin.math.sin(theta).toFloat() * r
             }
             buildClosedCatmullRomPath(state.polarX, state.polarY, POLAR_POINTS, state.outerPolarPath)
-            val outerPolarA = ((0.08f + loud * 0.20f + high * 0.12f) * intensity * active).coerceIn(0f, 0.44f)
+            val outerPolarA = ((0.07f + loud * 0.19f + high * 0.11f) * effOpacity * active).coerceIn(0f, 0.42f)
             drawPath(
                 path = state.outerPolarPath,
                 brush = Brush.radialGradient(
@@ -524,7 +589,7 @@ private fun BoxScope.ReactiveCircularGlow(
                 state.polarY[i] = focal.y + (state.polarY[i] - focal.y) * innerScale
             }
             buildClosedCatmullRomPath(state.polarX, state.polarY, POLAR_POINTS, state.innerPolarPath)
-            val innerPolarA = ((0.06f + loud * 0.18f + subBass * 0.10f) * intensity * active).coerceIn(0f, 0.38f)
+            val innerPolarA = ((0.05f + loud * 0.16f + subBass * 0.10f) * effOpacity * active).coerceIn(0f, 0.36f)
             drawPath(
                 path = state.innerPolarPath,
                 brush = Brush.radialGradient(
@@ -538,8 +603,8 @@ private fun BoxScope.ReactiveCircularGlow(
         }
 
         // 3. Exact-playhead kick corona & diffused beat waves around cover rim
-        val coronaR = (minDim * (0.38f + loud * 0.18f + subBass * 0.12f + kick * 0.14f)).coerceAtLeast(1f)
-        val coronaA = ((0.06f + loud * 0.16f + kick * 0.28f) * intensity * active).coerceIn(0f, 0.50f)
+        val coronaR = (minDim * (0.34f + (loud * 0.17f + subBass * 0.11f + kick * 0.14f) * amp)).coerceAtLeast(1f)
+        val coronaA = ((0.05f + loud * 0.15f + kick * 0.26f) * effOpacity * active).coerceIn(0f, 0.48f)
         if (coronaA > 0.004f) {
             drawCircle(
                 brush = Brush.radialGradient(
@@ -560,9 +625,9 @@ private fun BoxScope.ReactiveCircularGlow(
             val rawP = state.waveProgress[i]
             if (rawP <= 0f) continue
             val eased = 1f - (1f - rawP) * (1f - rawP)
-            val waveR = (minDim * (0.38f + eased * 0.62f)).coerceAtLeast(1f)
+            val waveR = (minDim * (0.34f + eased * (0.20f + 0.42f * amp))).coerceAtLeast(1f)
             val fade = (1f - rawP) * (1f - rawP)
-            val waveA = (fade * state.waveStrength[i] * 0.40f * intensity * active).coerceIn(0f, 0.40f)
+            val waveA = (fade * state.waveStrength[i] * 0.36f * effOpacity * active).coerceIn(0f, 0.38f)
             if (waveA > 0.004f) {
                 val waveColor = lerp(c1, c2, state.waveHueMix[i])
                 val wavePeak = lerp(waveColor, Color.White, 0.30f)
@@ -658,6 +723,43 @@ internal fun PlayerBackgroundSheet(appearance: PlayerAppearance, close: () -> Un
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = appearance.coverCircle, onCheckedChange = appearance::coverCircle)
+            }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            Row(
+                Modifier.fillMaxWidth().helpClickable(ApiTopic.PLAYER_BACKGROUND) {
+                    if (!busy) appearance.glowEnabled(!appearance.glowEnabled)
+                }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("背景音乐律动", style = MaterialTheme.typography.bodyLarge)
+                    Text("随声音大小与频谱律动的圆形背景辉光", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = appearance.glowEnabled, onCheckedChange = appearance::glowEnabled, enabled = !busy,
+                    modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND))
+            }
+            if (appearance.glowEnabled) {
+                Text("律动幅度 · ${(appearance.glowAmplitude * 100).roundToInt()}%")
+                Slider(appearance.glowAmplitude, appearance::glowAmplitude,
+                    valueRange = PlayerAppearance.MIN_GLOW_SCALE..PlayerAppearance.MAX_GLOW_SCALE,
+                    enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND))
+                Text("律动透明度 · ${(appearance.glowOpacity * 100).roundToInt()}%")
+                Slider(appearance.glowOpacity, appearance::glowOpacity,
+                    valueRange = PlayerAppearance.MIN_GLOW_SCALE..PlayerAppearance.MAX_GLOW_SCALE,
+                    enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND))
+                Text("律动中心位置 · ${(appearance.glowCenterY * 100).roundToInt()}%")
+                Slider(appearance.glowCenterY, appearance::glowCenterY,
+                    valueRange = PlayerAppearance.MIN_GLOW_CENTER_Y..PlayerAppearance.MAX_GLOW_CENTER_Y,
+                    enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND))
+                if (abs(appearance.glowAmplitude - PlayerAppearance.DEFAULT_GLOW_AMPLITUDE) > 0.005f ||
+                    abs(appearance.glowOpacity - PlayerAppearance.DEFAULT_GLOW_OPACITY) > 0.005f ||
+                    abs(appearance.glowCenterY - PlayerAppearance.DEFAULT_GLOW_CENTER_Y) > 0.005f) {
+                    TextButton(onClick = appearance::resetGlow, enabled = !busy,
+                        modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND)) {
+                        Text("恢复默认律动")
+                    }
+                }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             error?.let { Status(it, true) }

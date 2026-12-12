@@ -59,7 +59,7 @@ internal fun NowPlayingScreen(
 ) {
     val track = snapshot.track ?: return
     val context = LocalContext.current
-    val appearance = remember(context) { PlayerAppearance(context) }
+    val appearance = LocalPlayerAppearance.current ?: remember(context) { PlayerAppearance(context) }
     val lyricPrefs = rememberLyricPreferences()
     val position = rememberPlaybackPosition(snapshot)
     val queue by model.queueState.collectAsStateWithLifecycle()
@@ -368,7 +368,11 @@ internal fun NowPlayingScreen(
                                 model.setDesktopLyricsLocked(!desktopLocked)
                             }
                         }
-                        PlayerOption("播放背景 · " + appearance.mode.label, R.drawable.ic_disc, ApiTopic.PLAYER_BACKGROUND) { sheet = PlayerSheet.BACKGROUND }
+                        PlayerOption(
+                            "播放背景与律动 · " + appearance.mode.label + if (appearance.glowEnabled) "" else " · 律动关",
+                            R.drawable.ic_disc,
+                            ApiTopic.PLAYER_BACKGROUND
+                        ) { sheet = PlayerSheet.BACKGROUND }
                         PlayerOption(
                             if (queue.sleepRemainingMs > 0 || queue.sleepWaiting) "定时关闭 · ${queue.sleepLabel}" else queue.sleepLabel,
                             R.drawable.ic_clock,
