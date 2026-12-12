@@ -124,53 +124,6 @@ internal fun PlaybackToggle(
 }
 
 @Composable
-internal fun PlaybackWaveformBar(
-    spectrum: FloatArray,
-    playing: Boolean,
-    immersive: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val fg = LocalContentColor.current
-    val colors = MaterialTheme.colorScheme
-    val barColor = if (immersive) fg else colors.primary
-    val count = 24
-    val animated = List(count) { idx ->
-        val src = if (idx < 12) 11 - idx else idx - 12
-        val target = if (playing) (0.12f + spectrum.getOrElse(src) { 0f } * 0.88f) else 0.10f
-        animateFloatAsState(
-            targetValue = target.coerceIn(0.08f, 1f),
-            animationSpec = spring(stiffness = Spring.StiffnessMedium),
-            label = "wave-$idx"
-        ).value
-    }
-    Canvas(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp)
-            .height(22.dp)
-    ) {
-        val gap = 3.dp.toPx()
-        val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
-        val centerY = size.height / 2f
-        val minH = 3.dp.toPx()
-        val maxH = size.height
-        for (i in 0 until count) {
-            val level = animated[i]
-            val barH = minH + (maxH - minH) * level
-            val x = i * (barWidth + gap)
-            val top = centerY - barH / 2f
-            val alpha = if (playing) (0.28f + 0.56f * level) else 0.16f
-            drawRoundRect(
-                color = barColor.copy(alpha = alpha),
-                topLeft = Offset(x, top),
-                size = Size(barWidth, barH),
-                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
-            )
-        }
-    }
-}
-
-@Composable
 internal fun PlaybackSeekBar(
     now: NowPlaying,
     clock: State<Long>,
@@ -463,14 +416,22 @@ private fun MiniInfo(now: NowPlaying, queue: QueueState, track: Track, modifier:
 internal fun PreviousButton(now: NowPlaying, queue: QueueState, model: EngineViewModel, iconSize: Dp = 24.dp) {
     val enabled = queue.canPrevious || (now.track != null && now.position > 4_000)
     val fg = LocalContentColor.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "prev-press"
+    )
     IconButton(
         onClick = { model.move(-1, start = now.playing || now.loading) },
         enabled = enabled,
+        interactionSource = interaction,
         colors = IconButtonDefaults.iconButtonColors(
             contentColor = fg,
             disabledContentColor = fg.copy(alpha = 0.32f)
         ),
-        modifier = Modifier.apiHelp(ApiTopic.QUEUE)
+        modifier = Modifier.scale(pressScale).apiHelp(ApiTopic.QUEUE)
     ) {
         Icon(painterResource(R.drawable.ic_previous), "上一首", Modifier.size(iconSize))
     }
@@ -479,14 +440,22 @@ internal fun PreviousButton(now: NowPlaying, queue: QueueState, model: EngineVie
 @Composable
 internal fun NextButton(now: NowPlaying, queue: QueueState, model: EngineViewModel, iconSize: Dp = 24.dp) {
     val fg = LocalContentColor.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "next-press"
+    )
     IconButton(
         onClick = { model.move(1, start = now.playing || now.loading) },
         enabled = queue.canNext,
+        interactionSource = interaction,
         colors = IconButtonDefaults.iconButtonColors(
             contentColor = fg,
             disabledContentColor = fg.copy(alpha = 0.32f)
         ),
-        modifier = Modifier.apiHelp(ApiTopic.QUEUE)
+        modifier = Modifier.scale(pressScale).apiHelp(ApiTopic.QUEUE)
     ) {
         Icon(painterResource(R.drawable.ic_next), "下一首", Modifier.size(iconSize))
     }

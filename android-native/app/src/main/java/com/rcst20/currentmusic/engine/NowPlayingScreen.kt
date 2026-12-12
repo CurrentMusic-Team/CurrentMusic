@@ -26,7 +26,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -115,7 +114,7 @@ internal fun NowPlayingScreen(
 
     CompositionLocalProvider(LocalContentColor provides fg) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            PlayerBackground(track, snapshot.playing, appearance)
+            PlayerBackground(track, snapshot.playing, appearance, spectrum)
             val screenWidth = maxWidth
             val screenHeight = maxHeight
             val split = screenWidth >= 600.dp
@@ -161,7 +160,7 @@ internal fun NowPlayingScreen(
                         colors = IconButtonDefaults.iconButtonColors(contentColor = fg),
                         modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)
                     ) {
-                        Icon(painterResource(R.drawable.ic_chevron), "收起播放器", Modifier.rotate(90f))
+                        Icon(painterResource(R.drawable.ic_chevron_down), "收起播放器", Modifier.size(24.dp))
                     }
                     Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
                         Surface(
@@ -186,7 +185,7 @@ internal fun NowPlayingScreen(
                         colors = IconButtonDefaults.iconButtonColors(contentColor = fg),
                         modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)
                     ) {
-                        Icon(painterResource(R.drawable.ic_more), "更多播放选项")
+                        Icon(painterResource(R.drawable.ic_more_vertical), "更多播放选项", Modifier.size(22.dp))
                     }
                 }
 
@@ -209,7 +208,6 @@ internal fun NowPlayingScreen(
                                 position = position,
                                 model = model,
                                 queue = queue,
-                                spectrum = spectrum,
                                 chorusSegments = chorusSegments,
                                 loggedIn = loggedIn,
                                 qqAuthorized = qqAuthorized,
@@ -313,7 +311,6 @@ internal fun NowPlayingScreen(
                         position = position,
                         model = model,
                         queue = queue,
-                        spectrum = spectrum,
                         chorusSegments = chorusSegments,
                         loggedIn = loggedIn,
                         qqAuthorized = qqAuthorized,
@@ -548,7 +545,6 @@ private fun WebPlayerDock(
     position: State<Long>,
     model: EngineViewModel,
     queue: QueueState,
-    spectrum: FloatArray,
     chorusSegments: List<ChorusSegment>,
     loggedIn: Boolean,
     qqAuthorized: Boolean,
@@ -644,6 +640,11 @@ private fun WebPlayerDock(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val favSelected = favoriteState?.selected == true
+            val favScale by animateFloatAsState(
+                targetValue = if (favSelected) 1.08f else 1f,
+                animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+                label = "fav-scale"
+            )
             IconButton(
                 onClick = {
                     val currentFav = favoriteState
@@ -677,9 +678,9 @@ private fun WebPlayerDock(
                 modifier = Modifier.size(44.dp).apiHelp(ApiTopic.FAVORITES)
             ) {
                 Icon(
-                    painterResource(R.drawable.ic_heart),
+                    painterResource(if (favSelected) R.drawable.ic_heart_filled else R.drawable.ic_heart),
                     if (favSelected) "取消红心收藏" else "红心收藏",
-                    Modifier.size(22.dp)
+                    Modifier.size(22.dp).scale(favScale)
                 )
             }
             IconButton(
@@ -687,41 +688,33 @@ private fun WebPlayerDock(
                 colors = IconButtonDefaults.iconButtonColors(contentColor = fg.copy(alpha = 0.88f)),
                 modifier = Modifier.size(44.dp).apiHelp(ApiTopic.LIBRARY)
             ) {
-                Icon(painterResource(R.drawable.ic_add), "添加到歌单与更多操作", Modifier.size(21.dp))
+                Icon(painterResource(R.drawable.ic_add), "添加到歌单与更多操作", Modifier.size(22.dp))
             }
-            PlayModeButton(queue, model, immersive = immersive)
-            Surface(
-                onClick = { if (!queue.heartBusy) model.setHeart(!queue.heart) },
-                shape = CircleShape,
-                color = if (queue.heart) Color(0xFFFF5E7E).copy(alpha = 0.24f) else fg.copy(alpha = 0.10f),
-                modifier = Modifier.height(32.dp).apiHelp(ApiTopic.HEART)
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+            PlayModeButton(queue, model, immersive = immersive, showHeartOnIcon = false)
+            val heartTint = if (queue.heart) Color(0xFFFF5E7E) else fg.copy(alpha = 0.86f)
+            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                IconButton(
+                    onClick = { if (!queue.heartBusy) model.setHeart(!queue.heart) },
+                    colors = IconButtonDefaults.iconButtonColors(contentColor = heartTint),
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(if (queue.heart) Color(0xFFFF5E7E).copy(alpha = 0.16f) else Color.Transparent)
+                        .apiHelp(ApiTopic.HEART)
                 ) {
                     if (queue.heartBusy) {
                         CircularProgressIndicator(
-                            Modifier.size(12.dp),
+                            Modifier.size(20.dp),
                             color = Color(0xFFFF5E7E),
-                            strokeWidth = 1.6.dp
+                            strokeWidth = 1.8.dp
                         )
                     } else {
-                        Box(
-                            Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(if (queue.heart) Color(0xFFFF5E7E) else fgMuted.copy(alpha = 0.6f))
+                        Icon(
+                            painterResource(R.drawable.ic_sparkles),
+                            if (queue.heart) "心动模式已开启，点击关闭" else "开启心动模式",
+                            Modifier.size(22.dp)
                         )
                     }
-                    Text(
-                        "心动",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (queue.heart) FontWeight.Bold else FontWeight.Medium,
-                        color = if (queue.heart) Color(0xFFFF8EA4) else fg.copy(alpha = 0.88f),
-                        maxLines = 1
-                    )
                 }
             }
             if (chorusSegments.isNotEmpty()) {
@@ -757,8 +750,6 @@ private fun WebPlayerDock(
             }
         }
 
-        PlaybackWaveformBar(spectrum, now.playing, immersive)
-
         // Web .pl-progress-stack
         PlaybackSeekBar(now, position, model, compact = false, immersive = immersive)
 
@@ -768,12 +759,12 @@ private fun WebPlayerDock(
             horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PreviousButton(now, queue, model, 30.dp)
+            PreviousButton(now, queue, model, 32.dp)
             PlaybackToggle(
                 now, model, loggedIn, qqAuthorized, login, playSize,
                 containerColor = playBg, contentColor = playFg, indicatorColor = playBg
             )
-            NextButton(now, queue, model, 30.dp)
+            NextButton(now, queue, model, 32.dp)
         }
     }
 }

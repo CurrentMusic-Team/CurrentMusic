@@ -10,6 +10,9 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -23,6 +26,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -139,30 +143,56 @@ private fun extractMeshColors(bitmap: Bitmap): Pair<Color, Color>? {
     return primary to bucketColor(secondaryIdx)
 }
 
+private fun liftGlowColor(color: Color): Color {
+    val hsv = FloatArray(3)
+    val argb = ((color.alpha * 255).toInt().coerceIn(0, 255) shl 24) or
+        ((color.red * 255).toInt().coerceIn(0, 255) shl 16) or
+        ((color.green * 255).toInt().coerceIn(0, 255) shl 8) or
+        (color.blue * 255).toInt().coerceIn(0, 255)
+    android.graphics.Color.colorToHSV(argb, hsv)
+    hsv[1] = hsv[1].coerceIn(0.48f, 0.88f)
+    hsv[2] = hsv[2].coerceIn(0.56f, 0.88f)
+    return Color(android.graphics.Color.HSVToColor(255, hsv))
+}
+
 @Composable
-internal fun BoxScope.PlayerBackground(track: Track, playing: Boolean, appearance: PlayerAppearance) {
+internal fun BoxScope.PlayerBackground(
+    track: Track,
+    playing: Boolean,
+    appearance: PlayerAppearance,
+    spectrum: FloatArray = FloatArray(12)
+) {
     val colors = MaterialTheme.colorScheme
     val glass = LocalGlassEnabled.current
     val context = LocalContext.current
+    val palette by produceState<Pair<Color, Color>?>(null, track.artwork) {
+        value = null
+        val url = track.artwork.toHttpUrlOrNull()?.takeIf { it.isHttps && it.username.isBlank() && it.password.isBlank() }
+        if (url != null) try {
+            value = withContext(Dispatchers.IO) {
+                val result = context.imageLoader.execute(ImageRequest.Builder(context).data(url.toString()).size(32).allowHardware(false).build())
+                val bitmap = ((result as? SuccessResult)?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                    ?: return@withContext null
+                extractMeshColors(bitmap)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { /* Album colour is decorative, never a playback dependency. */ }
+    }
+    val darkTheme = colors.background.luminance() < 0.5f
+
     if (appearance.mode == PlayerBackdrop.SOLID) {
         Box(Modifier.matchParentSize().background(colors.background))
+        ReactiveCircularGlow(
+            palette = palette,
+            spectrum = spectrum,
+            playing = playing,
+            speed = appearance.speed,
+            intensity = if (darkTheme) 0.56f else 0.36f
+        )
         return
     }
     Box(Modifier.matchParentSize().background(Color(0xFF0A0B0F)))
     if (appearance.mode == PlayerBackdrop.FLOW) {
-        val palette by produceState<Pair<Color, Color>?>(null, track.artwork) {
-            value = null
-            val url = track.artwork.toHttpUrlOrNull()?.takeIf { it.isHttps && it.username.isBlank() && it.password.isBlank() }
-            if (url != null) try {
-                value = withContext(Dispatchers.IO) {
-                    val result = context.imageLoader.execute(ImageRequest.Builder(context).data(url.toString()).size(32).allowHardware(false).build())
-                    val bitmap = ((result as? SuccessResult)?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
-                        ?: return@withContext null
-                    extractMeshColors(bitmap)
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { /* Album colour is decorative, never a playback dependency. */ }
-        }
         val motion = glass && playing && ValueAnimator.areAnimatorsEnabled()
         val phase by produceState(0f, motion, appearance.speed) {
             if (motion) {
@@ -217,6 +247,13 @@ internal fun BoxScope.PlayerBackground(track: Track, playing: Boolean, appearanc
                 )
             )
         )
+        ReactiveCircularGlow(
+            palette = palette,
+            spectrum = spectrum,
+            playing = playing,
+            speed = appearance.speed,
+            intensity = 1f
+        )
         return
     }
     val source: Any? = if (appearance.mode == PlayerBackdrop.CUSTOM) {
@@ -241,6 +278,159 @@ internal fun BoxScope.PlayerBackground(track: Track, playing: Boolean, appearanc
             )
         )
     )
+    ReactiveCircularGlow(
+        palette = palette,
+        spectrum = spectrum,
+        playing = playing,
+        speed = appearance.speed,
+        intensity = 1f
+    )
+}
+
+@Composable
+private fun BoxScope.ReactiveCircularGlow(
+    palette: Pair<Color, Color>?,
+    spectrum: FloatArray,
+    playing: Boolean,
+    speed: Float,
+    intensity: Float
+) {
+    val rawBass = if (playing) {
+        (spectrum.getOrElse(0) { 0f } * 0.45f +
+            spectrum.getOrElse(1) { 0f } * 0.35f +
+            spectrum.getOrElse(2) { 0f } * 0.20f).coerceIn(0f, 1f)
+    } else 0f
+    val rawMid = if (playing) {
+        ((spectrum.getOrElse(3) { 0f } +
+            spectrum.getOrElse(4) { 0f } +
+            spectrum.getOrElse(5) { 0f } +
+            spectrum.getOrElse(6) { 0f }) / 4f).coerceIn(0f, 1f)
+    } else 0f
+    val rawHigh = if (playing) {
+        ((spectrum.getOrElse(7) { 0f } +
+            spectrum.getOrElse(8) { 0f } +
+            spectrum.getOrElse(9) { 0f } +
+            spectrum.getOrElse(10) { 0f } +
+            spectrum.getOrElse(11) { 0f }) / 5f).coerceIn(0f, 1f)
+    } else 0f
+
+    val bass by animateFloatAsState(
+        targetValue = rawBass,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        label = "glow-bass"
+    )
+    val mid by animateFloatAsState(
+        targetValue = rawMid,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium),
+        label = "glow-mid"
+    )
+    val high by animateFloatAsState(
+        targetValue = rawHigh,
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
+        label = "glow-high"
+    )
+    val activeFactor by animateFloatAsState(
+        targetValue = if (playing) 1f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        label = "glow-active"
+    )
+
+    val motion = playing && ValueAnimator.areAnimatorsEnabled()
+    val orbitPhase by produceState(0f, motion, speed) {
+        if (motion) {
+            val initial = value
+            val start = android.os.SystemClock.elapsedRealtime()
+            while (true) withFrameNanos {
+                value = (initial + (android.os.SystemClock.elapsedRealtime() - start) / 9000f * speed) % 1f
+            }
+        }
+    }
+
+    val c1 = liftGlowColor(palette?.first ?: Color(0xFF4C80FF))
+    val c2 = liftGlowColor(palette?.second ?: Color(0xFF8B5CF6))
+    val c3 = lerp(c1, c2, 0.5f)
+
+    Canvas(Modifier.matchParentSize()) {
+        val focal = if (size.height >= size.width) {
+            Offset(size.width * 0.50f, size.height * 0.35f)
+        } else {
+            Offset(size.width * 0.28f, size.height * 0.44f)
+        }
+        val baseR = size.minDimension * 0.56f
+        val angle = orbitPhase * Math.PI * 2
+        val breathe = kotlin.math.sin(angle * 2.0).toFloat() * 0.04f * activeFactor
+        val energy = (bass * 0.5f + mid * 0.35f + high * 0.15f).coerceIn(0f, 1f)
+
+        val r1 = (baseR * (0.95f + bass * 0.58f + breathe)).coerceAtLeast(1f)
+        val a1 = ((0.14f + bass * 0.26f) * intensity).coerceIn(0f, 0.42f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                0f to c1.copy(alpha = a1),
+                0.55f to c1.copy(alpha = a1 * 0.48f),
+                1f to Color.Transparent,
+                center = focal,
+                radius = r1
+            ),
+            radius = r1,
+            center = focal
+        )
+
+        val orbitMid = baseR * (0.10f + mid * 0.14f)
+        val cMid = Offset(
+            focal.x + kotlin.math.cos(angle).toFloat() * orbitMid,
+            focal.y + kotlin.math.sin(angle).toFloat() * orbitMid
+        )
+        val r2 = (baseR * (0.72f + mid * 0.48f)).coerceAtLeast(1f)
+        val a2 = ((0.10f + mid * 0.24f) * intensity).coerceIn(0f, 0.36f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                0f to c2.copy(alpha = a2),
+                0.58f to c2.copy(alpha = a2 * 0.42f),
+                1f to Color.Transparent,
+                center = cMid,
+                radius = r2
+            ),
+            radius = r2,
+            center = cMid
+        )
+
+        val orbitHigh = baseR * (0.12f + high * 0.12f)
+        val cHigh = Offset(
+            focal.x + kotlin.math.cos(angle + 2.65).toFloat() * orbitHigh,
+            focal.y + kotlin.math.sin(angle + 2.65).toFloat() * orbitHigh
+        )
+        val r3 = (baseR * (0.56f + high * 0.42f)).coerceAtLeast(1f)
+        val a3 = ((0.06f + high * 0.20f) * intensity).coerceIn(0f, 0.28f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                0f to c3.copy(alpha = a3),
+                0.55f to c3.copy(alpha = a3 * 0.36f),
+                1f to Color.Transparent,
+                center = cHigh,
+                radius = r3
+            ),
+            radius = r3,
+            center = cHigh
+        )
+
+        val ringR = (baseR * (0.68f + bass * 0.34f + mid * 0.14f)).coerceAtLeast(1f)
+        val ringA = ((0.03f + energy * 0.16f) * intensity * activeFactor).coerceIn(0f, 0.22f)
+        if (ringA > 0.004f) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0f to Color.Transparent,
+                    0.38f to Color.Transparent,
+                    0.66f to Color.White.copy(alpha = ringA * 0.45f),
+                    0.76f to c1.copy(alpha = ringA),
+                    1f to Color.Transparent,
+                    center = focal,
+                    radius = ringR
+                ),
+                radius = ringR,
+                center = focal
+            )
+        }
+    }
 }
 
 @Composable

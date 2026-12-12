@@ -19,7 +19,7 @@ internal fun Track.metadata(): MediaMetadata = MediaMetadata.Builder().setTitle(
 internal enum class PlayMode(val label: String, val icon: Int, val repeat: Int) {
     LIST("列表循环", R.drawable.ic_repeat, Player.REPEAT_MODE_ALL),
     ONE("单曲循环", R.drawable.ic_repeat_one, Player.REPEAT_MODE_ONE),
-    ORDER("顺序播放", R.drawable.ic_library, Player.REPEAT_MODE_OFF),
+    ORDER("顺序播放", R.drawable.ic_arrow_right, Player.REPEAT_MODE_OFF),
     SHUFFLE("随机播放", R.drawable.ic_shuffle, Player.REPEAT_MODE_ALL)
 }
 
