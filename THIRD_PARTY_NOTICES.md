@@ -188,6 +188,20 @@ be imported without installing the Qt GUI stack.
   https://github.com/androidx/media. OpenCT uses the official `Player` controls and content
   frame; no demo application source, images or media assets are copied.
 
+## OpenCM 原生空间音频解码（0.8.0）
+
+- [chyinan/OpenJOC](https://github.com/chyinan/OpenJOC)（Apache-2.0，锁定提交
+  `eb8b5f5bd6f2701ba79cb5797ffd9f32c3c7f279`）提供 E-AC-3 JOC 软件解码与双耳虚拟化。
+  随包分发的 SADIE II D1 / KU100 HRTF 测量数据版权归 University of York Audio Lab 所有，
+  按 Apache-2.0 分发；生产构建按固定 SHA-256 校验后复制到 `assets/spatial/`。
+- [1254qwer/avs3a-rust](https://github.com/1254qwer/avs3a-rust)（MIT，锁定提交
+  `c3dee09e746ce35fef288ce185007f69f9aec14d`）提供 AV3A（Audio Vivid）解码。
+  规范模型权重与查找表受 UHD World Association Code Sharing Policy 约束，**不随仓库或 APK 分发**，
+  仅在运行时从服务器 `/cm/spatial/av3a/assets/{name}` 下载并按清单校验后使用。
+- 其余 Rust 依赖（`jni`、`rustfft`、`wide` 等）保留各自许可，生产构建由
+  `android-native/spatial/scripts/collect-licenses.py` 汇总到 `assets/native-licenses/`。
+- 软件双耳渲染不代表 Dolby 认证，也不等同于设备原生全景声输出效果。
+
 ## 独立站外检索服务
 
 - SearXNG 2026.12.6-410179429，GNU Affero General Public License v3，

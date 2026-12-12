@@ -154,6 +154,7 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
     var trackMenu by remember(account.revision) { mutableStateOf<Track?>(null) }
     var favoriteSource by remember(account.revision) { mutableStateOf("auto") }
     val libraryState = rememberSaveableStateHolder()
+    val discoveryState = rememberSaveableStateHolder()
     val playerState = rememberSaveableStateHolder()
     var searchSeed by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf(AuthMode.PASSWORD) }
@@ -342,7 +343,7 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
                                 ) { target ->
                                     when {
                                         target.key.startsWith("catalog:") && catalogEntry != null ->
-                                            CatalogDetailPage(catalogEntry, model, trackActions)
+                                            CatalogDetailPage(catalogEntry, model, trackActions, login)
                                         target.key.startsWith("cloud:") && cloudPlaylist != null ->
                                             CloudDetailPage(cloudPlaylist, model, actions = { track ->
                                                 if (account.user == null) login() else {
@@ -392,7 +393,9 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
                                                 label = "discover-sub"
                                             ) { communityActive ->
                                                 if (communityActive) CommunityPage(account.user, model)
-                                                else DiscoverPage(catalog.provider, model, openSearch, { entry = it }, openHome)
+                                                else discoveryState.SaveableStateProvider("discover-${catalog.provider.name}") {
+                                                    DiscoverPage(catalog.provider, model, openSearch, { entry = it }, openHome)
+                                                }
                                             }
                                         }
                                         target.key == "tab:LIBRARY" -> libraryState.SaveableStateProvider("library-${account.user?.id ?: 0}") {

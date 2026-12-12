@@ -35,7 +35,7 @@ internal enum class ApiTopic(val title: String, val page: String, val anchor: St
     YTMUSIC("YouTube Music", "guide-ytmusic-api"),
     SEARCH("搜索与详情", "guide-netease-music-api", "接口清单"),
     PLAYBACK("歌曲播放", "guide-playback-sources"),
-    QUALITY("播放音质与杜比音源", "guide-playback-sources", "自动最高音质"),
+    QUALITY("播放音质与空间音频", "guide-playback-sources", "自动最高音质"),
     LYRICS("同步歌词", "guide-lyrics-api"),
     BILIBILI_LYRICS("B 站 LDDC 歌词匹配", "guide-bilibili-lyrics-api"),
     CHORUS("副歌与播放进度", "guide-song-insights-api", "副歌段落"),
@@ -178,4 +178,13 @@ internal fun Modifier.helpClickable(topic: ApiTopic = LocalApiTopic.current, onC
         customActions = listOf(CustomAccessibilityAction("如何调用它？") { show(topic); true })
     }.combinedClickable(onClick = onClick, onClickLabel = onClickLabel,
         onLongClickLabel = "如何调用它？", onLongClick = { show(topic) })
+}
+
+/** Accessibility-only help entry for rows whose long press already belongs to their own action. */
+@Composable
+internal fun Modifier.helpAction(topic: ApiTopic = LocalApiTopic.current): Modifier {
+    val show = LocalHelpMenu.current
+    return semantics {
+        customActions = listOf(CustomAccessibilityAction("如何调用它？") { show(topic); true })
+    }
 }

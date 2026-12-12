@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -375,22 +376,33 @@ internal fun PlatformLocation(provider: Provider, home: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun DiscoverPage(provider: Provider, model: EngineViewModel, search: (String) -> Unit,
     open: (CatalogEntry) -> Unit, home: () -> Unit) {
     var retry by remember(provider) { mutableIntStateOf(0) }
     val data = Load(provider, retry) { model.discover(provider) }
+    val account by model.account.collectAsStateWithLifecycle()
+    val sections = remember(provider) { discoverySections(provider) }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val shell = LocalShellPadding.current
     Column(Modifier.fillMaxSize()) {
         PlatformLocation(provider, home)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = shell.calculateBottomPadding() + 20.dp)) {
-            if (data.pending || data.error != null) item { LoadNotice(data.pending, data.error) { retry++ } }
-            val content = data.data
-            if (content != null) {
-                if (content.keywords.isNotEmpty()) {
-                    item { SectionTitle("热门搜索") }
-                    item {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = shell.calculateBottomPadding() + 20.dp)) {
+            stickyHeader(key = "anchor") {
+                DiscoveryAnchorBar(sections) { key ->
+                    val index = sections.indexOfFirst { it.first == key }
+                    if (index >= 0) scope.launch { listState.animateScrollToItem(index + 2) }
+                }
+            }
+            item(key = "keywords") {
+                Column {
+                    if (data.pending || data.error != null) LoadNotice(data.pending, data.error) { retry++ }
+                    val content = data.data
+                    if (content != null && content.keywords.isNotEmpty()) {
+                        SectionTitle("热门搜索")
                         FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             content.keywords.take(14).forEach { word ->
                                 FilterChip(false, { search(word) }, { Text(word, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.apiHelp(ApiTopic.platform(provider)))
@@ -398,14 +410,19 @@ internal fun DiscoverPage(provider: Provider, model: EngineViewModel, search: (S
                         }
                     }
                 }
-                if (content.charts.isNotEmpty()) {
-                    item { SectionTitle("排行榜") }
-                    items(content.charts.take(30)) { entry -> CatalogRow(entry, open) }
+            }
+            items(sections, key = { it.first }) { (section, title) ->
+                when (section) {
+                    "heart" -> DiscoveryHeartShelf(provider, model, account.user != null)
+                    "charts" -> DiscoveryChartsShelf(provider, model, open)
+                    else -> DiscoveryShelf(provider, section, title, model, open)
                 }
-                if (content.keywords.isEmpty() && content.charts.isEmpty()) {
-                    item { TextButton(onClick = { search("") }, modifier = Modifier.padding(horizontal = 16.dp).apiHelp(ApiTopic.platform(provider))) {
+            }
+            item(key = "search") {
+                if (data.data?.keywords.isNullOrEmpty() && data.data?.charts.isNullOrEmpty()) {
+                    TextButton(onClick = { search("") }, modifier = Modifier.padding(horizontal = 16.dp).apiHelp(ApiTopic.platform(provider))) {
                         Text("搜索${provider.label}")
-                    } }
+                    }
                 }
             }
         }
@@ -444,12 +461,44 @@ internal fun CatalogSearchResults(query: String, provider: Provider, category: C
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun CatalogDetailPage(entry: CatalogEntry, model: EngineViewModel, actions: (Track) -> Unit) {
+internal fun CatalogDetailPage(entry: CatalogEntry, model: EngineViewModel, actions: (Track) -> Unit,
+    login: () -> Unit = {}) {
     var pageLimit by remember(entry) { mutableIntStateOf(1) }
     var retry by remember { mutableIntStateOf(0) }
     val result = Load(entry to pageLimit, retry) { loadPages(pageLimit) { model.detail(entry, it) } }
+    val now by model.now.collectAsStateWithLifecycle()
+    val account by model.account.collectAsStateWithLifecycle()
+    var filter by remember(entry) { mutableStateOf("") }
+    var order by remember(entry) { mutableStateOf(PlaylistViewOrder.ORIGINAL) }
+    var comments by remember(entry) { mutableStateOf(false) }
+    val visibleRows = remember(result.data?.items, filter, order) {
+        presentPlaylist(result.data?.items.orEmpty(), filter, order)
+    }
+    val preparation = rememberLibraryMutation()
+    val playAll = {
+        preparation.run {
+            val all = mutableListOf<Track>()
+            val seen = mutableSetOf<Int>()
+            var offset: Int? = 0
+            while (offset != null) {
+                val current = offset
+                if (!seen.add(current) || all.size >= 10000) throw ApiError(502, "playlist_limit", null, "歌单分页异常或曲目过多")
+                val response = model.detail(entry, current)
+                all.addAll(response.items)
+                offset = response.next
+            }
+            val complete = presentPlaylist(all.distinctBy { it.key }, "", order)
+            if (complete.isNotEmpty()) model.chooseFrom(complete.first(), complete)
+            if (complete.isEmpty()) "暂无可播放曲目" else null
+        }
+    }
+    val commentable = entry.provider == Provider.NETEASE && entry.category == Category.PLAYLIST &&
+        Provider.NETEASE.idPattern.matches(entry.id)
     val shell = LocalShellPadding.current
     val reduced = LocalReducedMotion.current
+    if (comments && commentable) {
+        MusicCommentsSheet(entry.name, 2, entry.id, model, account, login) { comments = false }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wideSplit = maxWidth >= 680.dp
         if (wideSplit) {
@@ -470,14 +519,18 @@ internal fun CatalogDetailPage(entry: CatalogEntry, model: EngineViewModel, acti
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("共 ${page.items.size} 首", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            Text("已加载 ${page.items.size} 首", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            if (commentable) TextButton(onClick = { comments = true }) { Text("评论") }
                             if (page.items.isNotEmpty()) {
-                                Button(onClick = { model.chooseFrom(page.items.first(), page.items) }, shape = CircleShape) {
+                                Button(onClick = playAll, enabled = !preparation.busy, shape = CircleShape) {
                                     Text("播放全部")
                                 }
                             }
                         }
                     }
+                    PlaylistViewControls(filter, { filter = it }, order, { order = it },
+                        result.data?.items?.size ?: 0, result.data?.next == null && !result.pending)
+                    LibraryMutationMessage(preparation) { retry++ }
                 }
                 LazyColumn(
                     Modifier.weight(1f).fillMaxHeight(),
@@ -485,7 +538,10 @@ internal fun CatalogDetailPage(entry: CatalogEntry, model: EngineViewModel, acti
                 ) {
                     if (result.pending || result.error != null) item { LoadNotice(result.pending, result.error) { retry++ } }
                     result.data?.let { page ->
-                        items(page.items) { TrackRow(it, { model.chooseFrom(it, page.items) }, actions) }
+                        itemsIndexed(visibleRows, key = { _, track -> track.key }) { index, track ->
+                            PlaylistSongRow(track, index + 1, now.track?.key == track.key,
+                                { model.chooseFrom(track, visibleRows) }, actions)
+                        }
                         if (page.items.isEmpty()) item { LoadNotice(false, "暂时没有可播放的曲目") }
                         if (page.next != null) item { MoreButton { pageLimit++ } }
                     }
@@ -529,14 +585,25 @@ internal fun CatalogDetailPage(entry: CatalogEntry, model: EngineViewModel, acti
                                 .padding(top = stickyTopPad, start = 16.dp, end = 16.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("共 ${items.size} 首曲目", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { model.chooseFrom(items.first(), items) }) { Text("播放全部") }
+                            Text("已加载 ${items.size} 首曲目", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            if (commentable) TextButton(onClick = { comments = true }) { Text("评论") }
+                            TextButton(onClick = playAll, enabled = !preparation.busy) { Text("播放全部") }
                         }
+                    }
+                }
+                item(key = "controls") {
+                    Column(Modifier.padding(bottom = 8.dp)) {
+                        PlaylistViewControls(filter, { filter = it }, order, { order = it },
+                            items.size, result.data?.next == null && !result.pending)
+                        LibraryMutationMessage(preparation) { retry++ }
                     }
                 }
                 if (result.pending || result.error != null) item { LoadNotice(result.pending, result.error) { retry++ } }
                 result.data?.let { page ->
-                    items(page.items) { TrackRow(it, { model.chooseFrom(it, page.items) }, actions) }
+                    itemsIndexed(visibleRows, key = { _, track -> track.key }) { index, track ->
+                        PlaylistSongRow(track, index + 1, now.track?.key == track.key,
+                            { model.chooseFrom(track, visibleRows) }, actions)
+                    }
                     if (page.items.isEmpty()) item { LoadNotice(false, "暂时没有可播放的曲目") }
                     if (page.next != null) item { MoreButton { pageLimit++ } }
                 }

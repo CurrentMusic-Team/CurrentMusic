@@ -27,6 +27,7 @@ internal data class HomeContent(
     val playlists: List<CatalogEntry> = emptyList()
 )
 internal data class DiscoverContent(val keywords: List<String>, val charts: List<CatalogEntry>)
+internal data class DiscoverySection(val tracks: List<Track> = emptyList(), val entries: List<CatalogEntry> = emptyList())
 internal data class CloudPlaylist(
     val id: String, val name: String, val cover: String, val version: Int?, val description: String,
     val trackCount: Int? = null, val editable: Boolean = false, val shared: Boolean = false,
@@ -146,6 +147,95 @@ internal class BrowseApi(private val api: EngineApi) {
         Provider.BILIBILI, Provider.YTMUSIC -> DiscoverContent(emptyList(), emptyList())
     }
 
+    /** One discover shelf. Keys mirror the web client sections; unknown keys or platforms return an empty shelf. */
+    suspend fun discoverSection(provider: Provider, key: String): DiscoverySection {
+        if (key == "charts") return DiscoverySection(entries = discover(provider).charts)
+        if (provider == Provider.KUGOU) {
+            val category = if (key == "artists") Category.ARTIST else Category.PLAYLIST
+            val operation = when (key) {
+                "new" -> "discover.new.songs"
+                "artists" -> "discover.artists"
+                else -> "discover.playlists"
+            }
+            val result = kugou(operation, json("limit" to 12))
+            return if (key == "new") DiscoverySection(tracks = tracks(provider, result.rows("items")))
+            else DiscoverySection(entries = entries(provider, category, result.rows("items")))
+        }
+        if (provider == Provider.QQ) {
+            val content = home(provider, null)
+            return if (key == "new") DiscoverySection(tracks = content.forYou) else DiscoverySection(entries = content.playlists)
+        }
+        if (provider != Provider.NETEASE) return DiscoverySection()
+        val path = when (key) {
+            "banner" -> "/banner"
+            "new" -> "/personalized/newsong"
+            "playlists" -> "/personalized"
+            "private" -> "/personalized/privatecontent"
+            "styles" -> "/style/list"
+            "premium" -> "/top/playlist/highquality"
+            "albums" -> "/top/album"
+            "mv" -> "/top/mv"
+            "artists" -> "/toplist/artist"
+            else -> return DiscoverySection()
+        }
+        val result = api.request("/ncm$path", mapOf("limit" to "12"))
+        return when (key) {
+            "new" -> DiscoverySection(tracks = tracks(provider, result.rows("result").map { it.optJSONObject("song") ?: it }))
+            "playlists" -> DiscoverySection(entries = entries(provider, Category.PLAYLIST, result.rows("result")))
+            "premium" -> DiscoverySection(entries = entries(provider, Category.PLAYLIST, result.rows("playlists")))
+            "albums" -> DiscoverySection(entries = entries(provider, Category.ALBUM,
+                result.rows("weekData").ifEmpty { result.rows("monthData") }.take(12)))
+            "artists" -> DiscoverySection(entries = entries(provider, Category.ARTIST,
+                result.optJSONObject("list")?.rows("artists")?.take(12)))
+            "styles" -> DiscoverySection(entries = result.rows("data").filter { it.optInt("level", 1) == 1 }.take(18)
+                .mapNotNull { row ->
+                    val id = row.value("tagId")
+                    val name = row.value("tagName")
+                    if (!id.matches(Regex("[1-9][0-9]{0,18}")) || name.isBlank()) null
+                    else CatalogEntry(provider, Category.PLAYLIST, "style:$id", name, "", "曲风精选")
+                })
+            "banner" -> DiscoverySection(entries = result.rows("banners").mapNotNull { row ->
+                val kind = when (row.optInt("targetType")) {
+                    1 -> Category.SONG
+                    10 -> Category.ALBUM
+                    1000 -> Category.PLAYLIST
+                    else -> null
+                }
+                val id = row.value("targetId")
+                if (kind == null || !Provider.NETEASE.idPattern.matches(id)) null
+                else CatalogEntry(provider, kind, id, row.value("typeTitle").ifBlank { "精选推荐" },
+                    httpsArtwork(row.value("imageUrl")), "网易云音乐")
+            }.distinctBy { it.category to it.id })
+            // Display-only shelves: the app has no MV page and private content has no stable in-app route.
+            "private", "mv" -> DiscoverySection(entries = result.rows(if (key == "mv") "data" else "result")
+                .mapNotNull { row ->
+                    val id = row.value("id")
+                    val name = row.value("name").ifBlank { row.value("title") }
+                    if (!id.matches(Regex("[1-9][0-9]{0,18}")) || name.isBlank()) null
+                    else CatalogEntry(provider, Category.PLAYLIST, "display:$key:$id", name,
+                        httpsArtwork(row.value("sPicUrl").ifBlank { row.value("picUrl") }.ifBlank { row.value("cover") }),
+                        row.value("copywriter").ifBlank { row.value("artistName") })
+                }.distinctBy { it.id })
+            else -> DiscoverySection()
+        }
+    }
+
+    /** NetEase chart groups for the discover shelf tabs: all charts first, then the server's grouped lists. */
+    suspend fun chartTabs(): List<Pair<String, List<CatalogEntry>>> {
+        val all = optional { api.request("/ncm/toplist") }?.rows("list").orEmpty()
+        val groups = optional { api.request("/ncm/toplist/detail/v2") }?.rows("data").orEmpty()
+        val tabs = mutableListOf<Pair<String, List<CatalogEntry>>>()
+        val allEntries = entries(Provider.NETEASE, Category.PLAYLIST, all)
+        if (allEntries.isNotEmpty()) tabs += "全部榜单" to allEntries
+        groups.forEach { group ->
+            val name = group.value("name")
+            val list = entries(Provider.NETEASE, Category.PLAYLIST, group.rows("list"))
+            if (name.isNotBlank() && list.isNotEmpty()) tabs += name to list
+        }
+        if (tabs.isEmpty()) throw ApiError(502, "charts", null, "榜单暂不可用")
+        return tabs
+    }
+
     suspend fun suggestions(provider: Provider, input: String): List<String> = when (provider) {
         Provider.NETEASE -> api.request("/ncm/search/suggest", mapOf("keywords" to input, "type" to "mobile"))
             .optJSONObject("result")?.rows("allMatch").orEmpty().map { it.value("keyword") }.filter(String::isNotBlank)
@@ -172,6 +262,19 @@ internal class BrowseApi(private val api: EngineApi) {
     }
 
     suspend fun detail(entry: CatalogEntry, offset: Int): Page<Track> {
+        if (entry.provider == Provider.NETEASE && entry.category == Category.SONG) {
+            val result = api.request("/ncm/song/detail", mapOf("ids" to entry.id))
+            return Page(tracks(entry.provider, result.rows("songs")), null)
+        }
+        if (entry.provider == Provider.NETEASE && entry.id.startsWith("style:")) {
+            val tag = entry.id.removePrefix("style:")
+            // The gateway echoes the requested cursor, so paging advances by the returned page size.
+            val data = api.request("/ncm/style/song", mapOf("tagId" to tag, "size" to "50", "cursor" to "$offset"))
+                .optJSONObject("data") ?: return Page(emptyList(), null)
+            val found = tracks(entry.provider, data.rows("songs"))
+            val more = data.optJSONObject("page")?.optBoolean("more") == true
+            return Page(found, if (more && found.isNotEmpty() && offset < 5000) offset + found.size else null)
+        }
         if (entry.provider == Provider.QQ && entry.id.startsWith("toplist:")) {
             val toplistId = entry.id.removePrefix("toplist:")
             val result = api.request("/qqmusic/native/recommend/toplist",

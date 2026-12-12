@@ -8,16 +8,19 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextPaint
 import android.text.TextUtils
@@ -32,6 +35,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
+import androidx.compose.ui.graphics.toArgb
 import coil.ImageLoader
 import coil.request.ImageRequest
 import kotlinx.coroutines.CoroutineScope
@@ -61,16 +65,14 @@ internal fun openOverlayPermissionSettings(context: Context) {
         val detailsIntent = Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.parse("package:${context.packageName}")
-        ).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
+        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
         runCatching { context.startActivity(detailsIntent) }
     }
 }
 
 /**
- * System-level rounded capsule desktop lyrics overlay showing active cover art, lyric line,
- * optional translation, playback progress bar, real-time audio spectrum bars, and quick controls.
+ * Island-style desktop lyrics overlay: cover, current line plus translation or next line, progress,
+ * spectrum bars and the same audio-reactive glow envelope the player page uses.
  */
 internal class DesktopLyricsOverlay(
     private val app: Application,
@@ -78,6 +80,7 @@ internal class DesktopLyricsOverlay(
 ) {
     private val windowManager = app.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val prefs = app.getSharedPreferences("engine_style", Context.MODE_PRIVATE)
+    private val appearance = DesktopLyricsPreferences(app)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val imageLoader by lazy { ImageLoader(app) }
 
@@ -88,8 +91,9 @@ internal class DesktopLyricsOverlay(
 
     private var lastLoadedUrl: String? = null
     private var coverBitmap: Bitmap? = null
-    private val audioSample = AudioVisualSample()
+    private val envelope = GlowEnvelope()
     private var attachedLocked = false
+    private var lastFrameAt = 0L
 
     fun sync(
         enabled: Boolean,
@@ -115,14 +119,24 @@ internal class DesktopLyricsOverlay(
         updateCover(now.track?.artwork.orEmpty())
         container.canvasView.showTranslation = showTranslation
         container.updatePlayPauseIcon(now.playing || now.wantsPlay)
+        applyGeometry(container, params)
         refreshSnapshot(now, lyrics)
+    }
+
+    private fun applyGeometry(container: CapsuleContainer, params: WindowManager.LayoutParams) {
+        val metrics = app.resources.displayMetrics
+        val density = metrics.density
+        val maxY = (metrics.heightPixels - container.height).coerceAtLeast(0)
+        appearance.vertical?.let { params.y = (maxY * it).toInt() }
+        params.alpha = appearance.opacity
+        runCatching { windowManager.updateViewLayout(container, params) }
     }
 
     private fun ensureAttached(locked: Boolean) {
         if (rootView != null) return
         val metrics = app.resources.displayMetrics
         val density = metrics.density
-        val maxWidth = min(metrics.widthPixels - (24f * density).toInt(), (372f * density).toInt())
+        val maxWidth = min(metrics.widthPixels - (24f * density).toInt(), (480f * density).toInt())
         val defaultX = ((metrics.widthPixels - maxWidth) / 2).coerceAtLeast(0)
         val defaultY = (96f * density).toInt()
         val savedX = prefs.getInt(PREF_X, defaultX)
@@ -141,6 +155,7 @@ internal class DesktopLyricsOverlay(
             gravity = Gravity.TOP or Gravity.START
             x = savedX
             y = savedY
+            alpha = appearance.opacity
         }
 
         val container = CapsuleContainer(app)
@@ -162,33 +177,45 @@ internal class DesktopLyricsOverlay(
         tickJob = null
         hideControlsJob?.cancel()
         hideControlsJob = null
-        rootView?.let { view ->
-            runCatching { windowManager.removeViewImmediate(view) }
-        }
+        rootView?.let { view -> runCatching { windowManager.removeViewImmediate(view) } }
         rootView = null
         windowParams = null
+        lastFrameAt = 0L
+        envelope.reset()
     }
 
     private fun buildFlags(locked: Boolean): Int {
         var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-        if (locked) {
-            flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        }
+        if (locked) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         return flags
     }
 
     private fun startTickLoop() {
         tickJob?.cancel()
         tickJob = scope.launch {
+            val power = app.getSystemService(Context.POWER_SERVICE) as PowerManager
             while (isActive) {
+                if (!power.isInteractive) {
+                    delay(500L)
+                    continue
+                }
                 val now = runtime.now.value
                 val lyrics = runtime.currentLyrics.value
-                refreshSnapshot(now, lyrics)
                 val reduced = !ValueAnimator.areAnimatorsEnabled()
-                val activeEnergy = !reduced && runtime.spectrumProcessor.sampleAtPlayhead(audioSample, now.playing) &&
-                    (audioSample.loudness > 0.02f || audioSample.bands.any { it > 0.015f })
-                delay(if (!reduced && (now.playing || activeEnergy)) 33L else 220L)
+                val frameAt = SystemClock.elapsedRealtime()
+                val dt = if (lastFrameAt == 0L) 0.033f
+                else ((frameAt - lastFrameAt) / 1000f).coerceIn(0.001f, 0.05f)
+                lastFrameAt = frameAt
+                val active = !reduced && (now.playing || envelope.loudness > 0.01f || envelope.beatPos > 0.01f)
+                if (reduced) {
+                    envelope.reset()
+                    envelope.activeFactor = if (now.playing) 0.55f else 0f
+                } else {
+                    envelope.advance(dt, 0.75f, now.playing, false, runtime.spectrumProcessor, 1f)
+                }
+                refreshSnapshot(now, lyrics)
+                delay(if (active) 33L else 220L)
             }
         }
     }
@@ -197,18 +224,13 @@ internal class DesktopLyricsOverlay(
         val view = rootView?.canvasView ?: return
         val track = now.track
         if (track == null) {
-            view.setSnapshot(
-                primary = "",
-                secondary = "",
-                progress = 0f,
-                playing = false,
-                bands = FloatArray(SpectrumAudioProcessor.BAND_COUNT)
-            )
+            view.setSnapshot("", "", 0f, false, false)
             return
         }
-        val pos = runtime.currentPlaybackPositionMs()
+        val rawPos = runtime.currentPlaybackPositionMs()
+        val pos = rawPos + appearance.offset
         val duration = now.duration.coerceAtLeast(track.durationMs).coerceAtLeast(0L)
-        val progress = if (duration > 0L) (pos.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
+        val progress = if (duration > 0L) (rawPos.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
 
         val lines = lyrics?.lines.orEmpty()
         var primaryText = track.title
@@ -221,28 +243,17 @@ internal class DesktopLyricsOverlay(
             if (idx >= 0) {
                 val line = lines[idx]
                 primaryText = line.text.ifBlank { track.title }
-                secondaryText = if (view.showTranslation && line.translation.isNotBlank()) {
-                    line.translation
-                } else {
-                    "${track.title} · ${track.artist.ifBlank { track.provider.label }}"
+                secondaryText = when {
+                    view.showTranslation && line.translation.isNotBlank() -> line.translation
+                    idx + 1 < lines.size && lines[idx + 1].text.isNotBlank() -> lines[idx + 1].text
+                    else -> "${track.title} · ${track.artist.ifBlank { track.provider.label }}"
                 }
             } else {
-                val first = lines.first()
                 primaryText = track.title
-                secondaryText = if (first.text.isNotBlank()) first.text else track.artist
+                secondaryText = lines.first().text.ifBlank { track.artist }
             }
         }
-
-        val reduced = !ValueAnimator.areAnimatorsEnabled()
-        val hasAudio = !reduced && now.playing && runtime.spectrumProcessor.sampleAtPlayhead(audioSample, playingHint = true)
-        if (!hasAudio) audioSample.clear()
-        view.setSnapshot(
-            primary = primaryText,
-            secondary = secondaryText,
-            progress = progress,
-            playing = !reduced && now.playing,
-            bands = audioSample.bands
-        )
+        view.setSnapshot(primaryText, secondaryText, progress, now.playing, appearance.glow)
     }
 
     private fun findActiveLine(lines: List<LyricLine>, timeMs: Long): Int {
@@ -304,19 +315,20 @@ internal class DesktopLyricsOverlay(
         val controlsBar: LinearLayout
         private val playPauseButton: ImageButton
         private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+        private val swipeThreshold = 32f * resources.displayMetrics.density
         private var downRawX = 0f
         private var downRawY = 0f
+        private var downX = 0f
+        private var downY = 0f
         private var startX = 0
         private var startY = 0
         private var dragging = false
+        private var swiping = false
 
         init {
             clipToPadding = false
             clipChildren = false
-            addView(
-                canvasView,
-                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-            )
+            addView(canvasView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
             controlsBar = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -345,11 +357,10 @@ internal class DesktopLyricsOverlay(
                     scaleType = ImageView.ScaleType.CENTER_INSIDE
                     val p = dp(6)
                     setPadding(p, p, p, p)
-                    val lp = LinearLayout.LayoutParams(dp(30), dp(30)).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply {
                         marginStart = dp(4)
                         marginEnd = dp(4)
                     }
-                    layoutParams = lp
                     setOnClickListener {
                         setControlsVisible(true)
                         onClick()
@@ -359,9 +370,7 @@ internal class DesktopLyricsOverlay(
             val prevBtn = makeActionButton(R.drawable.ic_previous, "上一首") { runtime.move(-1, true) }
             playPauseButton = makeActionButton(R.drawable.ic_pause, "播放或暂停") { runtime.toggle() }
             val nextBtn = makeActionButton(R.drawable.ic_next, "下一首") { runtime.move(1, true) }
-            val lockBtn = makeActionButton(R.drawable.ic_shield, "锁定触摸穿透") {
-                runtime.setDesktopLyricsLocked(true)
-            }
+            val lockBtn = makeActionButton(R.drawable.ic_shield, "锁定触摸穿透") { runtime.setDesktopLyricsLocked(true) }
             val openBtn = makeActionButton(R.drawable.ic_maximize, "打开播放器") {
                 setControlsVisible(false)
                 val intent = Intent(app, MainActivity::class.java).apply {
@@ -369,9 +378,7 @@ internal class DesktopLyricsOverlay(
                 }
                 runCatching { app.startActivity(intent) }
             }
-            val closeBtn = makeActionButton(R.drawable.ic_clear, "关闭桌面歌词") {
-                runtime.setDesktopLyricsEnabled(false)
-            }
+            val closeBtn = makeActionButton(R.drawable.ic_clear, "关闭桌面歌词") { runtime.setDesktopLyricsEnabled(false) }
 
             controlsBar.addView(prevBtn)
             controlsBar.addView(playPauseButton)
@@ -397,16 +404,24 @@ internal class DesktopLyricsOverlay(
                 MotionEvent.ACTION_DOWN -> {
                     downRawX = ev.rawX
                     downRawY = ev.rawY
+                    downX = ev.x
+                    downY = ev.y
                     val lp = windowParams
                     startX = lp?.x ?: 0
                     startY = lp?.y ?: 0
                     dragging = false
+                    swiping = false
+                    return false
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (abs(ev.rawX - downRawX) > touchSlop || abs(ev.rawY - downRawY) > touchSlop) {
-                        dragging = true
-                        return true
+                    if (!dragging && !swiping) {
+                        val dx = ev.rawX - downRawX
+                        val dy = ev.rawY - downRawY
+                        if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
+                            if (abs(dx) > abs(dy) * 1.25f) swiping = true else dragging = true
+                        }
                     }
+                    return dragging || swiping
                 }
             }
             return super.onInterceptTouchEvent(ev)
@@ -419,16 +434,19 @@ internal class DesktopLyricsOverlay(
                 MotionEvent.ACTION_DOWN -> {
                     downRawX = event.rawX
                     downRawY = event.rawY
+                    downX = event.x
+                    downY = event.y
                     startX = lp.x
                     startY = lp.y
                     dragging = false
+                    swiping = false
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - downRawX).toInt()
                     val dy = (event.rawY - downRawY).toInt()
-                    if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
-                        dragging = true
+                    if (!dragging && !swiping && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                        if (abs(dx) > abs(dy) * 1.25f) swiping = true else dragging = true
                     }
                     if (dragging) {
                         val metrics = app.resources.displayMetrics
@@ -441,16 +459,27 @@ internal class DesktopLyricsOverlay(
                     return true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (dragging) {
-                        prefs.edit().putInt(PREF_X, lp.x).putInt(PREF_Y, lp.y).apply()
-                    } else {
-                        setControlsVisible(controlsBar.visibility != View.VISIBLE)
+                    when {
+                        swiping -> {
+                            val dx = event.rawX - downRawX
+                            if (abs(dx) >= swipeThreshold) runtime.move(if (dx < 0f) 1 else -1, true)
+                        }
+                        !dragging -> {
+                            if (canvasView.isCoverTap(downX, downY)) runtime.toggle()
+                            else setControlsVisible(controlsBar.visibility != View.VISIBLE)
+                        }
+                        else -> {
+                            prefs.edit().putInt(PREF_X, lp.x).putInt(PREF_Y, lp.y).apply()
+                            appearance.vertical = null
+                        }
                     }
                     dragging = false
+                    swiping = false
                     return true
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     dragging = false
+                    swiping = false
                     return true
                 }
             }
@@ -469,15 +498,24 @@ internal class DesktopLyricsOverlay(
         private var secondaryText: String = ""
         private var progressRatio: Float = 0f
         private var isPlaying: Boolean = false
-        private val targetBands = FloatArray(10)
-        private val visualBands = FloatArray(10)
+        private var glowEnabled: Boolean = true
         private var coverBmp: Bitmap? = null
         private var coverShader: BitmapShader? = null
         private val shaderMatrix = Matrix()
         private val musicPlaceholder = ContextCompat.getDrawable(context, R.drawable.ic_music)
+        private var palettePrimary = 0xFF4C80FF.toInt()
+        private var paletteSecondary = 0xFF8B5CF6.toInt()
+
+        private val capsuleRect = RectF()
+        private val capsulePath = Path()
+        private val polarPath = Path()
+        private val coverRect = RectF()
+        private val progressTrackRect = RectF()
+        private val progressFillRect = RectF()
+        private val barRect = RectF()
 
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xDC131722.toInt()
+            color = 0xE6131722.toInt()
             style = Paint.Style.FILL
         }
         private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -485,6 +523,7 @@ internal class DesktopLyricsOverlay(
             style = Paint.Style.STROKE
             strokeWidth = 1f * density
         }
+        private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val coverFallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF232B3B.toInt()
             style = Paint.Style.FILL
@@ -497,13 +536,11 @@ internal class DesktopLyricsOverlay(
         }
         private val primaryPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFF8FAFC.toInt()
-            textSize = 14.5f * scaledDensity
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             setShadowLayer(2f * density, 0f, 1f * density, 0x66000000)
         }
         private val secondaryPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xBFCBD5E1.toInt()
-            textSize = 11.5f * scaledDensity
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         }
         private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -517,47 +554,35 @@ internal class DesktopLyricsOverlay(
             style = Paint.Style.FILL
         }
 
-        private val capsuleRect = RectF()
-        private val progressTrackRect = RectF()
-        private val progressFillRect = RectF()
-        private val barRect = RectF()
-
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val desiredWidth = MeasureSpec.getSize(widthMeasureSpec)
-            val desiredHeight = (74f * density).toInt()
+            val font = appearance.fontSize
+            val desiredHeight = ((font * 2.6f + 30f) * density).toInt().coerceIn((58f * density).toInt(), (104f * density).toInt())
             setMeasuredDimension(desiredWidth, desiredHeight)
         }
 
         fun setCoverBitmap(bitmap: Bitmap?) {
             coverBmp = bitmap
-            coverShader = bitmap?.let {
-                BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            coverShader = bitmap?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
+            if (bitmap != null) {
+                extractMeshColors(bitmap)?.let { (primary, secondary) ->
+                    palettePrimary = liftGlowColor(primary).toArgb()
+                    paletteSecondary = liftGlowColor(secondary).toArgb()
+                }
             }
             invalidate()
         }
 
-        fun setSnapshot(
-            primary: String,
-            secondary: String,
-            progress: Float,
-            playing: Boolean,
-            bands: FloatArray
-        ) {
+        fun setSnapshot(primary: String, secondary: String, progress: Float, playing: Boolean, glow: Boolean) {
             primaryText = primary
             secondaryText = secondary
             progressRatio = progress
             isPlaying = playing
-
-            // Downsample 12 FFT bands smoothly into 10 visual capsule bars
-            for (i in 0 until 10) {
-                val srcIdx = (i * bands.size) / 10
-                val raw = bands.getOrElse(srcIdx) { 0f }
-                targetBands[i] = if (playing) max(0.08f, raw) else 0.08f
-                val step = if (targetBands[i] > visualBands[i]) 0.45f else 0.22f
-                visualBands[i] += (targetBands[i] - visualBands[i]) * step
-            }
+            glowEnabled = glow
             invalidate()
         }
+
+        fun isCoverTap(x: Float, y: Float): Boolean = coverRect.contains(x, y)
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -565,25 +590,39 @@ internal class DesktopLyricsOverlay(
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
 
-            val inset = 1f * density
-            val radius = min(h / 2f, 28f * density)
-            capsuleRect.set(inset, inset, w - inset, h - inset)
-            canvas.drawRoundRect(capsuleRect, radius, radius, bgPaint)
-            canvas.drawRoundRect(capsuleRect, radius, radius, borderPaint)
+            val font = appearance.fontSize
+            primaryPaint.textSize = font * scaledDensity
+            secondaryPaint.textSize = (font - 3f).coerceAtLeast(11f) * scaledDensity
 
-            // Circular cover on left
-            val coverSize = 46f * density
-            val coverLeft = 14f * density
-            val coverCenterX = coverLeft + coverSize / 2f
+            val coverSize = min(h - 28f * density, 46f * density)
+            val spectrumWidth = 30f * density
+            val padH = 14f * density
+            val gap = 12f * density
+            val textWidth = max(primaryPaint.measureText(primaryText), secondaryPaint.measureText(secondaryText))
+            val contentWidth = padH + coverSize + gap + textWidth + gap + spectrumWidth + padH
+            val pillWidth = min(w, max(contentWidth, 220f * density))
+            val left = (w - pillWidth) / 2f
+            val inset = 1f * density
+            capsuleRect.set(left + inset, inset, left + pillWidth - inset, h - inset)
+            val radius = min(capsuleRect.height() / 2f, 28f * density)
+            capsulePath.reset()
+            capsulePath.addRoundRect(capsuleRect, radius, radius, Path.Direction.CW)
+            canvas.drawPath(capsulePath, bgPaint)
+
+            // Audio-reactive glow, clipped to the island outline and driven by the shared envelope.
+            if (glowEnabled) drawGlow(canvas)
+
+            val coverCenterX = capsuleRect.left + padH + coverSize / 2f
             val coverCenterY = h / 2f
             val coverRadius = coverSize / 2f
-
+            coverRect.set(coverCenterX - coverRadius, coverCenterY - coverRadius,
+                coverCenterX + coverRadius, coverCenterY + coverRadius)
             val shader = coverShader
             val bmp = coverBmp
             if (shader != null && bmp != null && bmp.width > 0 && bmp.height > 0) {
                 val scale = max(coverSize / bmp.width.toFloat(), coverSize / bmp.height.toFloat())
-                val dx = coverLeft + (coverSize - bmp.width * scale) / 2f
-                val dy = (coverCenterY - coverRadius) + (coverSize - bmp.height * scale) / 2f
+                val dx = coverRect.left + (coverSize - bmp.width * scale) / 2f
+                val dy = coverRect.top + (coverSize - bmp.height * scale) / 2f
                 shaderMatrix.reset()
                 shaderMatrix.setScale(scale, scale)
                 shaderMatrix.postTranslate(dx, dy)
@@ -594,99 +633,146 @@ internal class DesktopLyricsOverlay(
                 canvas.drawCircle(coverCenterX, coverCenterY, coverRadius, coverFallbackPaint)
                 musicPlaceholder?.let { icon ->
                     val iconHalf = (11f * density).toInt()
-                    icon.setBounds(
-                        coverCenterX.toInt() - iconHalf,
-                        coverCenterY.toInt() - iconHalf,
-                        coverCenterX.toInt() + iconHalf,
-                        coverCenterY.toInt() + iconHalf
-                    )
+                    icon.setBounds(coverCenterX.toInt() - iconHalf, coverCenterY.toInt() - iconHalf,
+                        coverCenterX.toInt() + iconHalf, coverCenterY.toInt() + iconHalf)
                     icon.setTint(0xFF94A3B8.toInt())
                     icon.draw(canvas)
                 }
             }
             canvas.drawCircle(coverCenterX, coverCenterY, coverRadius, coverRimPaint)
 
-            // Right-side 10-bar real-time spectrum
-            val spectrumWidth = 42f * density
-            val spectrumRight = w - 16f * density
+            val textLeft = coverRect.right + gap
+            val spectrumRight = capsuleRect.right - padH
             val spectrumLeft = spectrumRight - spectrumWidth
-            val spectrumCenterY = h / 2f
-            val barCount = 10
+            val textRight = spectrumLeft - gap
+            val availableWidth = (textRight - textLeft).coerceAtLeast(24f * density)
+            val mainLine = TextUtils.ellipsize(primaryText.ifBlank { "OpenCM" }, primaryPaint, availableWidth,
+                TextUtils.TruncateAt.END).toString()
+            val subLine = TextUtils.ellipsize(secondaryText, secondaryPaint, availableWidth,
+                TextUtils.TruncateAt.END).toString()
+            val hasSub = subLine.isNotBlank()
+            val lineHeight = primaryPaint.textSize * 1.24f
+            val blockHeight = if (hasSub) lineHeight + secondaryPaint.textSize * 1.3f else lineHeight
+            val primaryY = h / 2f - blockHeight / 2f + primaryPaint.textSize * 0.88f
+            canvas.drawText(mainLine, textLeft, primaryY, primaryPaint)
+            if (hasSub) canvas.drawText(subLine, textLeft, primaryY + secondaryPaint.textSize * 1.32f, secondaryPaint)
+
+            val progressHeight = 3f * density
+            val progressTop = h - 12f * density
+            progressTrackRect.set(textLeft, progressTop, textRight, progressTop + progressHeight)
+            canvas.drawRoundRect(progressTrackRect, progressHeight / 2f, progressHeight / 2f, trackPaint)
+            if (progressRatio > 0.002f) {
+                progressFillRect.set(textLeft, progressTop, textLeft + availableWidth * progressRatio, progressTop + progressHeight)
+                progressPaint.shader = android.graphics.LinearGradient(textLeft, progressTop, textRight, progressTop,
+                    0xFF6EB5FF.toInt(), 0xFFA78BFA.toInt(), Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(progressFillRect, progressHeight / 2f, progressHeight / 2f, progressPaint)
+            }
+
+            val barCount = 8
             val barGap = 1.6f * density
             val barWidth = (spectrumWidth - barGap * (barCount - 1)) / barCount
-            val maxBarHeight = 30f * density
-            val minBarHeight = 4f * density
-
+            val maxBarHeight = min(h * 0.42f, 30f * density)
+            val minBarHeight = 3f * density
             for (i in 0 until barCount) {
-                val level = visualBands[i].coerceIn(0f, 1f)
+                val band = envelope.smoothedBands[(i * SpectrumAudioProcessor.BAND_COUNT / barCount)
+                    .coerceAtMost(SpectrumAudioProcessor.BAND_COUNT - 1)]
+                val level = band.coerceIn(0f, 1f)
                 val barH = minBarHeight + (maxBarHeight - minBarHeight) * level
-                val left = spectrumLeft + i * (barWidth + barGap)
-                val top = spectrumCenterY - barH / 2f
-                val bottom = spectrumCenterY + barH / 2f
-                barRect.set(left, top, left + barWidth, bottom)
-                val blend = i / (barCount - 1f)
-                val baseColor = ColorUtils.blendARGB(0xFF6EB5FF.toInt(), 0xFFC084FC.toInt(), blend)
+                val barLeft = spectrumLeft + i * (barWidth + barGap)
+                barRect.set(barLeft, coverCenterY - barH / 2f, barLeft + barWidth, coverCenterY + barH / 2f)
+                val baseColor = ColorUtils.blendARGB(palettePrimary, paletteSecondary, i / (barCount - 1f))
                 barPaint.color = if (isPlaying) {
                     ColorUtils.setAlphaComponent(baseColor, (150 + (level * 105).toInt()).coerceIn(140, 255))
-                } else {
-                    0x5594A3B8
-                }
-                val capRadius = barWidth / 2f
-                canvas.drawRoundRect(barRect, capRadius, capRadius, barPaint)
+                } else 0x5594A3B8
+                canvas.drawRoundRect(barRect, barWidth / 2f, barWidth / 2f, barPaint)
             }
 
-            // Center text & progress bar
-            val textLeft = coverLeft + coverSize + 12f * density
-            val textRight = spectrumLeft - 12f * density
-            val availableWidth = (textRight - textLeft).coerceAtLeast(24f * density)
-
-            val mainLine = TextUtils.ellipsize(
-                primaryText.ifBlank { "OpenCM" },
-                primaryPaint,
-                availableWidth,
-                TextUtils.TruncateAt.END
-            ).toString()
-
-            val subLine = TextUtils.ellipsize(
-                secondaryText,
-                secondaryPaint,
-                availableWidth,
-                TextUtils.TruncateAt.END
-            ).toString()
-
-            val hasSub = subLine.isNotBlank()
-            val primaryY = if (hasSub) 29f * density else 37f * density
-            canvas.drawText(mainLine, textLeft, primaryY, primaryPaint)
-            if (hasSub) {
-                canvas.drawText(subLine, textLeft, 47f * density, secondaryPaint)
-            }
-
-            // Slim bottom progress bar inside text column
-            val progressTop = if (hasSub) 57f * density else 52f * density
-            val progressHeight = 3f * density
-            progressTrackRect.set(textLeft, progressTop, textRight, progressTop + progressHeight)
-            val trackRadius = progressHeight / 2f
-            canvas.drawRoundRect(progressTrackRect, trackRadius, trackRadius, trackPaint)
-
-            if (progressRatio > 0.002f) {
-                val fillEnd = textLeft + availableWidth * progressRatio
-                progressFillRect.set(textLeft, progressTop, fillEnd, progressTop + progressHeight)
-                progressPaint.shader = LinearGradient(
-                    textLeft,
-                    progressTop,
-                    textRight,
-                    progressTop,
-                    0xFF6EB5FF.toInt(),
-                    0xFFA78BFA.toInt(),
-                    Shader.TileMode.CLAMP
-                )
-                canvas.drawRoundRect(progressFillRect, trackRadius, trackRadius, progressPaint)
-            }
+            canvas.drawPath(capsulePath, borderPaint)
         }
+
+        private fun drawGlow(canvas: Canvas) {
+            val strength = appearance.glowStrength
+            val active = envelope.activeFactor
+            if (active <= 0.01f) return
+            val minDim = capsuleRect.height()
+            val centerX = capsuleRect.centerX()
+            val centerY = capsuleRect.centerY()
+            val width = capsuleRect.width()
+            canvas.save()
+            canvas.clipPath(capsulePath)
+            // 1. Breathing halo pool that follows loudness and the beat spring.
+            val haloStrength = ((0.10f + envelope.glowLuma * 0.44f) * strength * active).coerceIn(0f, 0.6f)
+            drawPool(canvas, palettePrimary, centerX, centerY, width * 0.46f, minDim * (0.86f + envelope.loudness * 0.22f), haloStrength)
+            val angle = envelope.orbitPhase * (Math.PI * 2.0)
+            val orbit = minDim * (0.12f + envelope.mid * 0.25f)
+            drawPool(canvas, paletteSecondary,
+                centerX + kotlin.math.cos(angle).toFloat() * orbit,
+                centerY + kotlin.math.sin(angle).toFloat() * orbit * 0.4f,
+                width * 0.40f, minDim * (0.70f + envelope.beatPos * 0.2f),
+                ((0.06f + envelope.glowLuma * 0.26f + envelope.mid * 0.10f) * strength * active).coerceIn(0f, 0.5f))
+            // 2. Polar spectrum aura from the same smoothed bands as the player page.
+            if (envelope.loudness > 0.01f || envelope.subBass > 0.01f || envelope.glowLuma > 0.01f) {
+                val maxPolarR = envelope.outerPolar(centerX, centerY, minDim, 0.5f, angle)
+                polarPath.reset()
+                buildClosedCatmullRomNative(envelope.polarX, envelope.polarY, POLAR_POINTS, polarPath)
+                glowPaint.shader = RadialGradient(centerX, centerY, maxPolarR.coerceAtLeast(1f),
+                    intArrayOf(withAlpha(paletteSecondary, 0.30f * strength * active),
+                        withAlpha(palettePrimary, 0.22f * strength * active), 0x00000000),
+                    floatArrayOf(0f, 0.62f, 1f), Shader.TileMode.CLAMP)
+                canvas.drawPath(polarPath, glowPaint)
+            }
+            // 3. Beat waves travelling outward from the island centre.
+            for (i in envelope.waveProgress.indices) {
+                val raw = envelope.waveProgress[i]
+                if (raw <= 0f) continue
+                val eased = 1f - (1f - raw) * (1f - raw)
+                val fadeIn = (raw / 0.18f).coerceIn(0f, 1f)
+                val fadeOut = (1f - raw) * (1f - raw)
+                val waveA = (fadeIn * fadeOut * envelope.waveStrength[i] * 0.34f * strength * active).coerceIn(0f, 0.45f)
+                if (waveA <= 0.004f) continue
+                val waveColor = ColorUtils.blendARGB(palettePrimary, paletteSecondary, envelope.waveHueMix[i])
+                drawPool(canvas, waveColor, centerX, centerY,
+                    width * (0.30f + eased * 0.28f), minDim * (0.9f + eased * 0.7f), waveA)
+            }
+            canvas.restore()
+        }
+
+        private fun drawPool(canvas: Canvas, color: Int, x: Float, y: Float, width: Float, height: Float, alpha: Float) {
+            if (alpha <= 0.004f) return
+            glowPaint.shader = RadialGradient(0f, 0f, 1f,
+                intArrayOf(withAlpha(color, alpha), withAlpha(color, alpha * 0.55f), 0x00000000),
+                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+            canvas.save()
+            canvas.translate(x, y)
+            canvas.scale(max(width, 1f), max(height, 1f))
+            canvas.drawCircle(0f, 0f, 1f, glowPaint)
+            canvas.restore()
+        }
+
+        private fun withAlpha(color: Int, alpha: Float): Int =
+            ColorUtils.setAlphaComponent(color, (alpha.coerceIn(0f, 1f) * 255).toInt())
     }
 
     private companion object {
         const val PREF_X = "desktop_lyrics_x"
         const val PREF_Y = "desktop_lyrics_y"
     }
+}
+
+private fun buildClosedCatmullRomNative(xs: FloatArray, ys: FloatArray, count: Int, out: Path) {
+    out.reset()
+    if (count < 3) return
+    out.moveTo(xs[0], ys[0])
+    for (i in 0 until count) {
+        val p0 = (i - 1 + count) % count
+        val p1 = i
+        val p2 = (i + 1) % count
+        val p3 = (i + 2) % count
+        val c1x = xs[p1] + (xs[p2] - xs[p0]) / 6f
+        val c1y = ys[p1] + (ys[p2] - ys[p0]) / 6f
+        val c2x = xs[p2] - (xs[p3] - xs[p1]) / 6f
+        val c2y = ys[p2] - (ys[p3] - ys[p1]) / 6f
+        out.cubicTo(c1x, c1y, c2x, c2y, xs[p2], ys[p2])
+    }
+    out.close()
 }

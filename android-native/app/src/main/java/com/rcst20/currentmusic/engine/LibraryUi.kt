@@ -125,6 +125,7 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
     val provider = if (catalog.provider == Provider.KUGOU) Provider.KUGOU else Provider.NETEASE
     var source by rememberSaveable { mutableStateOf(LibrarySource.AUTO) }
     var favorites by rememberSaveable { mutableStateOf(false) }
+    var playlistQuery by rememberSaveable { mutableStateOf("") }
     var form by remember { mutableStateOf<Boolean?>(null) }
     var listRevision by remember { mutableIntStateOf(0) }
     val revision by model.favoriteRevision.collectAsStateWithLifecycle()
@@ -153,7 +154,7 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
     val key = listOf(client, provider, source, effectiveSource, libraryRevision)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val cardWidth = 180.dp * LocalDensity.current.fontScale.coerceIn(1f, 2f)
-        val columns = (maxWidth / cardWidth).toInt().coerceIn(1, 3)
+        val columns = (maxWidth / cardWidth).toInt().coerceIn(1, 6)
         val lists = if (!favorites && effectiveSource != null) libraryPages(key to listRevision, CloudPlaylist::id) { offset ->
             client.playlists(provider, requireNotNull(effectiveSource), offset)
         } else null
@@ -217,7 +218,14 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
                 }
             }
             lists?.let { pages ->
-                items(pages.rows.chunked(columns), key = { it.first().id }) { row ->
+                item(key = "playlist-filter") {
+                    OutlinedTextField(playlistQuery, { playlistQuery = it }, label = { Text("搜索已加载歌单") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+                }
+                val visibleLists = pages.rows.filter {
+                    playlistQuery.isBlank() || it.name.contains(playlistQuery.trim(), ignoreCase = true)
+                }
+                items(visibleLists.chunked(columns), key = { it.first().id }) { row ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { playlist ->

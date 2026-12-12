@@ -23,7 +23,6 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -43,7 +42,6 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.UUID
 import kotlin.math.abs
-import kotlin.math.pow
 import kotlin.math.roundToInt
 
 internal val LocalPlayerAppearance = staticCompositionLocalOf<PlayerAppearance?> { null }
@@ -55,9 +53,12 @@ internal class PlayerAppearance(context: Context) {
         const val DEFAULT_GLOW_AMPLITUDE = 0.50f
         const val DEFAULT_GLOW_SENSITIVITY = 0.75f
         const val DEFAULT_GLOW_OPACITY = 0.45f
-        const val DEFAULT_GLOW_CENTER_Y = 0.46f
+        const val DEFAULT_GLOW_CENTER_Y = 0.50f
+        const val AUTO_GLOW_CENTER_X = -1f
         const val MIN_GLOW_SCALE = 0.10f
         const val MAX_GLOW_SCALE = 1.00f
+        const val MIN_GLOW_CENTER_X = 0.05f
+        const val MAX_GLOW_CENTER_X = 0.95f
         const val MIN_GLOW_CENTER_Y = 0.25f
         const val MAX_GLOW_CENTER_Y = 0.75f
     }
@@ -73,6 +74,10 @@ internal class PlayerAppearance(context: Context) {
     var glowAmplitude by mutableFloatStateOf(preferences.getFloat("player_glow_amplitude", DEFAULT_GLOW_AMPLITUDE).coerceIn(MIN_GLOW_SCALE, MAX_GLOW_SCALE)); private set
     var glowSensitivity by mutableFloatStateOf(preferences.getFloat("player_glow_sensitivity", DEFAULT_GLOW_SENSITIVITY).coerceIn(MIN_GLOW_SCALE, MAX_GLOW_SCALE)); private set
     var glowOpacity by mutableFloatStateOf(preferences.getFloat("player_glow_opacity", DEFAULT_GLOW_OPACITY).coerceIn(MIN_GLOW_SCALE, MAX_GLOW_SCALE)); private set
+    /** Negative means automatic: the player page follows the cover, other surfaces use the orientation default. */
+    var glowCenterX by mutableFloatStateOf(preferences.getFloat("player_glow_center_x", AUTO_GLOW_CENTER_X).let {
+        if (it < 0f) AUTO_GLOW_CENTER_X else it.coerceIn(MIN_GLOW_CENTER_X, MAX_GLOW_CENTER_X)
+    }); private set
     var glowCenterY by mutableFloatStateOf(preferences.getFloat("player_glow_center_y", DEFAULT_GLOW_CENTER_Y).coerceIn(MIN_GLOW_CENTER_Y, MAX_GLOW_CENTER_Y)); private set
     fun mode(value: PlayerBackdrop) { mode = value; preferences.edit().putString("player_background", value.name).apply() }
     fun blur(value: Float) { blur = value.coerceIn(0f, 100f); preferences.edit().putFloat("player_blur", blur).apply() }
@@ -91,6 +96,10 @@ internal class PlayerAppearance(context: Context) {
         glowOpacity = value.coerceIn(MIN_GLOW_SCALE, MAX_GLOW_SCALE)
         preferences.edit().putFloat("player_glow_opacity", glowOpacity).apply()
     }
+    fun glowCenterX(value: Float) {
+        glowCenterX = if (value < 0f) AUTO_GLOW_CENTER_X else value.coerceIn(MIN_GLOW_CENTER_X, MAX_GLOW_CENTER_X)
+        preferences.edit().putFloat("player_glow_center_x", glowCenterX).apply()
+    }
     fun glowCenterY(value: Float) {
         glowCenterY = value.coerceIn(MIN_GLOW_CENTER_Y, MAX_GLOW_CENTER_Y)
         preferences.edit().putFloat("player_glow_center_y", glowCenterY).apply()
@@ -100,12 +109,14 @@ internal class PlayerAppearance(context: Context) {
         glowAmplitude = DEFAULT_GLOW_AMPLITUDE
         glowSensitivity = DEFAULT_GLOW_SENSITIVITY
         glowOpacity = DEFAULT_GLOW_OPACITY
+        glowCenterX = AUTO_GLOW_CENTER_X
         glowCenterY = DEFAULT_GLOW_CENTER_Y
         preferences.edit()
             .putBoolean("player_glow_enabled", DEFAULT_GLOW_ENABLED)
             .putFloat("player_glow_amplitude", DEFAULT_GLOW_AMPLITUDE)
             .putFloat("player_glow_sensitivity", DEFAULT_GLOW_SENSITIVITY)
             .putFloat("player_glow_opacity", DEFAULT_GLOW_OPACITY)
+            .putFloat("player_glow_center_x", AUTO_GLOW_CENTER_X)
             .putFloat("player_glow_center_y", DEFAULT_GLOW_CENTER_Y)
             .apply()
     }
@@ -142,7 +153,7 @@ private class BackdropBlur(private val radius: Int) : Transformation {
 }
 
 /** Extracts a vibrant primary hue and a contrasting secondary hue, clamped for legible foreground contrast. */
-private fun extractMeshColors(bitmap: Bitmap): Pair<Color, Color>? {
+internal fun extractMeshColors(bitmap: Bitmap): Pair<Color, Color>? {
     val buckets = IntArray(12)
     val sumR = LongArray(12)
     val sumG = LongArray(12)
@@ -194,7 +205,7 @@ private fun extractMeshColors(bitmap: Bitmap): Pair<Color, Color>? {
     return primary to bucketColor(secondaryIdx)
 }
 
-private fun liftGlowColor(color: Color): Color {
+internal fun liftGlowColor(color: Color): Color {
     val hsv = FloatArray(3)
     val argb = ((color.alpha * 255).toInt().coerceIn(0, 255) shl 24) or
         ((color.red * 255).toInt().coerceIn(0, 255) shl 16) or
@@ -212,7 +223,8 @@ internal fun BoxScope.PlayerBackground(
     playing: Boolean,
     appearance: PlayerAppearance,
     analyzer: SpectrumAudioProcessor? = null,
-    suppressAmbientMotion: Boolean = false
+    suppressAmbientMotion: Boolean = false,
+    glowCenterX: Float? = null
 ) {
     val colors = MaterialTheme.colorScheme
     val glass = LocalGlassEnabled.current
@@ -232,6 +244,7 @@ internal fun BoxScope.PlayerBackground(
         catch (_: Exception) { /* Album colour is decorative, never a playback dependency. */ }
     }
     val darkTheme = colors.background.luminance() < 0.5f
+    val centerX = glowCenterX ?: appearance.glowCenterX.takeIf { it >= 0f }
 
     if (appearance.mode == PlayerBackdrop.SOLID) {
         Box(Modifier.matchParentSize().background(colors.background))
@@ -245,6 +258,7 @@ internal fun BoxScope.PlayerBackground(
                 amplitude = appearance.glowAmplitude,
                 sensitivity = appearance.glowSensitivity,
                 opacity = appearance.glowOpacity,
+                centerX = centerX,
                 centerY = appearance.glowCenterY,
                 reducedMotion = reducedMotion,
                 suppressMotion = suppressAmbientMotion
@@ -319,6 +333,7 @@ internal fun BoxScope.PlayerBackground(
                 amplitude = appearance.glowAmplitude,
                 sensitivity = appearance.glowSensitivity,
                 opacity = appearance.glowOpacity,
+                centerX = centerX,
                 centerY = appearance.glowCenterY,
                 reducedMotion = reducedMotion,
                 suppressMotion = suppressAmbientMotion
@@ -358,50 +373,12 @@ internal fun BoxScope.PlayerBackground(
             amplitude = appearance.glowAmplitude,
             sensitivity = appearance.glowSensitivity,
             opacity = appearance.glowOpacity,
+            centerX = centerX,
             centerY = appearance.glowCenterY,
             reducedMotion = reducedMotion,
             suppressMotion = suppressAmbientMotion
         )
     }
-}
-
-private const val POLAR_POINTS = 24
-
-private class CircularGlowState {
-    val sample = AudioVisualSample()
-    val filteredBands = FloatArray(SpectrumAudioProcessor.BAND_COUNT)
-    val smoothedBands = FloatArray(SpectrumAudioProcessor.BAND_COUNT)
-    val polarBands = FloatArray(SpectrumAudioProcessor.BAND_COUNT)
-    val prevBands = FloatArray(SpectrumAudioProcessor.BAND_COUNT)
-    val bandBaseline = FloatArray(SpectrumAudioProcessor.BAND_COUNT)
-    val bandFallTime = FloatArray(SpectrumAudioProcessor.BAND_COUNT)
-    var loudness = 0f
-    var subBass = 0f
-    var mid = 0f
-    var high = 0f
-    var beatPos = 0f
-    var beatVel = 0f
-    var beatCooldown = 0f
-    var glowLuma = 0f
-    var coronaLuma = 0f
-    var activeFactor = 0f
-    var orbitPhase = 0f
-
-    var avgSubBass = 0f
-    var avgLoudness = 0f
-    var avgFlux = 0f
-    var waveCooldown = 0f
-
-    val waveProgress = FloatArray(2)
-    val waveStrength = FloatArray(2)
-    val waveHueMix = FloatArray(2)
-
-    val polarX = FloatArray(POLAR_POINTS)
-    val polarY = FloatArray(POLAR_POINTS)
-    val outerPolarPath = Path()
-    val innerPolarPath = Path()
-
-    var tick by mutableLongStateOf(0L)
 }
 
 @Composable
@@ -414,28 +391,20 @@ private fun BoxScope.ReactiveCircularGlow(
     amplitude: Float,
     sensitivity: Float,
     opacity: Float,
+    centerX: Float?,
     centerY: Float,
     reducedMotion: Boolean,
     suppressMotion: Boolean
 ) {
-    val state = remember { CircularGlowState() }
+    val state = remember { GlowEnvelope() }
     val latestPlaying by rememberUpdatedState(playing)
     val latestSensitivity by rememberUpdatedState(sensitivity)
     val latestSuppress by rememberUpdatedState(suppressMotion)
 
     LaunchedEffect(playing, analyzer, reducedMotion, suppressMotion, speed) {
         if (reducedMotion) {
-            state.loudness = 0f
-            state.subBass = 0f
-            state.mid = 0f
-            state.high = 0f
-            state.beatPos = 0f
-            state.beatVel = 0f
-            state.glowLuma = 0f
-            state.coronaLuma = 0f
-            state.waveProgress.fill(0f)
+            state.reset()
             state.activeFactor = if (playing) 0.55f else 0f
-            state.tick++
             return@LaunchedEffect
         }
         var lastNs = 0L
@@ -443,175 +412,7 @@ private fun BoxScope.ReactiveCircularGlow(
             val shouldStop = withFrameNanos { frameNs ->
                 val dt = if (lastNs == 0L) 0.016f else ((frameNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNs = frameNs
-                val isPlaying = latestPlaying
-                val suppressed = latestSuppress
-                val sens = latestSensitivity.coerceIn(PlayerAppearance.MIN_GLOW_SCALE, PlayerAppearance.MAX_GLOW_SCALE)
-                val sensGain = 0.55f + sens * 1.15f
-                val hasAudio = isPlaying && !suppressed && analyzer != null && analyzer.sampleAtPlayhead(state.sample, playingHint = true)
-
-                var bassFlux = 0f
-                var midFlux = 0f
-                val gravityAccel = 6.5f + sens * 5.5f
-                for (b in 0 until SpectrumAudioProcessor.BAND_COUNT) {
-                    val raw = if (hasAudio) state.sample.bands[b] else 0f
-                    state.filteredBands[b] += (raw - state.filteredBands[b]) * (dt * 22f).coerceAtMost(1f)
-                    val f = state.filteredBands[b]
-                    val diff = (f - state.prevBands[b]).coerceAtLeast(0f)
-                    state.prevBands[b] = f
-                    if (b <= 2) bassFlux += diff else if (b <= 7) midFlux += diff
-
-                    val baseRate = if (f < state.bandBaseline[b]) 2.2f else 1.0f
-                    state.bandBaseline[b] += (f - state.bandBaseline[b]) * (dt * baseRate).coerceAtMost(1f)
-                    val delta = (f - state.bandBaseline[b] * 0.74f).coerceAtLeast(0f)
-                    val targetBand = if (hasAudio) {
-                        (f * (0.38f - 0.10f * sens) + delta * (1.20f * sensGain)).coerceIn(0f, 1f).pow(1.12f)
-                    } else 0f
-
-                    val cur = state.smoothedBands[b]
-                    if (targetBand >= cur) {
-                        state.smoothedBands[b] = cur + (targetBand - cur) * (dt * 26f).coerceAtMost(1f)
-                        state.bandFallTime[b] = 0f
-                    } else {
-                        state.bandFallTime[b] = (state.bandFallTime[b] + dt).coerceAtMost(1.2f)
-                        val drop = gravityAccel * state.bandFallTime[b] * dt
-                        state.smoothedBands[b] = (cur - drop).coerceAtLeast(targetBand)
-                    }
-                }
-                for (b in 0 until SpectrumAudioProcessor.BAND_COUNT) {
-                    val prev = state.smoothedBands[(b - 1).coerceAtLeast(0)]
-                    val curr = state.smoothedBands[b]
-                    val next = state.smoothedBands[(b + 1).coerceAtMost(SpectrumAudioProcessor.BAND_COUNT - 1)]
-                    state.polarBands[b] = prev * 0.22f + curr * 0.56f + next * 0.22f
-                }
-
-                val rawLoudness = if (hasAudio) state.sample.loudness else 0f
-                val targetSubBass = if (hasAudio) {
-                    val b0 = state.filteredBands[0]
-                    val b1 = state.filteredBands[1]
-                    val b2 = state.filteredBands[2]
-                    (maxOf(b0, b1, b2) * 0.65f + (b0 * 0.45f + b1 * 0.35f + b2 * 0.20f) * 0.35f).coerceIn(0f, 1f)
-                } else 0f
-                val targetMid = if (hasAudio) {
-                    ((state.polarBands[3] + state.polarBands[4] + state.polarBands[5] + state.polarBands[6]) / 4f).coerceIn(0f, 1f)
-                } else 0f
-                val targetHigh = if (hasAudio) {
-                    ((state.polarBands[7] + state.polarBands[8] + state.polarBands[9] + state.polarBands[10] + state.polarBands[11]) / 5f).coerceIn(0f, 1f)
-                } else 0f
-
-                val totalFlux = bassFlux * 0.62f + midFlux * 0.26f
-                val subSurge = if (hasAudio) (targetSubBass - state.avgSubBass * 0.92f).coerceAtLeast(0f) else 0f
-                val loudSurge = if (hasAudio) (rawLoudness - state.avgLoudness * 0.92f).coerceAtLeast(0f) else 0f
-
-                state.avgSubBass += (targetSubBass - state.avgSubBass) * (dt * 3.8f).coerceAtMost(1f)
-                state.avgLoudness += (rawLoudness - state.avgLoudness) * (dt * 2.8f).coerceAtMost(1f)
-                state.avgFlux += (totalFlux - state.avgFlux) * (dt * 3.5f).coerceAtMost(1f)
-
-                val fluxExcess = (totalFlux - state.avgFlux * (1.28f - sens * 0.35f)).coerceAtLeast(0f)
-                val loudGate = ((rawLoudness - 0.04f) / 0.16f).coerceIn(0f, 1f)
-                val onsetStrength = if (hasAudio) {
-                    ((subSurge * 2.4f + loudSurge * 2.1f + fluxExcess * 3.2f) * sensGain * loudGate).coerceIn(0f, 1f)
-                } else 0f
-
-                state.beatCooldown = (state.beatCooldown - dt).coerceAtLeast(0f)
-                val omega = 11.5f + sens * 4.5f
-                val triggerThreshold = 0.42f - sens * 0.18f
-                if (hasAudio && state.beatCooldown <= 0f && onsetStrength > triggerThreshold && rawLoudness > 0.08f) {
-                    val impulseVel = (onsetStrength * omega * 2.45f).coerceIn(0f, omega * 2.75f)
-                    if (impulseVel > state.beatVel) {
-                        state.beatVel = state.beatVel * 0.30f + impulseVel * 0.70f
-                    }
-                    state.beatCooldown = 0.14f
-                }
-                val subDt = dt * 0.5f
-                repeat(2) {
-                    val acc = -omega * omega * state.beatPos - 2f * omega * state.beatVel
-                    state.beatVel += acc * subDt
-                    state.beatPos = (state.beatPos + state.beatVel * subDt).coerceIn(0f, 1.05f)
-                }
-
-                val reactiveLoud = if (hasAudio) {
-                    (rawLoudness * (0.50f - 0.12f * sens) + loudSurge * (1.9f * sensGain) + state.beatPos * 0.32f).coerceIn(0f, 1f)
-                } else 0f
-                state.loudness += (reactiveLoud - state.loudness) *
-                    (dt * if (reactiveLoud > state.loudness) 24f else (7.0f + sens * 2.5f)).coerceAtMost(1f)
-
-                val reactiveSub = if (hasAudio) {
-                    (targetSubBass * (0.45f - 0.10f * sens) + subSurge * (2.0f * sensGain) + state.beatPos * 0.30f).coerceIn(0f, 1f)
-                } else 0f
-                state.subBass += (reactiveSub - state.subBass) *
-                    (dt * if (reactiveSub > state.subBass) 28f else (7.5f + sens * 2.5f)).coerceAtMost(1f)
-                state.mid += (targetMid - state.mid) *
-                    (dt * if (targetMid > state.mid) 22f else (6.5f + sens * 2.0f)).coerceAtMost(1f)
-                state.high += (targetHigh - state.high) *
-                    (dt * if (targetHigh > state.high) 24f else (7.0f + sens * 2.0f)).coerceAtMost(1f)
-
-                val targetGlowLuma = if (hasAudio) {
-                    (rawLoudness * 0.46f + state.loudness * 0.34f + state.beatPos * 0.22f).coerceIn(0f, 1f)
-                } else 0f
-                state.glowLuma += (targetGlowLuma - state.glowLuma) *
-                    (dt * if (targetGlowLuma > state.glowLuma) 9.5f else 3.8f).coerceAtMost(1f)
-
-                val targetCoronaLuma = if (hasAudio) {
-                    (state.loudness * 0.28f + state.beatPos * 0.72f).coerceIn(0f, 1f)
-                } else 0f
-                state.coronaLuma += (targetCoronaLuma - state.coronaLuma) *
-                    (dt * if (targetCoronaLuma > state.coronaLuma) 13f else 4.6f).coerceAtMost(1f)
-
-                val targetActive = when {
-                    !isPlaying -> 0f
-                    suppressed -> 0.35f
-                    else -> 1f
-                }
-                state.activeFactor += (targetActive - state.activeFactor) *
-                    (dt * if (isPlaying && !suppressed) 6f else 2.6f).coerceAtMost(1f)
-
-                if (isPlaying && !suppressed) {
-                    state.orbitPhase = (state.orbitPhase + dt / 11f * speed * (0.65f + state.loudness * 0.70f)) % 1f
-                }
-
-                state.waveCooldown = (state.waveCooldown - dt).coerceAtLeast(0f)
-                if (hasAudio && state.waveCooldown <= 0f && onsetStrength > (0.50f - sens * 0.20f) && rawLoudness > 0.09f) {
-                    var slot = -1
-                    var oldest = -1f
-                    for (i in state.waveProgress.indices) {
-                        val p = state.waveProgress[i]
-                        if (p <= 0f) {
-                            slot = i
-                            break
-                        }
-                        if (p > oldest) {
-                            oldest = p
-                            slot = i
-                        }
-                    }
-                    if (slot >= 0) {
-                        state.waveProgress[slot] = 0.001f
-                        state.waveStrength[slot] = (0.45f + onsetStrength * 0.55f).coerceIn(0.35f, 1f)
-                        state.waveHueMix[slot] = (targetMid - targetSubBass + 0.5f).coerceIn(0f, 1f)
-                        state.waveCooldown = 0.22f
-                    }
-                }
-
-                var anyWaveActive = false
-                for (i in state.waveProgress.indices) {
-                    val p = state.waveProgress[i]
-                    if (p > 0f) {
-                        val next = p + dt * 1.45f
-                        if (next >= 1f) state.waveProgress[i] = 0f
-                        else {
-                            state.waveProgress[i] = next
-                            anyWaveActive = true
-                        }
-                    }
-                }
-
-                state.tick++
-                (!isPlaying || suppressed) &&
-                    state.loudness < 0.004f &&
-                    state.beatPos < 0.004f &&
-                    state.glowLuma < 0.004f &&
-                    !anyWaveActive &&
-                    abs(state.activeFactor - targetActive) < 0.01f
+                state.advance(dt, latestSensitivity, latestPlaying, latestSuppress, analyzer, speed)
             }
             if (shouldStop) break
         }
@@ -628,11 +429,11 @@ private fun BoxScope.ReactiveCircularGlow(
         val frameTick = state.tick
         val minDim = size.minDimension
         val cy = centerY.coerceIn(PlayerAppearance.MIN_GLOW_CENTER_Y, PlayerAppearance.MAX_GLOW_CENTER_Y)
-        val focal = if (size.height >= size.width) {
-            Offset(size.width * 0.50f, size.height * cy)
-        } else {
-            Offset(size.width * 0.28f, size.height * cy)
-        }
+        val fx = centerX ?: if (size.height >= size.width) 0.50f else 0.28f
+        val focal = Offset(
+            size.width * fx.coerceIn(PlayerAppearance.MIN_GLOW_CENTER_X, PlayerAppearance.MAX_GLOW_CENTER_X),
+            size.height * cy
+        )
 
         val loud = state.loudness
         val subBass = state.subBass
@@ -684,22 +485,8 @@ private fun BoxScope.ReactiveCircularGlow(
 
         // 2. Smooth 24-point polar spectrum aura (CAVA gravity + Monstercat lateral smoothing)
         if (active > 0.01f && (loud > 0.01f || subBass > 0.01f || mid > 0.01f || luma > 0.01f)) {
-            val basePolar = minDim * (0.30f + (loud * 0.10f + beat * 0.12f) * amp)
-            val stepAngle = (Math.PI * 2.0) / POLAR_POINTS
-            val spin = angle * 0.65
-            var maxPolarR = basePolar
-
-            for (i in 0 until POLAR_POINTS) {
-                val half = i % 12
-                val bandIdx = if (half < 6) half * 2 else (11 - half) * 2 + 1
-                val mag = state.polarBands[bandIdx]
-                val r = basePolar + minDim * (mag * (0.22f + beat * 0.12f) * amp)
-                if (r > maxPolarR) maxPolarR = r
-                val theta = i * stepAngle + spin
-                state.polarX[i] = focal.x + kotlin.math.cos(theta).toFloat() * r
-                state.polarY[i] = focal.y + kotlin.math.sin(theta).toFloat() * r
-            }
-            buildClosedCatmullRomPath(state.polarX, state.polarY, POLAR_POINTS, state.outerPolarPath)
+            val maxPolarR = state.outerPolar(focal.x, focal.y, minDim, amp, angle)
+            buildClosedCatmullRom(state.polarX, state.polarY, POLAR_POINTS, state.outerPolarPath)
             val outerPolarA = ((0.05f + luma * 0.26f + high * 0.08f) * effOpacity * active).coerceIn(0f, 0.42f)
             drawPath(
                 path = state.outerPolarPath,
@@ -714,11 +501,8 @@ private fun BoxScope.ReactiveCircularGlow(
             )
 
             val innerScale = 0.84f
-            for (i in 0 until POLAR_POINTS) {
-                state.polarX[i] = focal.x + (state.polarX[i] - focal.x) * innerScale
-                state.polarY[i] = focal.y + (state.polarY[i] - focal.y) * innerScale
-            }
-            buildClosedCatmullRomPath(state.polarX, state.polarY, POLAR_POINTS, state.innerPolarPath)
+            state.innerPolar(focal.x, focal.y, innerScale)
+            buildClosedCatmullRom(state.polarX, state.polarY, POLAR_POINTS, state.innerPolarPath)
             val innerPolarA = ((0.04f + luma * 0.22f + subBass * 0.08f) * effOpacity * active).coerceIn(0f, 0.36f)
             drawPath(
                 path = state.innerPolarPath,
@@ -778,24 +562,6 @@ private fun BoxScope.ReactiveCircularGlow(
             }
         }
     }
-}
-
-private fun buildClosedCatmullRomPath(xs: FloatArray, ys: FloatArray, count: Int, out: Path) {
-    out.reset()
-    if (count < 3) return
-    out.moveTo(xs[0], ys[0])
-    for (i in 0 until count) {
-        val p0 = (i - 1 + count) % count
-        val p1 = i
-        val p2 = (i + 1) % count
-        val p3 = (i + 2) % count
-        val c1x = xs[p1] + (xs[p2] - xs[p0]) / 6f
-        val c1y = ys[p1] + (ys[p2] - ys[p0]) / 6f
-        val c2x = xs[p2] - (xs[p3] - xs[p1]) / 6f
-        val c2y = ys[p2] - (ys[p3] - ys[p1]) / 6f
-        out.cubicTo(c1x, c1y, c2x, c2y, xs[p2], ys[p2])
-    }
-    out.close()
 }
 
 @Composable
@@ -887,9 +653,25 @@ internal fun PlayerBackgroundSheet(appearance: PlayerAppearance, close: () -> Un
                 Slider(appearance.glowCenterY, appearance::glowCenterY,
                     valueRange = PlayerAppearance.MIN_GLOW_CENTER_Y..PlayerAppearance.MAX_GLOW_CENTER_Y,
                     enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND))
+                val autoCenterX = appearance.glowCenterX < 0f
+                Text(if (autoCenterX) "律动水平位置 · 自动（跟随封面）"
+                    else "律动水平位置 · ${(appearance.glowCenterX * 100).roundToInt()}%")
+                Slider(
+                    if (autoCenterX) 0.5f else appearance.glowCenterX,
+                    appearance::glowCenterX,
+                    valueRange = PlayerAppearance.MIN_GLOW_CENTER_X..PlayerAppearance.MAX_GLOW_CENTER_X,
+                    enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND)
+                )
+                if (!autoCenterX) {
+                    TextButton(onClick = { appearance.glowCenterX(PlayerAppearance.AUTO_GLOW_CENTER_X) }, enabled = !busy,
+                        modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND)) {
+                        Text("跟随封面（自动）")
+                    }
+                }
                 if (abs(appearance.glowAmplitude - PlayerAppearance.DEFAULT_GLOW_AMPLITUDE) > 0.005f ||
                     abs(appearance.glowSensitivity - PlayerAppearance.DEFAULT_GLOW_SENSITIVITY) > 0.005f ||
                     abs(appearance.glowOpacity - PlayerAppearance.DEFAULT_GLOW_OPACITY) > 0.005f ||
+                    appearance.glowCenterX >= 0f ||
                     abs(appearance.glowCenterY - PlayerAppearance.DEFAULT_GLOW_CENTER_Y) > 0.005f) {
                     TextButton(onClick = appearance::resetGlow, enabled = !busy,
                         modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND)) {

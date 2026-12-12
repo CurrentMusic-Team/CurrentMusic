@@ -1,0 +1,20 @@
+[package]
+name = "opencm-spatial"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = "0.21.1"
+avs3a = { path = "vendor-avs3a" }
+openjoc-api = { path = "vendor-openjoc/crates/openjoc-api", default-features = false }
+openjoc-hrtf-distribution = { path = "vendor-openjoc/crates/openjoc-hrtf-distribution" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+panic = "unwind"
+strip = "symbols"

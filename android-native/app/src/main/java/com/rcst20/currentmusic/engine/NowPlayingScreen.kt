@@ -31,6 +31,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -51,7 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private enum class PlayerSheet { OPTIONS, QUALITY, QUEUE, SLEEP, BACKGROUND, LYRICS }
+private enum class PlayerSheet { OPTIONS, QUALITY, QUEUE, SLEEP, BACKGROUND, LYRICS, COMMENTS, DESKTOP }
 
 @Composable
 internal fun NowPlayingScreen(
@@ -116,15 +118,19 @@ internal fun NowPlayingScreen(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val screenWidth = maxWidth
             val screenHeight = maxHeight
-            val split = screenWidth >= 600.dp
+            val split = screenWidth >= 600.dp && screenHeight >= 320.dp
             val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
             val reduced = LocalReducedMotion.current
+            val density = LocalDensity.current
+            val stageWidthPx = with(density) { screenWidth.toPx() }
+            var coverCenterRatio by remember { mutableFloatStateOf(-1f) }
             PlayerBackground(
                 track = track,
                 playing = snapshot.playing,
                 appearance = appearance,
                 analyzer = model.audioAnalyzer,
-                suppressAmbientMotion = !split && pagerState.currentPage == 1
+                suppressAmbientMotion = !split && pagerState.currentPage == 1,
+                glowCenterX = coverCenterRatio.takeIf { split && it > 0f }
             )
             val lyricRequest = remember(track.key) { PlayerLyricRequest(context, track) }
             val document = Load(Triple(lyricRequest, lyricRequest.query, lyricPrefs.priorityMode), lyricRequest.revision) {
@@ -200,15 +206,23 @@ internal fun NowPlayingScreen(
 
                 if (split) {
                     Row(
-                        Modifier.fillMaxWidth().weight(1f).padding(bottom = 12.dp),
+                        Modifier.fillMaxWidth().weight(1f).padding(bottom = 24.dp),
                         horizontalArrangement = Arrangement.spacedBy(margin),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
-                            Modifier.weight(1f).widthIn(max = 430.dp).heightIn(max = 780.dp).fillMaxHeight(),
+                            Modifier.weight(1f).widthIn(max = 520.dp).heightIn(max = 780.dp).fillMaxHeight(),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { coordinates ->
+                                    if (stageWidthPx > 0f) {
+                                        val center = coordinates.positionInRoot().x + coordinates.size.width / 2f
+                                        coverCenterRatio = (center / stageWidthPx).coerceIn(0.05f, 0.95f)
+                                    }
+                                },
+                                contentAlignment = Alignment.Center
+                            ) {
                                 WebCoverPane(track, snapshot, appearance.coverCircle, fg, fgMuted)
                             }
                             WebPlayerDock(
@@ -225,6 +239,7 @@ internal fun NowPlayingScreen(
                                 login = login,
                                 onActions = { actions(track) },
                                 onOpenQueue = { sheet = PlayerSheet.QUEUE },
+                                onOpenComments = { sheet = PlayerSheet.COMMENTS },
                                 onOpenSleep = { sheet = PlayerSheet.SLEEP },
                                 onSecondaryTap = null,
                                 pagerPage = 0,
@@ -233,11 +248,15 @@ internal fun NowPlayingScreen(
                                 playFg = playFg,
                                 fg = fg,
                                 fgMuted = fgMuted,
-                                playSize = 68.dp,
+                                playSize = 72.dp,
                                 immersive = immersiveStage
                             )
                         }
-                        Box(Modifier.weight(1.1f).fillMaxHeight().padding(vertical = 8.dp)) {
+                        Box(
+                            Modifier.weight(1.1f).fillMaxHeight().padding(vertical = 12.dp)
+                                .clip(RoundedCornerShape(28.dp))
+                                .background(if (immersiveStage) Color.Black.copy(alpha = 0.12f) else Color.Transparent)
+                        ) {
                             key(track.key) {
                                 LyricPage(track, position, model, lyricRequest, document, lyricPrefs) {
                                     sheet = PlayerSheet.LYRICS
@@ -350,6 +369,7 @@ internal fun NowPlayingScreen(
                         login = login,
                         onActions = { actions(track) },
                         onOpenQueue = { sheet = PlayerSheet.QUEUE },
+                        onOpenComments = { sheet = PlayerSheet.COMMENTS },
                         onOpenSleep = { sheet = PlayerSheet.SLEEP },
                         onSecondaryTap = {
                             val target = if (pagerState.currentPage == 0) 1 else 0
@@ -390,6 +410,7 @@ internal fun NowPlayingScreen(
                                 showOverlayDialog = true
                             }
                         }
+                        PlayerOption("桌面歌词外观与律动", R.drawable.ic_settings, ApiTopic.LYRICS) { sheet = PlayerSheet.DESKTOP }
                         if (desktopEnabled) {
                             PlayerOption(
                                 if (desktopLocked) "解锁桌面歌词 · 恢复拖动" else "锁定桌面歌词 · 触摸穿透",
@@ -417,6 +438,8 @@ internal fun NowPlayingScreen(
                     }
                 }
                 PlayerSheet.QUALITY -> QualitySheet(snapshot, track, model) { sheet = null }
+                PlayerSheet.COMMENTS -> MusicCommentsSheet(track.title, 0, track.id, model, account, login) { sheet = null }
+                PlayerSheet.DESKTOP -> DesktopLyricsSettingsSheet(model) { sheet = null }
                 PlayerSheet.BACKGROUND -> PlayerBackgroundSheet(appearance) { sheet = null }
                 PlayerSheet.QUEUE -> QueueSheet(queue, model, sleep = { sheet = PlayerSheet.SLEEP }) { sheet = null }
                 PlayerSheet.SLEEP -> SleepSheet(queue, model) { sheet = null }
@@ -462,7 +485,8 @@ private fun PlayerOption(label: String, icon: Int, topic: ApiTopic, open: () -> 
 private fun playbackQuality(now: NowPlaying, track: Track): String {
     val stream = now.stream?.takeIf { now.ready }
     return if (stream == null) qualityName(now.requested, track.provider)
-    else if (stream.tier == "dolby") "杜比全景声"
+    else if (stream.tier == "vivid") "臻音全景声 · 软件双耳"
+    else if (stream.tier == "dolby") if (now.dolby) "杜比全景声" else "杜比全景声 · 软件双耳"
     else qualityName(stream.tier, stream.source)
 }
 
@@ -539,10 +563,10 @@ private fun WebCoverPane(
                 Box(Modifier.weight(1f)) { metadata() }
             }
         } else {
-            val artSize = minOf(maxWidth * 0.84f, (maxHeight - 92.dp).coerceAtLeast(120.dp), 344.dp)
+            val artSize = minOf(maxWidth * 0.84f, (maxHeight - 92.dp).coerceAtLeast(120.dp), 420.dp)
             Column(
                 Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceEvenly,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(
@@ -593,6 +617,7 @@ private fun WebPlayerDock(
     login: () -> Unit,
     onActions: () -> Unit,
     onOpenQueue: () -> Unit,
+    onOpenComments: () -> Unit,
     onOpenSleep: () -> Unit,
     onSecondaryTap: (() -> Unit)?,
     pagerPage: Int,
@@ -733,33 +758,13 @@ private fun WebPlayerDock(
             ) {
                 Icon(painterResource(R.drawable.ic_add), "添加到歌单与更多操作", Modifier.size(22.dp))
             }
-            PlayModeButton(queue, model, immersive = immersive, showHeartOnIcon = false)
-            val heartTint = if (queue.heart) Color(0xFFFF5E7E) else fg.copy(alpha = 0.86f)
-            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                IconButton(
-                    onClick = { if (!queue.heartBusy) model.setHeart(!queue.heart) },
-                    colors = IconButtonDefaults.iconButtonColors(contentColor = heartTint),
-                    modifier = Modifier
-                        .size(44.dp)
-                        .engineFocusRing(CircleShape, ringColor = fg)
-                        .clip(CircleShape)
-                        .background(if (queue.heart) Color(0xFFFF5E7E).copy(alpha = 0.16f) else Color.Transparent)
-                        .apiHelp(ApiTopic.HEART)
-                ) {
-                    if (queue.heartBusy) {
-                        CircularProgressIndicator(
-                            Modifier.size(20.dp),
-                            color = Color(0xFFFF5E7E),
-                            strokeWidth = 1.8.dp
-                        )
-                    } else {
-                        Icon(
-                            painterResource(R.drawable.ic_sparkles),
-                            if (queue.heart) "心动模式已开启，点击关闭" else "开启心动模式",
-                            Modifier.size(22.dp)
-                        )
-                    }
-                }
+            PlayModeButton(queue, model, immersive = immersive)
+            if (track.provider == Provider.NETEASE) IconButton(
+                onClick = onOpenComments,
+                colors = IconButtonDefaults.iconButtonColors(contentColor = fg.copy(alpha = 0.88f)),
+                modifier = Modifier.size(44.dp).engineFocusRing(CircleShape, ringColor = fg)
+            ) {
+                Icon(painterResource(R.drawable.ic_messages), "网易云音乐评论", Modifier.size(22.dp))
             }
             if (chorusSegments.isNotEmpty()) {
                 val nextChorus = chorusSegments.firstOrNull { it.end > position.value } ?: chorusSegments.first()
@@ -823,11 +828,12 @@ private fun QualitySheet(now: NowPlaying, track: Track, model: EngineViewModel, 
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             }
             items(listOf("auto") + track.provider.tiers) { tier ->
-                val available = tier != "vivid" && (tier != "dolby" || now.dolby)
+                val available = (tier != "vivid" || NativeSpatial.AVAILABLE) &&
+                    (tier != "dolby" || now.dolby || NativeSpatial.AVAILABLE)
                 val selected = now.requested == tier
                 val detail = when {
-                    tier == "vivid" -> "本版本暂不支持臻音解码"
-                    tier == "dolby" && !now.dolby -> "当前输出设备不支持"
+                    tier == "vivid" -> if (NativeSpatial.AVAILABLE) "软件双耳渲染 · 首次准备可能较久" else "此设备无可用解码器"
+                    tier == "dolby" && !now.dolby -> if (NativeSpatial.AVAILABLE) "软件双耳渲染" else "当前输出设备不支持"
                     tier == "auto" -> "按音源与设备能力选择"
                     selected -> "已选择"
                     else -> ""
