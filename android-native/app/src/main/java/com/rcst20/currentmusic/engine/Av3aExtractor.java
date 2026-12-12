@@ -8,8 +8,6 @@ import androidx.media3.extractor.ExtractorInput;
 import androidx.media3.extractor.ExtractorOutput;
 import androidx.media3.extractor.PositionHolder;
 import androidx.media3.extractor.SeekMap;
-import androidx.media3.extractor.SeekPoint;
-import androidx.media3.extractor.SeekPoints;
 import androidx.media3.extractor.TrackOutput;
 
 import java.io.EOFException;
@@ -124,12 +122,12 @@ public final class Av3aExtractor implements Extractor {
             }
 
             @Override
-            public SeekPoints getSeekPoints(long timeUs) {
+            public SeekMap.SeekPoints getSeekPoints(long timeUs) {
                 int match = Arrays.binarySearch(times, timeUs);
                 int target = match < 0 ? Math.max(0, -match - 2) : match;
                 // Warm the decoder history; Media3 discards the PCM that precedes the requested position.
                 target = Math.max(0, target - PREROLL_PACKETS);
-                return new SeekPoints(new SeekPoint(times[target], positions[target]));
+                return new SeekMap.SeekPoints(new SeekMap.SeekPoint(times[target], positions[target]));
             }
         });
         index = 0;
