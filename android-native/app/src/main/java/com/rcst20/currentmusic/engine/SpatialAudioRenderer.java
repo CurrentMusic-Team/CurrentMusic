@@ -19,8 +19,10 @@ import java.nio.ByteBuffer;
 /** Extension renderer: platform JOC remains first choice, software handles unsupported outputs. */
 @UnstableApi
 public final class SpatialAudioRenderer extends DecoderAudioRenderer<SpatialAudioRenderer.SpatialDecoder> {
-    public SpatialAudioRenderer(Handler handler, AudioRendererEventListener listener, AudioSink sink) {
+    private final android.content.Context context;
+    public SpatialAudioRenderer(android.content.Context context, Handler handler, AudioRendererEventListener listener, AudioSink sink) {
         super(handler, listener, sink);
+        this.context = context.getApplicationContext();
     }
     @Override public String getName() { return "OpenCM spatial PCM"; }
     @Override protected int supportsFormatInternal(Format format) {
@@ -33,7 +35,7 @@ public final class SpatialAudioRenderer extends DecoderAudioRenderer<SpatialAudi
             format.sampleRate > 0 ? format.sampleRate : 48000)) ? C.FORMAT_HANDLED : C.FORMAT_UNSUPPORTED_SUBTYPE;
     }
     @Override protected SpatialDecoder createDecoder(Format format, CryptoConfig cryptoConfig) throws SpatialException {
-        return new SpatialDecoder(format);
+        return new SpatialDecoder(format, context);
     }
     @Override protected Format getOutputFormat(SpatialDecoder decoder) {
         return Util.getPcmFormat(C.ENCODING_PCM_16BIT, 2, decoder.sampleRate);
@@ -44,10 +46,14 @@ public final class SpatialAudioRenderer extends DecoderAudioRenderer<SpatialAudi
     static final class SpatialDecoder extends SimpleDecoder<DecoderInputBuffer, SimpleDecoderOutputBuffer, SpatialException> {
         final int sampleRate;
         private long handle;
-        SpatialDecoder(Format format) throws SpatialException {
+        SpatialDecoder(Format format, android.content.Context context) throws SpatialException {
             super(new DecoderInputBuffer[8], new SimpleDecoderOutputBuffer[8]);
             sampleRate = format.sampleRate > 0 ? format.sampleRate : 48000;
-            try { handle = NativeSpatial.open(NativeSpatial.AV3A_MIME.equals(format.sampleMimeType) ? 1 : 2); }
+            try {
+                int kind = NativeSpatial.AV3A_MIME.equals(format.sampleMimeType) ? 1 : 2;
+                if (kind == 2) NativeSpatial.ensureHrtf(context);
+                handle = NativeSpatial.open(kind);
+            }
             catch (Exception e) { release(); throw new SpatialException(e); }
             setInitialInputBufferSize(Math.max(65536, Math.min(1024 * 1024, format.maxInputSize)));
         }

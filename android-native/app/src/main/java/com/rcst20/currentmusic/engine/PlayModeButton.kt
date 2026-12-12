@@ -32,7 +32,7 @@ internal fun PlayModeButton(
     var menu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val useHeartIcon = showHeartOnIcon && state.heart
-    val title = if (state.heart) "心动 · ${state.mode.label}" else state.mode.label
+    val title = if (state.heart) "心动模式" else state.mode.label
     val fg = LocalContentColor.current
     val iconTint = when {
         useHeartIcon -> Color(0xFFFF5E7E)
@@ -54,7 +54,7 @@ internal fun PlayModeButton(
         }.padding(horizontal = if (label) 12.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.size(boxSize), contentAlignment = Alignment.Center) {
-            Icon(painterResource(if (useHeartIcon) R.drawable.ic_heart else state.mode.icon), null,
+            Icon(painterResource(if (useHeartIcon) R.drawable.ic_sparkles else state.mode.icon), null,
                 Modifier.size(iconSize), tint = iconTint)
             if (showHeartOnIcon && state.heartBusy) CircularProgressIndicator(Modifier.size(34.dp), color = iconTint, strokeWidth = 1.5.dp)
         }

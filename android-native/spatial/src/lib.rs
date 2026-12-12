@@ -6,6 +6,9 @@ use avs3a::{decode::BuiltinDecoder, mp4::{Av3aTrack, parse_sample}};
 use jni::{JNIEnv, objects::{JByteArray, JClass, JString}, sys::{jbyteArray, jint, jlong}};
 use openjoc_api::{BinauralConfig, OpenJocConfig, OpenJocPacket, OpenJocSession, RenderMode};
 use renderer::SpatialRenderer;
+use std::sync::OnceLock;
+
+static JOC_HRTF: OnceLock<Vec<u8>> = OnceLock::new();
 
 enum Decoder {
     Av3a { decoder: Option<BuiltinDecoder>, renderer: Option<SpatialRenderer>, pcm: Vec<f32> },
@@ -17,12 +20,12 @@ fn new_decoder(kind: jint) -> Result<Decoder, String> {
             if !avs3a::runtime_assets_ready() { return Err("臻音资源尚未就绪".into()); }
             Ok(Decoder::Av3a { decoder: None, renderer: None, pcm: Vec::new() })
         },
-        2 => OpenJocSession::new(OpenJocConfig {
+        2 => OpenJocSession::new_with_hrtf_asset(OpenJocConfig {
             render_mode: RenderMode::Binaural,
             speaker_layout: "7.1.4".into(),
             binaural: Some(BinauralConfig::builtin_generic("7.1.4")),
             ..Default::default()
-        }).map(Decoder::Joc).map_err(|e| e.to_string()),
+        }, JOC_HRTF.get().ok_or("双耳渲染资源尚未就绪")?).map(Decoder::Joc).map_err(|e| e.to_string()),
         _ => Err("未知空间音频编码".into()),
     }
 }
@@ -32,6 +35,21 @@ fn pcm16(samples: &[f32]) -> Vec<u8> {
     output
 }
 fn fail(env: &mut JNIEnv, message: impl AsRef<str>) { let _ = env.throw_new("java/io/IOException", message.as_ref()); }
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_rcst20_currentmusic_engine_NativeSpatial_initializeHrtf(
+    mut env: JNIEnv, _: JClass, packed: JByteArray,
+) {
+    if JOC_HRTF.get().is_some() { return; }
+    let result = catch_unwind(AssertUnwindSafe(|| -> Result<(), String> {
+        let bytes = env.convert_byte_array(packed).map_err(|e| e.to_string())?;
+        if bytes.len() > 20 * 1024 * 1024 { return Err("双耳资源过大".into()); }
+        let restored = openjoc_hrtf_distribution::restore_ojhrtf(&bytes)?;
+        let _ = JOC_HRTF.set(restored);
+        Ok(())
+    }));
+    match result { Ok(Ok(())) => (), Ok(Err(e)) => fail(&mut env, e), Err(_) => fail(&mut env, "双耳资源初始化失败") }
+}
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_rcst20_currentmusic_engine_NativeSpatial_initializeAssets(

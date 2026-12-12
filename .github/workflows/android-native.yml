@@ -66,6 +66,14 @@ jobs:
           python3 scripts/prepare-avs3a.py "$RUNNER_TEMP/avs3a-native" vendor-avs3a
           git clone --filter=blob:none https://github.com/chyinan/OpenJOC.git vendor-openjoc
           git -C vendor-openjoc checkout eb8b5f5bd6f2701ba79cb5797ffd9f32c3c7f279
+          mkdir -p ../app/src/main/assets/spatial
+          python3 - <<'PY'
+          import hashlib, pathlib, shutil
+          source = pathlib.Path('vendor-openjoc/crates/openjoc-hrtf-sadie-ii-d1-ku100/assets/distribution.bin')
+          if hashlib.sha256(source.read_bytes()).hexdigest() != 'aba34c7563cd1192876df23ad2bfdb3cd05aa34e9ed3eb826918aea31b7745f3':
+              raise SystemExit('HRTF distribution checksum mismatch')
+          shutil.copyfile(source, '../app/src/main/assets/spatial/sadie-ii-d1-ku100.bin')
+          PY
           test -z "$(find vendor-avs3a -name '*.bin' -print -quit)"
       - name: 构建四种 ABI 原生解码库
         working-directory: android-native/spatial

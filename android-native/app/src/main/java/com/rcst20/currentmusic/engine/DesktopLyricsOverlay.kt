@@ -222,11 +222,11 @@ internal class DesktopLyricsOverlay(
         var highlight = 0f
         var primaryText = track.title
         var secondaryText = track.artist.ifBlank { track.provider.label }
-        if (lyrics?.instrumental == true && lines.isEmpty()) {
+        if (lyrics?.instrumental == true) {
             primaryText = "纯音乐，请欣赏"
             secondaryText = "${track.title} · ${track.artist.ifBlank { track.provider.label }}"
         } else if (lines.isNotEmpty()) {
-            var idx = findActiveLine(lines, pos)
+            var idx = if (lyrics?.hasTimestamps == false) -1 else findActiveLine(lines, pos)
             fun real(index: Int): Boolean = lines.getOrNull(index)?.text?.trim()?.let {
                 it.isNotBlank() && it !in setOf("♪", "♫", "♬", "前奏", "间奏", "尾奏", "纯音乐，请欣赏")
             } == true
@@ -274,11 +274,12 @@ internal class DesktopLyricsOverlay(
             val insets = window.windowInsets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
             android.graphics.Rect(insets.left, insets.top, window.bounds.width() - insets.right, window.bounds.height() - insets.bottom)
         } else android.graphics.Rect(0, (24 * metrics.density).toInt(), metrics.widthPixels, metrics.heightPixels - (48 * metrics.density).toInt())
-        val signature = "$bounds:${desktopPreferences.vertical}:${desktopPreferences.fontSize}:$attachedLocked:${desktopPreferences.opacity}"
+        val signature = "$bounds:${root.height}:${desktopPreferences.vertical}:${desktopPreferences.fontSize}:$attachedLocked:${desktopPreferences.opacity}"
         if (signature == geometry) return
         geometry = signature
         params.width = min(bounds.width() - (24 * metrics.density).toInt(), (480 * metrics.density).toInt()).coerceAtLeast(1)
-        params.x = params.x.coerceIn(bounds.left, (bounds.right - params.width).coerceAtLeast(bounds.left))
+        params.x = if (!prefs.contains(PREF_X)) bounds.left + (bounds.width() - params.width) / 2
+            else params.x.coerceIn(bounds.left, (bounds.right - params.width).coerceAtLeast(bounds.left))
         val safeHeight = root.height.coerceAtLeast((150 * metrics.density).toInt())
         val maximumY = (bounds.bottom - safeHeight).coerceAtLeast(bounds.top)
         params.y = desktopPreferences.vertical?.let { bounds.top + ((maximumY - bounds.top) * it).toInt() }
@@ -510,8 +511,8 @@ internal class DesktopLyricsOverlay(
     }
 
     private inner class CapsuleCanvasView(context: Context) : View(context) {
-        private val density = resources.displayMetrics.density
-        private val scaledDensity = resources.displayMetrics.scaledDensity
+        private val density get() = resources.displayMetrics.density
+        private val scaledDensity get() = resources.displayMetrics.scaledDensity
         var showTranslation = true
         private var primaryText = ""
         private var secondaryText = ""
@@ -561,7 +562,7 @@ internal class DesktopLyricsOverlay(
             primaryText = primary; secondaryText = secondary; progressRatio = progress; highlighted = highlight
             isPlaying = playing
             val newFont = desktopPreferences.fontSize
-            if (newFont != lastFont) {
+            if (newFont != lastFont || primaryPaint.textSize != newFont * scaledDensity) {
                 lastFont = newFont; primaryPaint.textSize = newFont * scaledDensity
                 secondaryPaint.textSize = newFont * .74f * scaledDensity
                 layoutKey = ""; requestLayout()

@@ -22,6 +22,7 @@ internal fun discoverySections(provider: Provider): List<Pair<String, String>> =
     else -> emptyList()
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DiscoveryShelf(provider: Provider, section: String, title: String, model: EngineViewModel, open: (CatalogEntry) -> Unit) {
     var retry by remember(provider, section) { mutableIntStateOf(0) }
@@ -56,7 +57,10 @@ internal fun DiscoveryShelf(provider: Provider, section: String, title: String, 
             }
             result.data?.entries?.isNotEmpty() == true -> {
                 val entries = result.data.entries
-                BoxWithConstraints {
+                if (section == "styles") FlowRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    entries.forEach { entry -> FilterChip(false, { open(entry) }, { Text(entry.name) }) }
+                } else BoxWithConstraints {
                     if (maxWidth >= 680.dp && section != "banner") {
                         val columns = (maxWidth / 168.dp).toInt().coerceIn(3, 6)
                         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -68,7 +72,9 @@ internal fun DiscoveryShelf(provider: Provider, section: String, title: String, 
                             }
                         }
                     } else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(entries, key = { it.id }) { entry -> DiscoveryCard(entry, Modifier.width(if (section == "banner") 260.dp else 148.dp), open) }
+                        items(entries, key = { "${it.category}:${it.id}" }) { entry ->
+                            DiscoveryCard(entry, Modifier.width(if (section == "banner") 280.dp else 148.dp), open, wide = section == "banner")
+                        }
                     }
                 }
             }
@@ -79,10 +85,15 @@ internal fun DiscoveryShelf(provider: Provider, section: String, title: String, 
 }
 
 @Composable
-private fun DiscoveryCard(entry: CatalogEntry, modifier: Modifier, open: (CatalogEntry) -> Unit) {
+private fun DiscoveryCard(entry: CatalogEntry, modifier: Modifier, open: (CatalogEntry) -> Unit, wide: Boolean = false) {
     Column(modifier.engineFocusRing(RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp))
         .clickable { open(entry) }.padding(4.dp)) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) { Cover(entry.artwork, maxWidth) }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val size = maxWidth
+            Box(Modifier.fillMaxWidth().height(if (wide) size / 2.4f else size).clip(RoundedCornerShape(16.dp))) {
+                Cover(entry.artwork, size, Modifier.align(Alignment.Center))
+            }
+        }
         Text(entry.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, minLines = 2,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
         if (entry.description.isNotBlank()) Text(entry.description, style = MaterialTheme.typography.bodySmall,

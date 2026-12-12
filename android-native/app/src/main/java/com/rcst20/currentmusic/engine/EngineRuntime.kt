@@ -717,6 +717,7 @@ internal class EngineRuntime(
     }
 
     fun setMode(mode: PlayMode) {
+        if (_queueState.value.heart) setHeart(false)
         if (_queueState.value.mode == mode) return
         if (mode != PlayMode.SHUFFLE) lastNonShuffleMode = mode
         _queueState.update { it.copy(mode = mode) }
@@ -753,10 +754,11 @@ internal class EngineRuntime(
         if (token == null || (enabled && track?.provider !in listOf(Provider.NETEASE, Provider.KUGOU))) {
             setQueueNotice("心动模式需要登录，且当前歌曲来自网易云或酷狗", error = true, transient = false); return
         }
+        if (enabled) setMode(PlayMode.ORDER)
         heartGeneration++; heartJob?.cancel(); heartMisses = 0; heartLastAttempt = 0; heartAdvance = null
         _queueState.update { it.copy(heart = enabled, heartBusy = false) }
         setQueueNotice(if (enabled) "心动模式已开启" else "心动模式已关闭")
-        if (enabled) { setMode(PlayMode.ORDER); extendHeart(force = true) }
+        if (enabled) extendHeart(force = true)
         checkpoint()
     }
 

@@ -68,6 +68,8 @@ internal object SpatialAssets {
             val directory = File(app.cacheDir, "av3a-packets").apply { mkdirs() }
             // Only compressed packets are cached, never a complete decoded PCM programme.
             directory.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 86400000L }?.forEach { it.delete() }
+            directory.listFiles()?.filter { it.extension == "av3a" }?.sortedByDescending { it.lastModified() }
+                ?.drop(2)?.forEach { it.delete() }
             val id = UUID.randomUUID().toString()
             val source = File(directory, "$id.part")
             val output = File(directory, "$id.av3a")

@@ -12,7 +12,7 @@ metadata = json.loads(subprocess.check_output(
 ))
 destination = root.parent / "app/src/main/assets/native-licenses"
 destination.mkdir(parents=True, exist_ok=True)
-allowed = {"MIT", "Apache-2.0", "Zlib", "BSD-3-Clause", "BSD-2-Clause", "ISC", "Unicode-3.0", "CC0-1.0", "Unlicense", "BSL-1.0"}
+allowed = {"MIT", "Apache-2.0", "Zlib", "BSD-3-Clause", "BSD-2-Clause", "0BSD", "ISC", "Unicode-3.0", "CC0-1.0", "Unlicense", "BSL-1.0"}
 inventory = []
 for package in metadata["packages"]:
     name, version = package["name"], package["version"]

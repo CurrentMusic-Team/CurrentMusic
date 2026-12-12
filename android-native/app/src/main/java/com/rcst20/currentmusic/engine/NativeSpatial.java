@@ -13,6 +13,20 @@ public final class NativeSpatial {
         AVAILABLE = loaded;
     }
     private NativeSpatial() {}
+    private static boolean hrtfReady;
+    static synchronized void ensureHrtf(android.content.Context context) throws IOException {
+        if (hrtfReady) return;
+        try (java.io.InputStream input = context.getAssets().open("spatial/sadie-ii-d1-ku100.bin")) {
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[65536]; int count;
+            while ((count = input.read(buffer)) != -1) {
+                if (bytes.size() + count > 20 * 1024 * 1024) throw new IOException("双耳资源大小异常");
+                bytes.write(buffer, 0, count);
+            }
+            initializeHrtf(bytes.toByteArray()); hrtfReady = true;
+        }
+    }
+    private static native void initializeHrtf(byte[] packed) throws IOException;
     public static native void initializeAssets(byte[] hyper, byte[] fd, byte[] mcr, byte[] hoa) throws IOException;
     public static native long open(int kind) throws IOException;
     public static native byte[] decode(long handle, byte[] input, boolean reset) throws IOException;

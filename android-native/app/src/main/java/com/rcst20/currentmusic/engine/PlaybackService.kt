@@ -114,7 +114,7 @@ class PlaybackService : MediaSessionService() {
             ) {
                 super.buildAudioRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
                     audioSink, eventHandler, eventListener, out)
-                if (NativeSpatial.AVAILABLE) out.add(SpatialAudioRenderer(eventHandler, eventListener, audioSink))
+                if (NativeSpatial.AVAILABLE) out.add(SpatialAudioRenderer(context, eventHandler, eventListener, audioSink))
             }
             override fun buildAudioSink(
                 context: Context,
