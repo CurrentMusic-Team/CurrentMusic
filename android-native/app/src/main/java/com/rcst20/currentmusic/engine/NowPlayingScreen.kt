@@ -51,7 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private enum class PlayerSheet { OPTIONS, QUALITY, QUEUE, SLEEP, BACKGROUND, LYRICS, COMMENTS }
+private enum class PlayerSheet { OPTIONS, QUALITY, QUEUE, SLEEP, BACKGROUND, LYRICS, COMMENTS, DESKTOP }
 
 @Composable
 internal fun NowPlayingScreen(
@@ -373,6 +373,7 @@ internal fun NowPlayingScreen(
             }
 
             when (sheet) {
+                PlayerSheet.DESKTOP -> DesktopLyricsSettingsSheet(model) { sheet = null }
                 PlayerSheet.COMMENTS -> MusicCommentsSheet(track, model, account, login) { sheet = null }
                 PlayerSheet.OPTIONS -> GlassSheet(onDismissRequest = { sheet = null }) {
                     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
@@ -395,6 +396,7 @@ internal fun NowPlayingScreen(
                                 showOverlayDialog = true
                             }
                         }
+                        PlayerOption("桌面歌词外观与律动", R.drawable.ic_settings, ApiTopic.LYRICS) { sheet = PlayerSheet.DESKTOP }
                         if (desktopEnabled) {
                             PlayerOption(
                                 if (desktopLocked) "解锁桌面歌词 · 恢复拖动" else "锁定桌面歌词 · 触摸穿透",
@@ -467,7 +469,8 @@ private fun PlayerOption(label: String, icon: Int, topic: ApiTopic, open: () -> 
 private fun playbackQuality(now: NowPlaying, track: Track): String {
     val stream = now.stream?.takeIf { now.ready }
     return if (stream == null) qualityName(now.requested, track.provider)
-    else if (stream.tier == "dolby") "杜比全景声"
+    else if (stream.tier == "vivid") "臻音全景声 · 软件双耳"
+    else if (stream.tier == "dolby") if (now.dolby) "杜比全景声" else "杜比全景声 · 软件双耳"
     else qualityName(stream.tier, stream.source)
 }
 

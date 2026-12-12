@@ -38,6 +38,7 @@ import cm_lddc
 import cm_levels
 import cm_mail
 import cm_music_service
+import cm_spatial
 import cm_kugou
 import cm_kugou_catalog
 import cm_kugou_account
@@ -2510,6 +2511,27 @@ def route(handler, method):
     if path.startswith("/library/v2/"):
         return _library_route(handler, method, path, q, body)
 
+    if path == "/spatial/av3a/capabilities" and method == "GET":
+        return jresp(handler, 200, cm_spatial.capabilities(), cache_control="public, max-age=60")
+
+    av3a_asset = re.fullmatch(r"/spatial/av3a/assets/([a-z0-9_]+\.bin)", path)
+    if av3a_asset and method in ("GET", "HEAD"):
+        try:
+            data, digest = cm_spatial.asset_bytes(av3a_asset[1])
+        except cm_spatial.Error as error:
+            return jresp(handler, error.status, {"error": error.code, "message": str(error)}, cache_control="no-store")
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/octet-stream")
+        handler.send_header("Cache-Control", "public, max-age=31536000, immutable")
+        handler.send_header("Access-Control-Allow-Origin", "*")
+        handler.send_header("Cross-Origin-Resource-Policy", "cross-origin")
+        handler.send_header("ETag", f'"{digest}"')
+        handler.send_header("Content-Length", str(len(data)))
+        handler.end_headers()
+        if method == "GET":
+            handler.wfile.write(data)
+        return
+
     if path == "/music-service/descriptor" and method == "GET":
         return jresp(handler, 200, cm_music_service.descriptor(base_url(handler)))
 
@@ -3346,6 +3368,8 @@ def route(handler, method):
             ("GET", "/x/releases", "公开", "CurrentMusicX CI 更新元数据，传 channel=ci；结果共享缓存 60 秒"),
             ("GET", "/usage", "公开", "API 调用与歌曲流量的年、月、周、日聚合"),
             ("POST", "/usage/audio", "Bearer", "幂等上报直连歌曲的累计估算字节"),
+            ("GET", "/spatial/av3a/capabilities", "公开", "AV3A 运行时资源可用性和校验清单"),
+            ("GET", "/spatial/av3a/assets/{name}", "公开", "经白名单、大小与 SHA-256 校验的外置 AV3A 运行时资源"),
             ("GET", "/music-service/descriptor", "公开", "外接音乐服务协议 v1 描述与已启用能力"),
             ("GET", "/music-service/connect", "公开", "由流声引擎侧发起外接音乐服务连接"),
             ("POST", "/music-service/v1/{operation}", "按能力", "调用白名单中的音乐能力。详见 /api-docs/reference/guide-music-service-api/"),

@@ -54,6 +54,7 @@ internal class EngineViewModel(app: Application) : AndroidViewModel(app) {
     fun provider(provider: Provider) = runtime.provider(provider)
     fun search(text: String, more: Boolean = false) = runtime.search(text, more)
     suspend fun home(provider: Provider) = runtime.home(provider)
+    suspend fun discoverSection(provider: Provider, key: String) = runtime.discoverSection(provider, key)
     suspend fun discover(provider: Provider) = runtime.discover(provider)
     suspend fun suggestions(provider: Provider, query: String) = runtime.suggestions(provider, query)
     suspend fun find(provider: Provider, kind: Category, query: String, offset: Int) = runtime.find(provider, kind, query, offset)

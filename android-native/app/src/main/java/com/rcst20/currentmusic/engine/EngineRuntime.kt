@@ -375,6 +375,7 @@ internal class EngineRuntime(
     }
 
     suspend fun home(provider: Provider) = browse.home(provider, token)
+    suspend fun discoverSection(provider: Provider, key: String) = browse.discoverSection(provider, key)
     suspend fun discover(provider: Provider) = browse.discover(provider)
     suspend fun suggestions(provider: Provider, query: String) = browse.suggestions(provider, query)
     suspend fun find(provider: Provider, kind: Category, query: String, offset: Int) =
@@ -1035,6 +1036,10 @@ internal class EngineRuntime(
                     return@launch
                 }
                 val vivid = stream.tier == "vivid" || stream.codec.contains("av3a", ignoreCase = true)
+                if (vivid && current.compatible) {
+                    failPlayback("兼容音质仍返回了不可用的臻音音轨，请选择其他歌曲")
+                    return@launch
+                }
                 val mediaUri = if (vivid) {
                     _now.update { it.copy(notice = "正在准备臻音音轨，首次加载可能较久", noticeError = false) }
                     try { SpatialAssets.prepare(app, api.base, stream) }
@@ -1249,8 +1254,8 @@ internal class EngineRuntime(
         val position = player?.currentPosition?.coerceAtLeast(0) ?: current.position
         if (error.errorCode in 2000..2999) {
             recoverNetwork(current, stream, current.autoplay, position)
-        } else if (stream.tier == "vivid") {
-            enqueue(current.copy(compatible = true, requested = "auto", resolvedStream = null,
+        } else if (stream.tier == "vivid" && !current.compatible) {
+            enqueue(current.copy(position = position, compatible = true, requested = "auto", resolvedStream = null,
                 fallback = "臻音解码中断，已切换兼容音质"), current.autoplay)
         } else if (stream.tier == "dolby") {
             recoverSpatial(current, "当前设备未能播放杜比全景声")

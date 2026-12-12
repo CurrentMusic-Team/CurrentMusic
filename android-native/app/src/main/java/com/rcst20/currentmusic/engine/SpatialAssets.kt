@@ -55,7 +55,7 @@ internal object SpatialAssets {
                     temporary.writeBytes(bytes)
                     if (!temporary.renameTo(target)) throw IOException("无法保存臻音解码资源")
                 }
-                bytes
+                bytes ?: throw IOException("解码资源为空")
             }
             NativeSpatial.initializeAssets(buffers[0], buffers[1], buffers[2], buffers[3])
             initialized = true
