@@ -27,6 +27,14 @@ def publish(artifact, releases, web):
     name = info["fileName"]
     code = info["versionCode"]
     version = info["versionName"]
+    github_url = info.get("githubUrl")
+    if github_url is not None and (
+        not isinstance(github_url, str)
+        or not github_url.startswith(
+            f"https://github.com/CurrentMusic-Team/CurrentMusic/releases/download/opencm-v{version}/"
+        )
+    ):
+        raise ValueError("Update githubUrl is invalid for this release")
     if (
         info["packageName"] != "com.rcst20.currentmusic.engine"
         or type(code) is not int
@@ -53,6 +61,7 @@ def publish(artifact, releases, web):
             raise ValueError("A different APK already exists on the download mirror")
         if not mirror.exists():
             atomic_copy(apk, mirror)
+        atomic_copy(apk, web / "engine-download" / "OpenCT-latest.apk")
         atomic_copy(update, current)
     print(f"Published v{version} ({code}) to the Engine Pocket channel")
 

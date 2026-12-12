@@ -26,6 +26,10 @@ manifest = {
     "fileName": f"currentmusic-engine-pocket-{code}-{version}.apk",
     "size": apk.stat().st_size,
     "sha256": digest,
+    "githubUrl": (
+        f"https://github.com/CurrentMusic-Team/CurrentMusic/releases/download/"
+        f"opencm-v{version}/currentmusic-engine-pocket-{code}-{version}.apk"
+    ),
 }
 if notes_files:
     try:

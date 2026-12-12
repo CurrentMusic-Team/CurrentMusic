@@ -23,11 +23,15 @@ E-AC-3 JOC 样本，分别测试网易云原音源与 B 站直链或 DASH，再�
 
 ## 在线更新
 
-「设置 → 应用 → 检查更新」读取独立的
-`https://music.20110208.xyz/app/engine-android.json`，下载对应版本 APK，
-校验 SHA-256、包名、版本号和签名后交由 Android 安装器确认。
+「设置 → 应用 → 检查更新」与更新弹窗支持切换更新源，**默认使用服务器源**
+`https://music.20110208.xyz`（读取 `/app/engine-android.json`，优先通过
+`/cm/download/{fileName}` 下载并在失败时回退到 `/app/engine-download/{fileName}`），
+同时提供国内加速源 `https://currentmusic.geekertao.com`、备用服务器源
+`https://cm.bileizhen.top` 及 `GitHub Releases`（仅匹配 `opencm-v*` 标签并解析签名附件摘要）。
+服务器同步维护固定直链 `https://music.20110208.xyz/app/engine-download/OpenCT-latest.apk`；
+无论使用哪个更新源，安装前都会校验 SHA-256、包名、版本号和原签名后再交由 Android 安装器确认。
 发布时从签名工作流取得产物，通过 `ci/publish_update.py` 先写入现有 APK
-下载目录，再切换独立更新元数据。每次发版先写下方 `## …（x.y.z）` 版本小节，
+下载目录及 `OpenCT-latest.apk`，再切换独立更新元数据。每次发版先写下方 `## …（x.y.z）` 版本小节，
 使用顶层 `- ` 要点描述更新；CI 从签名 APK 的实际 versionName 自动提取纯文本简介，
 写入更新源可选字段 `changelog`（最多 1200 字符），更新弹窗自动展示。旧更新源无此字段仍可安装。首次使用该功能需手动安装 v0.2.2。
 
@@ -365,3 +369,10 @@ OpenCM 保留为音乐模式名称。包名、签名、账号数据与在线更�
 - 贯彻克制材质与单视觉主角原则：统一卡片与浮层高留白及 0.5dp 细微纵深边线，移除多海报骨架同时脉冲闪烁；播放页开启圆形辉光或切至歌词页时自动收敛背景流动，确保同一视口仅保留单一动态主角。
 - 补齐无障碍与弱加载质量底线：新增生命周期感知系统「减弱动态效果」检测（开启后直达静态终态并停用视差/帧循环动画）、全交互控件高对比键盘/方向键双层焦点环，以及内置 API 文档在脚本阻塞/超时时的本机可读摘要与操作按钮兜底。
 - 升级五平台逐字歌词优先级链路与设置项，完善自动/官方 YRC 优先选择、跨源逐字补全与桌面歌词匹配拆词。
+
+## 更新源选择与服务器公网分发（0.7.1）
+
+- 应用内更新支持切换多个更新源并记住偏好，**默认使用主站公网服务器源** `https://music.20110208.xyz`，同时支持国内加速源 `https://currentmusic.geekertao.com`、备用服务器源 `https://cm.bileizhen.top` 及 `GitHub Releases`。
+- 设置页更新入口与发现新版本弹窗均支持随时切换下载源；服务器源优先走 `/cm/download/{fileName}` 并在失败时自动回退同域名静态分发路径 `/app/engine-download/{fileName}`。
+- `GitHub Releases` 更新源严格仅筛选 `opencm-v*` 正式标签及匹配签名摘要的 APK 附件，并保留跨站重定向域名白名单校验；所有来源均强制核验文件大小、SHA-256、包名、递增版本号与原签名。
+- 发布流水线与服务端同步生成版本化直链及固定最新包入口 `https://music.20110208.xyz/app/engine-download/OpenCT-latest.apk`，方便公网直接获取最新安装包。
