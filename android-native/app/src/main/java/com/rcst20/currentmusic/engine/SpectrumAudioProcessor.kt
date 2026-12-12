@@ -404,6 +404,14 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
         }
     }
 
+    fun onSinkFlush() {
+        clearBuffersOnly()
+    }
+
+    fun onSinkReset() {
+        clearLevels()
+    }
+
     override fun onFlush() {
         clearBuffersOnly()
     }

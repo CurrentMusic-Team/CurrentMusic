@@ -83,12 +83,12 @@ private class ClockTapAudioSink(
     }
 
     override fun flush() {
-        analyzer.onFlush()
+        analyzer.onSinkFlush()
         super.flush()
     }
 
     override fun reset() {
-        analyzer.onReset()
+        analyzer.onSinkReset()
         super.reset()
     }
 
