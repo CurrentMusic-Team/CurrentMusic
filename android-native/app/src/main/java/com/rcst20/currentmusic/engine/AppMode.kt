@@ -109,6 +109,7 @@ internal fun ModePicker(mode: AppMode, change: (AppMode) -> Unit, modifier: Modi
                 .engineFocusRing(pillShape)
                 .enginePressScale(interaction)
                 .clip(pillShape)
+                .glassFinish(pillShape)
                 .semantics { contentDescription = "${mode.name} $roleLabel，点击切换模式" }
                 .clickable(
                     interactionSource = interaction,
@@ -143,7 +144,8 @@ internal fun ModePicker(mode: AppMode, change: (AppMode) -> Unit, modifier: Modi
             expanded = expanded,
             onDismissRequest = { expanded = false },
             shape = RoundedCornerShape(18.dp),
-            containerColor = colors.surfaceContainerHigh
+            modifier = Modifier.glassFinish(RoundedCornerShape(18.dp), colors.surfaceContainerHigh.copy(alpha = .94f)),
+            containerColor = glassContainer(colors.surfaceContainerHigh)
         ) {
             AppMode.entries.forEach { item ->
                 val active = item == mode

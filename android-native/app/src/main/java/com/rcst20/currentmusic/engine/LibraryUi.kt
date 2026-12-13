@@ -234,7 +234,8 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
             lists?.let { pages ->
                 item(key = "playlist-filter") {
                     OutlinedTextField(playlistQuery, { playlistQuery = it }, label = { Text("搜索我的歌单") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+                        singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                            .glassFinish(MaterialTheme.shapes.extraSmall))
                 }
                 val visibleLists = pages.rows.filter {
                     playlistQuery.isBlank() || it.name.contains(playlistQuery.trim(), ignoreCase = true)

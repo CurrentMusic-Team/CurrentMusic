@@ -89,11 +89,77 @@ internal fun shellContentPadding(
     )
 }
 
+// Keep legacy cover blur and app installation available below Android 11.
 @Composable
-internal fun Modifier.engineBackdrop(): Modifier = background(MaterialTheme.colorScheme.background)
+internal fun liquidEnabled(): Boolean = Build.VERSION.SDK_INT >= 30 && LocalGlassEnabled.current
+
+@Composable
+internal fun glassContainer(solid: Color): Color = if (liquidEnabled()) Color.Transparent else solid
+
+@Composable
+internal fun Modifier.engineBackdrop(): Modifier {
+    if (!liquidEnabled()) return this
+    val colors = MaterialTheme.colorScheme
+    return background(remember(colors.primary, colors.tertiary) {
+        Brush.linearGradient(listOf(colors.primary.copy(alpha = .13f), Color.Transparent,
+            colors.tertiary.copy(alpha = .10f)))
+    })
+}
+
+// Inline surfaces live *inside* the screen's Haze source. Sampling that source here
+// would feed the card back into its own capture, and multiply blur work while scrolling.
+@Composable
+internal fun Modifier.glassFinish(shape: Shape, tint: Color? = null, night: Boolean? = null): Modifier {
+    if (!liquidEnabled()) return this
+    val colors = MaterialTheme.colorScheme
+    val dark = night ?: (colors.background.luminance() < .5f)
+    val base = tint ?: colors.surfaceContainerLow.copy(alpha = if (dark) .69f else .66f)
+    val sheen = remember(dark, colors.primary) {
+        Brush.linearGradient(0f to Color.White.copy(alpha = if (dark) .10f else .47f),
+            .34f to Color.Transparent, .78f to colors.primary.copy(alpha = .046f),
+            1f to Color.White.copy(alpha = if (dark) .035f else .16f))
+    }
+    val edge = remember(dark) {
+        Brush.linearGradient(0f to Color.White.copy(alpha = if (dark) .38f else .96f),
+            .32f to Color.White.copy(alpha = .10f), .68f to Color.Black.copy(alpha = .09f),
+            1f to Color.White.copy(alpha = if (dark) .24f else .80f))
+    }
+    return clip(shape).background(base).background(sheen).border(1.dp, edge, shape)
+}
+
+@Composable
+private fun Modifier.backdropBlur(source: HazeState, radius: Dp): Modifier {
+    // Haze 2.2 disables blur by default below API 31. Opt into its RenderScript
+    // delegate on API 30 only, with the tinted surface still present on fallback.
+    val style = remember(radius) {
+        HazeBlurStyle {
+            blurEnabled(true)
+            blurRadius(radius)
+        }
+    }
+    return hazeBlur(input = HazeInput.Sources(source), style = style)
+}
+
+@Composable
+private fun Modifier.liquidLens(source: HazeState, shape: RoundedCornerShape): Modifier {
+    if (Build.VERSION.SDK_INT == 30) return backdropBlur(source, 12.dp)
+    val style = remember(shape) { GlassStyle.regular.then { shape(shape) } }
+    return hazeGlass(input = HazeInput.Sources(source), style = style)
+}
+
+internal val LocalStageHaze = staticCompositionLocalOf<HazeState?> { null }
+
+@Composable
+internal fun Modifier.stageLens(immersive: Boolean): Modifier {
+    val source = LocalStageHaze.current ?: return this
+    val dark = immersive || MaterialTheme.colorScheme.background.luminance() < .5f
+    val tint = if (dark) Color(0xFF10131B).copy(alpha = .54f) else Color.White.copy(alpha = .58f)
+    return clip(CircleShape).liquidLens(source, CircleShape).glassFinish(CircleShape, tint, dark)
+}
 
 @Composable
 internal fun Modifier.glassCard(shape: Shape = MaterialTheme.shapes.large): Modifier {
+    if (liquidEnabled()) return glassFinish(shape)
     val colors = MaterialTheme.colorScheme
     val light = colors.background.luminance() >= 0.5f
     val border = if (light) Color.Black.copy(alpha = 0.055f) else Color.White.copy(alpha = 0.07f)
@@ -111,16 +177,18 @@ internal fun BoxScope.ArtworkMist(artwork: String) {
     val source = remember(artwork) {
         artwork.toHttpUrlOrNull()?.takeIf { it.isHttps && it.username.isBlank() && it.password.isBlank() }?.toString()
     }
-    if (Build.VERSION.SDK_INT >= 31 && source != null) {
+    if (Build.VERSION.SDK_INT >= 30 && source != null) {
         val context = LocalContext.current
         val request = remember(context, source) {
-            ImageRequest.Builder(context).data(source).size(192).crossfade(false).build()
+            ImageRequest.Builder(context).data(source).size(192).crossfade(false)
+                .apply { if (Build.VERSION.SDK_INT == 30) allowHardware(false).transformations(BackdropBlur(10)) }
+                .build()
         }
         AsyncImage(
             model = request,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.matchParentSize().blur(36.dp).clearAndSetSemantics {}
+            modifier = Modifier.matchParentSize().then(if (Build.VERSION.SDK_INT >= 31) Modifier.blur(36.dp) else Modifier).clearAndSetSemantics {}
         )
     } else {
         Box(
@@ -151,24 +219,20 @@ internal fun LiquidGlassCapsule(
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < 0.5f
-    val glass = LocalGlassEnabled.current
     val hazeState = LocalHazeState.current
-    val useRealGlass = glass && hazeState != null
+    val useRealGlass = liquidEnabled() && hazeState != null
     val tintColor = if (useRealGlass) {
         if (dark) Color(0xFF141720).copy(alpha = 0.44f) else Color.White.copy(alpha = 0.56f)
     } else {
         colors.surfaceContainerHigh
     }
-    val edgeColor = if (dark) Color.White.copy(alpha = if (useRealGlass) 0.14f else 0.06f)
-    else Color.Black.copy(alpha = if (useRealGlass) 0.06f else 0.07f)
+    val edgeColor = if (dark) Color.White.copy(alpha = .06f) else Color.Black.copy(alpha = .07f)
     val glassModifier = if (useRealGlass) {
-        val style = remember(shape) { GlassStyle.regular.then { shape(shape) } }
         Modifier
             .shadow(if (dark) 12.dp else 8.dp, shape, ambientColor = Color.Black.copy(alpha = 0.28f), spotColor = Color.Black.copy(alpha = 0.28f))
             .clip(shape)
-            .hazeGlass(input = HazeInput.Sources(requireNotNull(hazeState)), style = style)
-            .background(tintColor)
-            .border(0.5.dp, edgeColor, shape)
+            .liquidLens(requireNotNull(hazeState), shape)
+            .glassFinish(shape, tintColor, dark)
     } else {
         Modifier
             .shadow(if (dark) 8.dp else 6.dp, shape, ambientColor = Color.Black.copy(alpha = 0.2f), spotColor = Color.Black.copy(alpha = 0.2f))
@@ -186,17 +250,16 @@ internal fun ProgressiveBlurHeader(
     content: @Composable RowScope.() -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val glass = LocalGlassEnabled.current
+    val glass = liquidEnabled()
     val hazeState = LocalHazeState.current
     val blurModifier = if (glass && hazeState != null) {
-        val style = remember { HazeBlurStyle { blurRadius(22.dp) } }
-        Modifier.hazeBlur(input = HazeInput.Sources(hazeState), style = style)
+        Modifier.backdropBlur(hazeState, if (Build.VERSION.SDK_INT == 30) 12.dp else 22.dp)
     } else Modifier
     val scrim = Brush.verticalGradient(
         listOf(
             colors.background.copy(alpha = if (glass && hazeState != null) 0.84f else 0.96f),
             colors.background.copy(alpha = if (glass && hazeState != null) 0.54f else 0.90f),
-            colors.background.copy(alpha = if (glass && hazeState != null) 0f else 0f)
+            Color.Transparent
         )
     )
     Box(modifier.fillMaxWidth()) {
@@ -308,19 +371,8 @@ internal fun GlassPanel(
     shape: Shape = MaterialTheme.shapes.large,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val colors = MaterialTheme.colorScheme
     val glass = LocalGlassEnabled.current
-    val light = colors.background.luminance() >= 0.5f
-    val border = if (light) Color.Black.copy(alpha = 0.055f) else Color.White.copy(alpha = 0.075f)
-    val container = if (artwork.isNotBlank() && glass) colors.surfaceContainerLow.copy(alpha = 0.86f)
-    else colors.surfaceContainerLow
-    Box(
-        modifier
-            .let { if (light) it.shadow(3.dp, shape, ambientColor = Color.Black.copy(alpha = 0.05f), spotColor = Color.Black.copy(alpha = 0.05f)) else it }
-            .clip(shape)
-            .background(container)
-            .border(0.5.dp, border, shape)
-    ) {
+    Box(modifier.glassCard(shape)) {
         if (glass && artwork.isNotBlank()) ArtworkMist(artwork)
         content()
     }
@@ -331,11 +383,14 @@ internal fun GlassPanel(
 internal fun GlassSheet(onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ModalBottomSheet(
+        modifier = Modifier.glassFinish(shape, colors.surfaceContainerLow.copy(alpha = .92f)),
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = colors.surfaceContainerLow,
+        shape = shape,
+        containerColor = glassContainer(colors.surfaceContainerLow),
+        contentColor = colors.onSurface,
         scrimColor = Color.Black.copy(alpha = 0.56f),
         tonalElevation = 0.dp
     ) {

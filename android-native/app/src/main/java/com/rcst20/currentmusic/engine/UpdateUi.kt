@@ -88,12 +88,14 @@ internal fun UpdateEntry() {
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = glassContainer(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentColor = MaterialTheme.colorScheme.onSurface,
             shape = cardShape,
             modifier = Modifier
                 .fillMaxWidth()
                 .engineFocusRing(cardShape)
                 .clip(cardShape)
+                .glassFinish(cardShape)
                 .clickable(enabled = !checking) { showSourcePicker = true }
         ) {
             Row(

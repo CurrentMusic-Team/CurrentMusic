@@ -697,9 +697,10 @@ internal fun CatalogShelf(rows: List<CatalogEntry>, open: (CatalogEntry) -> Unit
                 onClick = { open(entry) },
                 interactionSource = interaction,
                 shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                color = glassContainer(MaterialTheme.colorScheme.surfaceContainerLow),
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
-                    .width(156.dp)
+                    .width(156.dp).glassFinish(MaterialTheme.shapes.large)
                     .engineFocusRing(MaterialTheme.shapes.large)
                     .enginePressScale(interaction, 0.975f)
                     .apiHelp(ApiTopic.platform(entry.provider))

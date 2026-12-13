@@ -153,7 +153,7 @@ internal fun CtSettingsPage(tv: OpenCtViewModel, music: EngineViewModel, user: U
                     }
                 }
                 CtSettingsDivider()
-                CtSettingsToggle("毛玻璃效果", "面板、弹层与播放器使用半透明背景", appearance.glass) { appearance.glass(it) }
+                CtSettingsToggle("液态玻璃", "导航、卡片、弹层与播放控件，Android 11 起支持", appearance.glass) { appearance.glass(it) }
                 CtSettingsDivider()
                 CtSettingsToggle("封面雾化", "使用当前封面生成模糊背景；关闭后保持纯色", appearance.mist) { appearance.mist(it) }
             }

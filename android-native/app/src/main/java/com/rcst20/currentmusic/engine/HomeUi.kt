@@ -35,11 +35,12 @@ internal fun HomePage(provider: Provider, user: User?, model: EngineViewModel, s
                     onClick = search,
                     interactionSource = searchInteraction,
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    color = glassContainer(MaterialTheme.colorScheme.surfaceContainerLow),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
                         .fillMaxWidth()
                         .engineFocusRing(CircleShape)
-                        .enginePressScale(searchInteraction, 0.985f)
+                        .enginePressScale(searchInteraction, 0.985f).glassFinish(CircleShape)
                         .apiHelp(ApiTopic.platform(provider))
                 ) {
                     Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,

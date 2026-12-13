@@ -137,7 +137,7 @@ internal class PlayerAppearance(context: Context) {
 }
 
 /** Small, bounded CPU blur keeps the image modes available on Android 8–11 too. */
-private class BackdropBlur(private val radius: Int) : Transformation {
+internal class BackdropBlur(private val radius: Int) : Transformation {
     override val cacheKey = "opencm-background-blur-v1:$radius"
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
         if (radius <= 0) return input

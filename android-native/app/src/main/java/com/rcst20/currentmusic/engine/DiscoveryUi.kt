@@ -48,7 +48,7 @@ internal fun DiscoveryAnchorBar(sections: List<Pair<String, String>>, selected: 
     ) {
         items(sections, key = { it.first }) { (key, title) ->
             FilterChip(selected == key, { jump(key) }, { Text(title, maxLines = 1) },
-                modifier = Modifier.apiHelp(ApiTopic.DISCOVER))
+                modifier = Modifier.glassFinish(MaterialTheme.shapes.small).apiHelp(ApiTopic.DISCOVER))
         }
     }
 }
@@ -241,7 +241,7 @@ internal fun DiscoveryChartsShelf(provider: Provider, model: EngineViewModel, op
 internal fun DiscoveryCard(entry: CatalogEntry, modifier: Modifier, open: ((CatalogEntry) -> Unit)?, wide: Boolean = false) {
     val action = if (open == null) Modifier else Modifier.engineFocusRing(RoundedCornerShape(18.dp))
         .clip(RoundedCornerShape(18.dp)).clickable { open(entry) }
-    Column(modifier.then(action).padding(4.dp)) {
+    Column(modifier.then(action).glassFinish(RoundedCornerShape(18.dp)).padding(4.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val size = maxWidth
             Box(Modifier.fillMaxWidth().height(if (wide) size / 2.05f else size).clip(RoundedCornerShape(16.dp))) {

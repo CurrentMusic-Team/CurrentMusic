@@ -445,3 +445,9 @@ OpenCM 保留为音乐模式名称。包名、签名、账号数据与在线更�
 ### 环形运动参考
 
 参考 [audioMotion 的径向频谱和旋转](https://github.com/hvianna/audioMotion-analyzer/blob/master/src/audioMotion-analyzer.js) 与 [projectM 的相对响度](https://github.com/projectM-visualizer/projectm/blob/master/src/libprojectM/Audio/Loudness.cpp)，在设备上估算节拍密度、响度变化和人声强度，不依赖歌曲段落标签。
+
+## OpenCT 液态玻璃（0.8.8）
+
+- 在音乐和影视的“设置 → 外观 → 液态玻璃”中统一开关。沿用已有偏好，切换模式无需重新设置。
+- 导航、迷你播放器和音乐播放控制条可透出模糊背景。发现、歌单、搜索、影视海报、筛选、选集、设置和底部弹层加入透光底色与边缘高光。歌词和视频画面保持清晰。
+- 液态玻璃从 Android 11 起支持。Android 11 使用兼容模糊，设备无法提供模糊时保留半透明底色与高光。Android 8–10 保留基础界面和原有封面雾化。

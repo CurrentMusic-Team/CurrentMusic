@@ -1,6 +1,8 @@
 package com.rcst20.currentmusic.engine
 
 import androidx.activity.ComponentActivity
+import dev.chrisbanes.haze.rememberHazeState
+import dev.chrisbanes.haze.hazeSource
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -113,7 +115,8 @@ internal fun NowPlayingScreen(
         }
     }
 
-    CompositionLocalProvider(LocalContentColor provides fg) {
+    val stage = if (liquidEnabled()) rememberHazeState() else null
+    CompositionLocalProvider(LocalContentColor provides fg, LocalStageHaze provides stage) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val screenWidth = maxWidth
             val screenHeight = maxHeight
@@ -124,13 +127,16 @@ internal fun NowPlayingScreen(
             val spacious = split && usableHeight >= 620.dp
             val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
             val reduced = LocalReducedMotion.current
-            PlayerBackground(
-                track = track,
-                playing = snapshot.playing,
-                appearance = appearance,
-                analyzer = model.audioAnalyzer,
-                pauseMeshMotion = !split && pagerState.currentPage == 1
-            )
+            // Only capture the backdrop. Foreground text, lyrics and controls stay sharp.
+            Box(Modifier.matchParentSize().then(if (stage != null) Modifier.hazeSource(stage) else Modifier)) {
+                PlayerBackground(
+                    track = track,
+                    playing = snapshot.playing,
+                    appearance = appearance,
+                    analyzer = model.audioAnalyzer,
+                    pauseMeshMotion = !split && pagerState.currentPage == 1
+                )
+            }
             val lyricRequest = remember(track.key) { PlayerLyricRequest(context, track) }
             val document = Load(Triple(lyricRequest, lyricRequest.query, lyricPrefs.priorityMode), lyricRequest.revision) {
                 val parts = lyricRequest.query.split('\n', limit = 2)
@@ -181,7 +187,8 @@ internal fun NowPlayingScreen(
                             interactionSource = pillInteraction,
                             shape = CircleShape,
                             color = pillBg,
-                            modifier = Modifier.engineFocusRing(CircleShape, ringColor = fg).enginePressScale(pillInteraction, 0.97f).apiHelp(ApiTopic.QUALITY)
+                            modifier = Modifier.engineFocusRing(CircleShape, ringColor = fg).enginePressScale(pillInteraction, 0.97f)
+                                .glassFinish(CircleShape, Color.Transparent, immersiveStage || darkApp).apiHelp(ApiTopic.QUALITY)
                         ) {
                             Text(
                                 playbackQualityPill(snapshot, track),
@@ -335,7 +342,7 @@ internal fun NowPlayingScreen(
                                         color = fgMuted,
                                         modifier = Modifier
                                             .clip(CircleShape)
-                                            .background(pillBg)
+                                            .glassFinish(CircleShape, Color.Transparent, immersiveStage || darkApp).background(pillBg)
                                             .padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
@@ -709,7 +716,8 @@ private fun WebPlayerDock(
 
         // One play-order control owns both cycling and heart continuation.
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().glassFinish(CircleShape, fg.copy(alpha = .065f),
+                immersive || MaterialTheme.colorScheme.background.luminance() < .5f),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -818,7 +826,7 @@ private fun WebPlayerDock(
 
         // Transport (Web .pl-transport)
         Row(
-            Modifier.fillMaxWidth().padding(top = 2.dp),
+            Modifier.fillMaxWidth().padding(top = 2.dp).stageLens(immersive),
             horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
