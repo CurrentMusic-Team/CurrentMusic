@@ -223,7 +223,7 @@ internal fun BoxScope.PlayerBackground(
     playing: Boolean,
     appearance: PlayerAppearance,
     analyzer: SpectrumAudioProcessor? = null,
-    suppressAmbientMotion: Boolean = false,
+    pauseMeshMotion: Boolean = false,
     glowCenterX: Float? = null
 ) {
     val colors = MaterialTheme.colorScheme
@@ -260,16 +260,15 @@ internal fun BoxScope.PlayerBackground(
                 opacity = appearance.glowOpacity,
                 centerX = centerX,
                 centerY = appearance.glowCenterY,
-                reducedMotion = reducedMotion,
-                suppressMotion = suppressAmbientMotion
+                reducedMotion = reducedMotion
             )
         }
         return
     }
     Box(Modifier.matchParentSize().background(Color(0xFF0A0B0F)))
     if (appearance.mode == PlayerBackdrop.FLOW) {
-        // Keep background mesh static whenever glow is active or lyrics own the viewport so only one visual protagonist moves.
-        val motion = glass && playing && !reducedMotion && !appearance.glowEnabled && !suppressAmbientMotion
+        // Only pause the decorative mesh on the lyrics page. Both pages share the same live glow.
+        val motion = glass && playing && !reducedMotion && !appearance.glowEnabled && !pauseMeshMotion
         val phase by produceState(0f, motion, appearance.speed) {
             if (motion) {
                 val initial = value
@@ -335,8 +334,7 @@ internal fun BoxScope.PlayerBackground(
                 opacity = appearance.glowOpacity,
                 centerX = centerX,
                 centerY = appearance.glowCenterY,
-                reducedMotion = reducedMotion,
-                suppressMotion = suppressAmbientMotion
+                reducedMotion = reducedMotion
             )
         }
         return
@@ -375,8 +373,7 @@ internal fun BoxScope.PlayerBackground(
             opacity = appearance.glowOpacity,
             centerX = centerX,
             centerY = appearance.glowCenterY,
-            reducedMotion = reducedMotion,
-            suppressMotion = suppressAmbientMotion
+            reducedMotion = reducedMotion
         )
     }
 }
@@ -393,15 +390,13 @@ private fun BoxScope.ReactiveCircularGlow(
     opacity: Float,
     centerX: Float?,
     centerY: Float,
-    reducedMotion: Boolean,
-    suppressMotion: Boolean
+    reducedMotion: Boolean
 ) {
     val state = remember { GlowEnvelope() }
     val latestPlaying by rememberUpdatedState(playing)
     val latestSensitivity by rememberUpdatedState(sensitivity)
-    val latestSuppress by rememberUpdatedState(suppressMotion)
 
-    LaunchedEffect(playing, analyzer, reducedMotion, suppressMotion, speed) {
+    LaunchedEffect(playing, analyzer, reducedMotion, speed) {
         if (reducedMotion) {
             state.reset()
             state.activeFactor = if (playing) 0.55f else 0f
@@ -412,7 +407,7 @@ private fun BoxScope.ReactiveCircularGlow(
             val shouldStop = withFrameNanos { frameNs ->
                 val dt = if (lastNs == 0L) 0.016f else ((frameNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNs = frameNs
-                state.advance(dt, latestSensitivity, latestPlaying, latestSuppress, analyzer, speed)
+                state.advance(dt, latestSensitivity, latestPlaying, analyzer, speed)
             }
             if (shouldStop) break
         }

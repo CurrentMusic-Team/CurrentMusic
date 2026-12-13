@@ -223,7 +223,7 @@ internal class DesktopLyricsOverlay(
                     envelope.activeFactor = if (now.playing) 0.55f else 0f
                 } else {
                     envelope.advance(dt, playerSettings.getFloat("player_glow_sensitivity", 0.75f),
-                        now.playing, false, runtime.spectrumProcessor, playerSettings.getFloat("player_speed", 1f))
+                        now.playing, runtime.spectrumProcessor, playerSettings.getFloat("player_speed", 1f))
                 }
                 refreshSnapshot(now, lyrics)
                 delay(if (active) 33L else 220L)

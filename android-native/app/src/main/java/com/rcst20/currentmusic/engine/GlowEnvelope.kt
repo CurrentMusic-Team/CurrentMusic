@@ -62,11 +62,11 @@ internal class GlowEnvelope {
     }
 
     /** Advances one frame and reports whether the envelope has settled and drawing can stop. */
-    fun advance(dt: Float, sensitivity: Float, playing: Boolean, suppressed: Boolean,
+    fun advance(dt: Float, sensitivity: Float, playing: Boolean,
         analyzer: SpectrumAudioProcessor?, speed: Float): Boolean {
         val sens = sensitivity.coerceIn(PlayerAppearance.MIN_GLOW_SCALE, PlayerAppearance.MAX_GLOW_SCALE)
         val sensGain = 0.55f + sens * 1.15f
-        val hasAudio = playing && !suppressed && analyzer != null && analyzer.sampleAtPlayhead(sample, playingHint = true)
+        val hasAudio = playing && analyzer != null && analyzer.sampleAtPlayhead(sample, playingHint = true)
 
         var bassFlux = 0f
         var midFlux = 0f
@@ -174,15 +174,11 @@ internal class GlowEnvelope {
         coronaLuma += (targetCoronaLuma - coronaLuma) *
             (dt * if (targetCoronaLuma > coronaLuma) 13f else 4.6f).coerceAtMost(1f)
 
-        val targetActive = when {
-            !playing -> 0f
-            suppressed -> 0.35f
-            else -> 1f
-        }
+        val targetActive = if (playing) 1f else 0f
         activeFactor += (targetActive - activeFactor) *
-            (dt * if (playing && !suppressed) 6f else 2.6f).coerceAtMost(1f)
+            (dt * if (playing) 6f else 2.6f).coerceAtMost(1f)
 
-        if (playing && !suppressed) {
+        if (playing) {
             orbitPhase = (orbitPhase + dt / 11f * speed * (0.65f + loudness * 0.70f)) % 1f
         }
 
@@ -223,7 +219,7 @@ internal class GlowEnvelope {
         }
 
         tick++
-        return (!playing || suppressed) &&
+        return !playing &&
             loudness < 0.004f &&
             beatPos < 0.004f &&
             glowLuma < 0.004f &&

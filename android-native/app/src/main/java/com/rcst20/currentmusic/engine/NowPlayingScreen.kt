@@ -129,7 +129,7 @@ internal fun NowPlayingScreen(
                 playing = snapshot.playing,
                 appearance = appearance,
                 analyzer = model.audioAnalyzer,
-                suppressAmbientMotion = !split && pagerState.currentPage == 1
+                pauseMeshMotion = !split && pagerState.currentPage == 1
             )
             val lyricRequest = remember(track.key) { PlayerLyricRequest(context, track) }
             val document = Load(Triple(lyricRequest, lyricRequest.query, lyricPrefs.priorityMode), lyricRequest.revision) {
