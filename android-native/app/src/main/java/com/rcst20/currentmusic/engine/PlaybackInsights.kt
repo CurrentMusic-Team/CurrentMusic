@@ -22,9 +22,12 @@ internal fun List<ChorusSegment>.within(duration: Long): List<ChorusSegment> {
 @Composable
 internal fun rememberPlaybackPosition(now: NowPlaying, model: EngineViewModel): State<Long> {
     val position = remember(now.generation) { mutableLongStateOf(now.position) }
-    LaunchedEffect(now.generation, now.position, now.playing, now.ready, now.loading) {
+    val running = now.playing && now.ready && !now.loading
+    // Periodic runtime snapshots must not cancel and restart the display frame clock.
+    // During playback each frame reads the player, including seeks. Paused seeks use the snapshot.
+    LaunchedEffect(position, running, if (running) null else now.position) {
         position.longValue = model.playbackPosition()
-        if (now.playing && now.ready && !now.loading) {
+        if (running) {
             while (true) withFrameNanos {
                 position.longValue = model.playbackPosition()
             }

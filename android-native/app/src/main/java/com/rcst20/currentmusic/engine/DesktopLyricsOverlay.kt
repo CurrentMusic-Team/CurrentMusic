@@ -504,6 +504,10 @@ internal class DesktopLyricsOverlay(
         private var measuredFont = 0f
         private var primaryText: String = ""
         private var secondaryText: String = ""
+        private var primaryWidth = 0f
+        private var secondaryWidth = 0f
+        private var measuredTextSize = 0f
+        private var wordWidths = FloatArray(0)
         private var progressRatio: Float = 0f
         private var isPlaying: Boolean = false
         private var glowEnabled: Boolean = true
@@ -585,14 +589,17 @@ internal class DesktopLyricsOverlay(
         fun setSnapshot(primary: String, secondary: String, progress: Float, playing: Boolean, glow: Boolean,
                         line: LyricLine? = null, position: Long = 0L) {
             if (measuredFont != appearance.fontSize) requestLayout()
-            if (line !== cue || primary != primaryText) {
+            val title = primary.replace('\n', ' ')
+            val subtitle = secondary.replace('\n', ' ')
+            if (line !== cue || title != primaryText) {
                 oldText = primaryText
                 changedAt = SystemClock.uptimeMillis()
             }
+            if (line !== cue || title != primaryText || subtitle != secondaryText) measuredTextSize = 0f
             cue = line
             clock = position
-            primaryText = primary.replace('\n', ' ')
-            secondaryText = secondary.replace('\n', ' ')
+            primaryText = title
+            secondaryText = subtitle
             progressRatio = progress
             isPlaying = playing
             glowEnabled = glow
@@ -603,18 +610,18 @@ internal class DesktopLyricsOverlay(
         private fun drawCue(canvas: Canvas, text: String, paint: TextPaint, x: Float, y: Float,
                             width: Float, main: Boolean, motion: Boolean) {
             val line = cue
-            val overflow = (paint.measureText(text) - width).coerceAtLeast(0f)
+            val overflow = ((if (main) primaryWidth else secondaryWidth) - width).coerceAtLeast(0f)
             val elapsed = (clock - (line?.start ?: 0L)).coerceAtLeast(0L)
             val words = line?.words.orEmpty()
-            val karaoke = main && line != null && words.isNotEmpty() &&
-                lyricSettings.getBoolean(if (line.estimated) "pref.estimated" else "pref.karaoke", true) &&
-                words.joinToString("") { it.text } == text
+            val karaoke = main && line != null && wordWidths.isNotEmpty() &&
+                lyricSettings.getBoolean(if (line.estimated) "pref.estimated" else "pref.karaoke", true)
             var sung = 0f
             if (karaoke) {
-                for (word in words) {
+                for (i in words.indices) {
+                    val word = words[i]
                     if (clock < word.start) break
                     val fraction = ((clock - word.start).toFloat() / (word.end - word.start).coerceAtLeast(1L)).coerceIn(0f, 1f)
-                    sung += paint.measureText(word.text) * fraction
+                    sung += wordWidths[i] * fraction
                     if (fraction < 1f) break
                 }
             }
@@ -665,7 +672,26 @@ internal class DesktopLyricsOverlay(
             val spectrumWidth = 30f * density
             val padH = 14f * density
             val gap = 12f * density
-            val textWidth = max(primaryPaint.measureText(primaryText), secondaryPaint.measureText(secondaryText))
+            if (measuredTextSize != primaryPaint.textSize) {
+                measuredTextSize = primaryPaint.textSize
+                primaryWidth = primaryPaint.measureText(primaryText)
+                secondaryWidth = secondaryPaint.measureText(secondaryText)
+                val words = cue?.words.orEmpty()
+                wordWidths = if (words.isEmpty() || words.joinToString("") { it.text }.replace('\n', ' ') != primaryText) {
+                    FloatArray(0)
+                } else {
+                    // Measure once as a full line to retain kerning across word boundaries.
+                    val widths = FloatArray(primaryText.length)
+                    primaryPaint.getTextWidths(primaryText, widths)
+                    var offset = 0
+                    FloatArray(words.size) { i ->
+                        var width = 0f
+                        repeat(words[i].text.length) { width += widths[offset++] }
+                        width
+                    }
+                }
+            }
+            val textWidth = max(primaryWidth, secondaryWidth)
             val contentWidth = padH + coverSize + gap + textWidth + gap + spectrumWidth + padH
             val pillWidth = min(w, max(contentWidth, 220f * density))
             val left = (w - pillWidth) / 2f

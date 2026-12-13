@@ -18,7 +18,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -148,10 +147,14 @@ internal fun PlaybackSeekBar(
         var dragging by remember { mutableStateOf(false) }
         var widthPx by remember { mutableFloatStateOf(0f) }
         val range = if (durationMs > 0) durationMs.toFloat() else 1f
-        val shown = (preview ?: clock.value.toFloat()).coerceIn(0f, range)
-        val displayPosition = if (durationMs > 0) shown.toLong() else clock.value
-        val remainingMs = (durationMs - displayPosition).coerceAtLeast(0L)
-        val progress = if (durationMs > 0) (shown / durationMs).coerceIn(0f, 1f) else 0f
+        // Keep full precision in the draw pass. Labels only need new text at second boundaries.
+        val shown = remember(clock, durationMs) {
+            derivedStateOf { (preview?.toLong() ?: clock.value).coerceIn(0L, durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE) }
+        }
+        val displayPosition by remember(shown) { derivedStateOf { shown.value / 1000L * 1000L } }
+        val remainingMs by remember(shown, durationMs) {
+            derivedStateOf { (durationMs - shown.value).coerceAtLeast(0L) / 1000L * 1000L }
+        }
         val stateText = if (durationMs > 0) "已播放 ${playbackTime(displayPosition)}，剩余 ${playbackTime(remainingMs)}"
         else "已播放 ${playbackTime(displayPosition)}，时长未知"
         val timeStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontFeatureSettings = "tnum")
@@ -211,7 +214,7 @@ internal fun PlaybackSeekBar(
                         contentDescription = description
                         stateDescription = stateText
                         if (durationMs > 0) {
-                            progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f)
+                            progressBarRangeInfo = ProgressBarRangeInfo(shown.value.toFloat() / range, 0f..1f)
                             setProgress { fraction ->
                                 if (!enabled) false else {
                                     seekCurrent((fraction.coerceIn(0f, 1f) * durationMs).toLong())
@@ -228,7 +231,7 @@ internal fun PlaybackSeekBar(
                     drawRoundRect(trackBg, cornerRadius = round)
                     val buffered = if (durationMs > 0) (now.buffered.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
                     drawRoundRect(trackBuffered, size = Size(size.width * buffered, size.height), cornerRadius = round)
-                    val playedWidth = size.width * progress
+                    val playedWidth = if (durationMs > 0) size.width * (shown.value.toFloat() / range) else 0f
                     if (playedWidth > 0f) {
                         drawRoundRect(trackActive, size = Size(playedWidth, size.height), cornerRadius = round)
                     }
@@ -307,7 +310,7 @@ internal fun MiniPlayer(
     var sleepOpen by rememberSaveable { mutableStateOf(false) }
     val dockInsets = if (withNavigation) Modifier else Modifier.navigationBarsPadding()
     val durationMs = now.knownDuration()
-    val progress = if (durationMs > 0) (clock.value.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val progressColor = MaterialTheme.colorScheme.primary
     var dragAccumulator by remember(track.key) { mutableFloatStateOf(0f) }
 
     Box(
@@ -363,13 +366,15 @@ internal fun MiniPlayer(
                             .height(2.5.dp)
                             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                     ) {
-                        Box(
-                            Modifier
-                                .fillMaxHeight()
-                                .fillMaxWidth(progress)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
-                        )
+                        Canvas(Modifier.matchParentSize()) {
+                            if (durationMs > 0) {
+                                val progress = (clock.value.toFloat() / durationMs).coerceIn(0f, 1f)
+                                val width = size.width * progress
+                                val left = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) size.width - width else 0f
+                                drawRoundRect(progressColor, Offset(left, 0f), Size(width, size.height),
+                                    CornerRadius(size.height / 2f))
+                            }
+                        }
                     }
                 }
             }

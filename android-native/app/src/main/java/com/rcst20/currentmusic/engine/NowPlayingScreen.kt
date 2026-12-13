@@ -776,7 +776,12 @@ private fun WebPlayerDock(
                 }
             }
             if (chorusSegments.isNotEmpty()) {
-                val nextChorus = chorusSegments.firstOrNull { it.end > position.value } ?: chorusSegments.first()
+                val nextChorus by remember(chorusSegments, position) {
+                    derivedStateOf {
+                        val time = position.value
+                        chorusSegments.firstOrNull { it.end > time } ?: chorusSegments.first()
+                    }
+                }
                 IconButton(
                     onClick = { model.seek(nextChorus.start) },
                     enabled = now.connected && now.stream != null,

@@ -18,8 +18,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -27,7 +27,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -35,12 +35,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -258,17 +257,17 @@ internal fun LyricPage(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0f to Color.Transparent,
-                                0.16f to Color.Black,
-                                0.84f to Color.Black,
-                                1f to Color.Transparent
-                            ),
-                            blendMode = BlendMode.DstIn
+                    .drawWithCache {
+                        val fade = Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.16f to Color.Black,
+                            0.84f to Color.Black,
+                            1f to Color.Transparent
                         )
+                        onDrawWithContent {
+                            drawContent()
+                            drawRect(brush = fade, blendMode = BlendMode.DstIn)
+                        }
                     },
                 state = scroll,
                 contentPadding = PaddingValues(
@@ -315,8 +314,8 @@ internal fun LyricPage(
                         (if (line.estimated) prefs.estimatedEnabled else prefs.karaokeEnabled)
                     val itemModifier = Modifier
                         .fillMaxWidth()
-                        .alpha(lineAlpha)
                         .graphicsLayer {
+                            alpha = lineAlpha
                             scaleX = lineScale
                             scaleY = lineScale
                             transformOrigin = TransformOrigin.Center
@@ -583,16 +582,89 @@ private fun LyricText(
         textAlign = TextAlign.Center,
         shadow = if (active) Shadow(color = fg.copy(alpha = 0.28f), blurRadius = 14f) else null
     )
-    if (usesKaraoke && line.words.joinToString("") { it.text } == text) {
-        val time = clock.value + offset
-        val annotated = buildAnnotatedString {
-            for (word in line.words) {
-                val progress = ((time - word.start).toFloat() / (word.end - word.start).coerceAtLeast(1)).coerceIn(0f, 1f)
-                withStyle(SpanStyle(color = lerp(fg.copy(alpha = 0.38f), fg, progress))) { append(word.text) }
-            }
-        }
-        Text(annotated, style = style)
-    } else {
+    val timed = usesKaraoke && remember(text, line.words) { line.words.joinToString("") { it.text } == text }
+    if (!timed) {
         Text(text, style = style, color = fg)
+        return
     }
+
+    // Keep shaping, wrapping and accessibility in Text. Only the draw pass reads the frame clock.
+    val layout = remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+    Text(
+        text = text,
+        style = style,
+        color = fg,
+        onTextLayout = { layout.value = it },
+        modifier = Modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithCache {
+                val runs = layout.value?.let { karaokeRuns(it, line.words) }.orEmpty()
+                val mask = Path()
+                val dim = Color.Black.copy(alpha = 0.62f)
+                onDrawWithContent {
+                    drawContent()
+                    if (runs.isNotEmpty()) {
+                        val time = clock.value + offset
+                        mask.reset()
+                        var masked = false
+                        for (i in runs.indices) {
+                            val run = runs[i]
+                            if (time >= run.word.end) continue
+                            val bounds = run.bounds
+                            val elapsed = (time - run.word.start).toFloat()
+                            val duration = (run.word.end - run.word.start).coerceAtLeast(1L)
+                            val sung = elapsed / duration * run.totalWidth - run.prefixWidth
+                            if (sung >= bounds.width) continue
+                            masked = true
+                            mask.addRect(when {
+                                sung <= 0f -> bounds
+                                run.rtl -> Rect(bounds.left, bounds.top, bounds.right - sung, bounds.bottom)
+                                else -> Rect(bounds.left + sung, bounds.top, bounds.right, bounds.bottom)
+                            })
+                        }
+                        if (masked) drawPath(mask, dim, blendMode = BlendMode.DstOut)
+                    }
+                }
+            }
+            .graphicsLayer()
+    )
+}
+
+// A timed word may wrap or change direction. Divide its duration by the measured
+// widths of its visual runs, retaining the original word's pauses and overlaps.
+private data class KaraokeRun(
+    val word: LyricWord,
+    val bounds: Rect,
+    val rtl: Boolean,
+    val prefixWidth: Float,
+    val totalWidth: Float
+)
+
+private fun karaokeRuns(layout: TextLayoutResult, words: List<LyricWord>): List<KaraokeRun> {
+    val result = ArrayList<KaraokeRun>(words.size)
+    var offset = 0
+    for (word in words) {
+        val first = result.size
+        var width = 0f
+        val end = offset + word.text.length
+        while (offset < end) {
+            val lineIndex = layout.getLineForOffset(offset)
+            val direction = layout.getBidiRunDirection(offset)
+            val lineEnd = minOf(end, layout.getLineEnd(lineIndex))
+            var left = Float.POSITIVE_INFINITY
+            var right = Float.NEGATIVE_INFINITY
+            do {
+                val box = layout.getBoundingBox(offset)
+                left = minOf(left, box.left)
+                right = maxOf(right, box.right)
+                offset++
+            } while (offset < lineEnd && layout.getBidiRunDirection(offset) == direction)
+            if (right <= left) continue
+            val bounds = Rect(left, layout.getLineTop(lineIndex), right, layout.getLineBottom(lineIndex))
+            result.add(KaraokeRun(word, bounds, direction == ResolvedTextDirection.Rtl, width, 0f))
+            width += bounds.width
+        }
+        for (i in first until result.size) result[i] = result[i].copy(totalWidth = width)
+    }
+    return result
 }
