@@ -223,7 +223,8 @@ internal class DesktopLyricsOverlay(
                     envelope.activeFactor = if (now.playing) 0.55f else 0f
                 } else {
                     envelope.advance(dt, playerSettings.getFloat("player_glow_sensitivity", 0.75f),
-                        now.playing, runtime.spectrumProcessor, playerSettings.getFloat("player_speed", 1f))
+                        now.playing, runtime.spectrumProcessor, playerSettings.getFloat("player_speed", 1f),
+                        playerSettings.getFloat(PlayerAppearance.VOCAL_BOOST_KEY, PlayerAppearance.DEFAULT_VOCAL_BOOST))
                 }
                 refreshSnapshot(now, lyrics)
                 delay(if (active) 33L else 220L)
@@ -792,14 +793,16 @@ internal class DesktopLyricsOverlay(
             canvas.save()
             canvas.clipPath(capsulePath)
             // 1. Breathing halo pool that follows loudness and the beat spring.
-            val haloStrength = ((0.10f + envelope.glowLuma * 0.44f) * strength * active).coerceIn(0f, 0.6f)
-            drawPool(canvas, palettePrimary, centerX, centerY, width * 0.46f, minDim * (0.86f + envelope.loudness * 0.22f), haloStrength)
+            val voice = envelope.vocal
+            val haloStrength = ((0.10f + envelope.glowLuma * 0.44f + voice * 0.24f) * strength * active).coerceIn(0f, 0.6f)
+            drawPool(canvas, palettePrimary, centerX, centerY, width * (0.46f + voice * 0.20f),
+                minDim * (0.86f + envelope.loudness * 0.22f + voice * 0.16f), haloStrength)
             val angle = envelope.orbitPhase * (Math.PI * 2.0)
             val orbit = minDim * (0.12f + envelope.mid * 0.25f)
             drawPool(canvas, paletteSecondary,
                 centerX + kotlin.math.cos(angle).toFloat() * orbit,
                 centerY + kotlin.math.sin(angle).toFloat() * orbit * 0.4f,
-                width * 0.40f, minDim * (0.70f + envelope.beatPos * 0.2f),
+                width * (0.40f + voice * 0.13f), minDim * (0.70f + envelope.beatPos * 0.2f),
                 ((0.06f + envelope.glowLuma * 0.26f + envelope.mid * 0.10f) * strength * active).coerceIn(0f, 0.5f))
             // 2. Polar spectrum aura from the same smoothed bands as the player page.
             if (envelope.loudness > 0.01f || envelope.subBass > 0.01f || envelope.glowLuma > 0.01f) {

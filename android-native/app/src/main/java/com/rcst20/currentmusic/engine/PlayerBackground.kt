@@ -52,6 +52,8 @@ internal class PlayerAppearance(context: Context) {
         const val DEFAULT_GLOW_ENABLED = true
         const val DEFAULT_GLOW_AMPLITUDE = 0.50f
         const val DEFAULT_GLOW_SENSITIVITY = 0.75f
+        const val VOCAL_BOOST_KEY = "player_glow_vocal_boost"
+        const val DEFAULT_VOCAL_BOOST = 0.70f
         const val DEFAULT_GLOW_OPACITY = 0.45f
         const val DEFAULT_GLOW_CENTER_Y = 0.50f
         const val AUTO_GLOW_CENTER_X = -1f
@@ -73,6 +75,7 @@ internal class PlayerAppearance(context: Context) {
     var glowEnabled by mutableStateOf(preferences.getBoolean("player_glow_enabled", DEFAULT_GLOW_ENABLED)); private set
     var glowAmplitude by mutableFloatStateOf(preferences.getFloat("player_glow_amplitude", DEFAULT_GLOW_AMPLITUDE).coerceIn(MIN_GLOW_SCALE, MAX_GLOW_SCALE)); private set
     var glowSensitivity by mutableFloatStateOf(preferences.getFloat("player_glow_sensitivity", DEFAULT_GLOW_SENSITIVITY).coerceIn(MIN_GLOW_SCALE, MAX_GLOW_SCALE)); private set
+    var vocalBoost by mutableFloatStateOf(preferences.getFloat(VOCAL_BOOST_KEY, DEFAULT_VOCAL_BOOST).coerceIn(0f, 1f)); private set
     var glowOpacity by mutableFloatStateOf(preferences.getFloat("player_glow_opacity", DEFAULT_GLOW_OPACITY).coerceIn(MIN_GLOW_SCALE, MAX_GLOW_SCALE)); private set
     /** Negative means automatic: use the centre of the whole window, even in split view. */
     var glowCenterX by mutableFloatStateOf(preferences.getFloat("player_glow_center_x", AUTO_GLOW_CENTER_X).let {
@@ -92,6 +95,10 @@ internal class PlayerAppearance(context: Context) {
         glowSensitivity = value.coerceIn(MIN_GLOW_SCALE, MAX_GLOW_SCALE)
         preferences.edit().putFloat("player_glow_sensitivity", glowSensitivity).apply()
     }
+    fun vocalBoost(value: Float) {
+        vocalBoost = value.coerceIn(0f, 1f)
+        preferences.edit().putFloat(VOCAL_BOOST_KEY, vocalBoost).apply()
+    }
     fun glowOpacity(value: Float) {
         glowOpacity = value.coerceIn(MIN_GLOW_SCALE, MAX_GLOW_SCALE)
         preferences.edit().putFloat("player_glow_opacity", glowOpacity).apply()
@@ -108,6 +115,7 @@ internal class PlayerAppearance(context: Context) {
         glowEnabled = DEFAULT_GLOW_ENABLED
         glowAmplitude = DEFAULT_GLOW_AMPLITUDE
         glowSensitivity = DEFAULT_GLOW_SENSITIVITY
+        vocalBoost = DEFAULT_VOCAL_BOOST
         glowOpacity = DEFAULT_GLOW_OPACITY
         glowCenterX = AUTO_GLOW_CENTER_X
         glowCenterY = DEFAULT_GLOW_CENTER_Y
@@ -115,6 +123,7 @@ internal class PlayerAppearance(context: Context) {
             .putBoolean("player_glow_enabled", DEFAULT_GLOW_ENABLED)
             .putFloat("player_glow_amplitude", DEFAULT_GLOW_AMPLITUDE)
             .putFloat("player_glow_sensitivity", DEFAULT_GLOW_SENSITIVITY)
+            .putFloat(VOCAL_BOOST_KEY, DEFAULT_VOCAL_BOOST)
             .putFloat("player_glow_opacity", DEFAULT_GLOW_OPACITY)
             .putFloat("player_glow_center_x", AUTO_GLOW_CENTER_X)
             .putFloat("player_glow_center_y", DEFAULT_GLOW_CENTER_Y)
@@ -257,6 +266,7 @@ internal fun BoxScope.PlayerBackground(
                 intensity = if (darkTheme) 0.72f else 0.52f,
                 amplitude = appearance.glowAmplitude,
                 sensitivity = appearance.glowSensitivity,
+                vocalBoost = appearance.vocalBoost,
                 opacity = appearance.glowOpacity,
                 centerX = centerX,
                 centerY = appearance.glowCenterY,
@@ -331,6 +341,7 @@ internal fun BoxScope.PlayerBackground(
                 intensity = 1f,
                 amplitude = appearance.glowAmplitude,
                 sensitivity = appearance.glowSensitivity,
+                vocalBoost = appearance.vocalBoost,
                 opacity = appearance.glowOpacity,
                 centerX = centerX,
                 centerY = appearance.glowCenterY,
@@ -370,6 +381,7 @@ internal fun BoxScope.PlayerBackground(
             intensity = 1f,
             amplitude = appearance.glowAmplitude,
             sensitivity = appearance.glowSensitivity,
+            vocalBoost = appearance.vocalBoost,
             opacity = appearance.glowOpacity,
             centerX = centerX,
             centerY = appearance.glowCenterY,
@@ -387,6 +399,7 @@ private fun BoxScope.ReactiveCircularGlow(
     intensity: Float,
     amplitude: Float,
     sensitivity: Float,
+    vocalBoost: Float,
     opacity: Float,
     centerX: Float?,
     centerY: Float,
@@ -395,6 +408,7 @@ private fun BoxScope.ReactiveCircularGlow(
     val state = remember { GlowEnvelope() }
     val latestPlaying by rememberUpdatedState(playing)
     val latestSensitivity by rememberUpdatedState(sensitivity)
+    val latestVocalBoost by rememberUpdatedState(vocalBoost)
 
     LaunchedEffect(playing, analyzer, reducedMotion, speed) {
         if (reducedMotion) {
@@ -407,7 +421,7 @@ private fun BoxScope.ReactiveCircularGlow(
             val shouldStop = withFrameNanos { frameNs ->
                 val dt = if (lastNs == 0L) 0.016f else ((frameNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNs = frameNs
-                state.advance(dt, latestSensitivity, latestPlaying, analyzer, speed)
+                state.advance(dt, latestSensitivity, latestPlaying, analyzer, speed, latestVocalBoost)
             }
             if (shouldStop) break
         }
@@ -430,6 +444,7 @@ private fun BoxScope.ReactiveCircularGlow(
             size.height * cy
         )
 
+        val voice = state.vocal
         val loud = state.loudness
         val subBass = state.subBass
         val mid = state.mid
@@ -443,13 +458,13 @@ private fun BoxScope.ReactiveCircularGlow(
         val effOpacity = intensity * opacity.coerceIn(PlayerAppearance.MIN_GLOW_SCALE, PlayerAppearance.MAX_GLOW_SCALE)
 
         // 1. Loudness-driven global breathing ambient halo (anti-flicker luma + smooth spring beat)
-        val haloR = (minDim * (0.31f + (loud * 0.24f + subBass * 0.12f + beat * 0.20f) * amp)).coerceAtLeast(1f)
-        val haloA = ((0.06f + luma * 0.38f) * effOpacity).coerceIn(0f, 0.50f)
+        val haloR = (minDim * (0.31f + (loud * 0.24f + subBass * 0.12f + beat * 0.20f + voice * 0.36f) * amp)).coerceAtLeast(1f)
+        val haloA = ((0.06f + luma * 0.38f + voice * 0.23f) * effOpacity).coerceIn(0f, 0.50f)
         drawCircle(
             brush = Brush.radialGradient(
                 0f to c1.copy(alpha = haloA),
-                0.42f to c1.copy(alpha = haloA * 0.72f),
-                0.76f to c1.copy(alpha = haloA * 0.26f),
+                0.42f to lerp(c1, c3, voice * 0.65f).copy(alpha = haloA * (0.72f + voice * 0.18f)),
+                0.76f to c1.copy(alpha = haloA * (0.26f + voice * 0.24f)),
                 1f to Color.Transparent,
                 center = focal,
                 radius = haloR
@@ -482,7 +497,7 @@ private fun BoxScope.ReactiveCircularGlow(
         if (active > 0.01f && (loud > 0.01f || subBass > 0.01f || mid > 0.01f || luma > 0.01f)) {
             val maxPolarR = state.outerPolar(focal.x, focal.y, minDim, amp, angle)
             buildClosedCatmullRom(state.polarX, state.polarY, POLAR_POINTS, state.outerPolarPath)
-            val outerPolarA = ((0.05f + luma * 0.26f + high * 0.08f) * effOpacity * active).coerceIn(0f, 0.42f)
+            val outerPolarA = ((0.05f + luma * 0.26f + high * 0.08f + voice * 0.13f) * effOpacity * active).coerceIn(0f, 0.42f)
             drawPath(
                 path = state.outerPolarPath,
                 brush = Brush.radialGradient(
@@ -512,14 +527,14 @@ private fun BoxScope.ReactiveCircularGlow(
         }
 
         // 3. Exact-playhead kick corona & smooth fade-in/fade-out beat waves around cover rim
-        val coronaR = (minDim * (0.32f + (loud * 0.10f + subBass * 0.08f + beat * 0.22f) * amp)).coerceAtLeast(1f)
-        val coronaA = ((0.04f + coronaLuma * 0.36f) * effOpacity * active).coerceIn(0f, 0.46f)
+        val coronaR = (minDim * (0.32f + (loud * 0.10f + subBass * 0.08f + beat * 0.22f + voice * 0.32f) * amp)).coerceAtLeast(1f)
+        val coronaA = ((0.04f + coronaLuma * 0.36f + voice * 0.31f) * effOpacity * active).coerceIn(0f, 0.46f)
         if (coronaA > 0.004f) {
             drawCircle(
                 brush = Brush.radialGradient(
                     0f to Color.Transparent,
                     0.46f to Color.Transparent,
-                    0.67f to coronaHighlight.copy(alpha = coronaA),
+                    0.67f to lerp(coronaHighlight, c3, voice * 0.28f).copy(alpha = coronaA),
                     0.77f to c1.copy(alpha = coronaA * 0.82f),
                     1f to Color.Transparent,
                     center = focal,
@@ -640,6 +655,11 @@ internal fun PlayerBackgroundSheet(appearance: PlayerAppearance, close: () -> Un
                 Slider(appearance.glowSensitivity, appearance::glowSensitivity,
                     valueRange = PlayerAppearance.MIN_GLOW_SCALE..PlayerAppearance.MAX_GLOW_SCALE,
                     enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND))
+                Text("人声突出 · ${(appearance.vocalBoost * 100).roundToInt()}%")
+                Slider(appearance.vocalBoost, appearance::vocalBoost, valueRange = 0f..1f,
+                    enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND))
+                Text("歌声变强时，光晕会变亮并向外扩散。调到 0% 可只保留原有律动。此设置也适用于桌面歌词。",
+                    style = MaterialTheme.typography.bodySmall)
                 Text("律动透明度 · ${(appearance.glowOpacity * 100).roundToInt()}%")
                 Slider(appearance.glowOpacity, appearance::glowOpacity,
                     valueRange = PlayerAppearance.MIN_GLOW_SCALE..PlayerAppearance.MAX_GLOW_SCALE,
@@ -665,6 +685,7 @@ internal fun PlayerBackgroundSheet(appearance: PlayerAppearance, close: () -> Un
                 }
                 if (abs(appearance.glowAmplitude - PlayerAppearance.DEFAULT_GLOW_AMPLITUDE) > 0.005f ||
                     abs(appearance.glowSensitivity - PlayerAppearance.DEFAULT_GLOW_SENSITIVITY) > 0.005f ||
+                    abs(appearance.vocalBoost - PlayerAppearance.DEFAULT_VOCAL_BOOST) > 0.005f ||
                     abs(appearance.glowOpacity - PlayerAppearance.DEFAULT_GLOW_OPACITY) > 0.005f ||
                     appearance.glowCenterX >= 0f ||
                     abs(appearance.glowCenterY - PlayerAppearance.DEFAULT_GLOW_CENTER_Y) > 0.005f) {

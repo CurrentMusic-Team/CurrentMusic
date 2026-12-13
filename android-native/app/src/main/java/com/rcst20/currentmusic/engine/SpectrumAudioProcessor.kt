@@ -11,7 +11,6 @@ import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
@@ -24,12 +23,14 @@ internal class AudioVisualSample {
     var rms: Float = 0f
     var peak: Float = 0f
     var loudness: Float = 0f
+    var vocal: Float = 0f
     val bands: FloatArray = FloatArray(SpectrumAudioProcessor.BAND_COUNT)
 
     fun clear() {
         rms = 0f
         peak = 0f
         loudness = 0f
+        vocal = 0f
         bands.fill(0f)
     }
 }
@@ -51,6 +52,10 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
     }
 
     private val ring = FloatArray(FFT_SIZE)
+    private val sideRing = FloatArray(FFT_SIZE)
+    private val vocal = VocalForeground()
+    private var sideSum = 0f
+    @Volatile private var resetVocal = true
     private var ringCursor = 0
     private var ringFilled = 0
     private var hopSamples = 0
@@ -83,6 +88,7 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
     private val tlRms = FloatArray(TIMELINE_CAPACITY)
     private val tlPeak = FloatArray(TIMELINE_CAPACITY)
     private val tlLoudness = FloatArray(TIMELINE_CAPACITY)
+    private val tlVocal = FloatArray(TIMELINE_CAPACITY)
     private val tlBands = FloatArray(TIMELINE_CAPACITY * BAND_COUNT)
     private var tlHead = 0
     private var tlCount = 0
@@ -147,16 +153,24 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
         analyzeBuffer(readOnly)
     }
 
+    private fun ByteBuffer.readLevel(floatPcm: Boolean): Float {
+        if (!floatPcm) return getShort() / 32768f
+        val sample = getFloat()
+        return if (sample.isFinite()) sample.coerceIn(-1f, 1f) else 0f
+    }
+
     private fun analyzeBuffer(buffer: ByteBuffer) {
         val channels = max(1, inputAudioFormat.channelCount)
-        val encoding = inputAudioFormat.encoding
-        val bytesPerSample = if (encoding == C.ENCODING_PCM_FLOAT) 4 else 2
+        val floatPcm = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+        val bytesPerSample = if (floatPcm) 4 else 2
         val frameSize = channels * bytesPerSample
         if (frameSize <= 0) return
 
         val rate = inputAudioFormat.sampleRate.takeIf { it > 0 } ?: 44_100
         val step = max(1, (rate + 24_000) / 48_000)
         val effRate = rate.toDouble() / step.toDouble()
+        val binHz = (effRate / FFT_SIZE).toFloat()
+        val hopSeconds = (HOP_SIZE / effRate).toFloat()
         val usPerRawSample = 1_000_000.0 / rate.toDouble()
         val windowHalfUs = (FFT_SIZE * 500_000.0) / effRate
 
@@ -164,6 +178,7 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
             hasFreshIncomingPts = false
             val pts = pendingIncomingPtsUs.toDouble()
             if (streamPtsUs.isNaN() || abs(pts - streamPtsUs) > 85_000.0) {
+                resetVocal = true
                 streamPtsUs = pts
             } else {
                 // Soft phase lock keeps sample clock aligned without discontinuous jumps
@@ -173,12 +188,15 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
 
         while (buffer.remaining() >= frameSize) {
             var mono = 0f
-            if (encoding == C.ENCODING_PCM_FLOAT) {
-                for (c in 0 until channels) mono += buffer.getFloat()
+            if (channels == 2) {
+                val left = buffer.readLevel(floatPcm)
+                val right = buffer.readLevel(floatPcm)
+                mono = (left + right) * 0.5f
+                sideSum += (left - right) * 0.5f
             } else {
-                for (c in 0 until channels) mono += buffer.getShort().toFloat() / 32768f
+                for (c in 0 until channels) mono += buffer.readLevel(floatPcm)
+                mono /= channels.toFloat()
             }
-            mono /= channels.toFloat()
 
             if (!streamPtsUs.isNaN()) {
                 streamPtsUs += usPerRawSample
@@ -186,8 +204,11 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
 
             decimateSum += mono
             decimateCount++
-            if (decimateCount >= step) {
-                val sample = decimateSum / decimateCount.toFloat()
+            val accumulated = decimateCount
+            if (accumulated >= step) {
+                val sample = decimateSum / accumulated
+                sideRing[ringCursor] = sideSum / accumulated
+                sideSum = 0f
                 decimateSum = 0f
                 decimateCount = 0
 
@@ -203,13 +224,13 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
                     } else {
                         (streamPtsUs - windowHalfUs).toLong().coerceAtLeast(0L)
                     }
-                    computeAndEnqueueFrame(framePtsUs)
+                    computeAndEnqueueFrame(framePtsUs, binHz, hopSeconds, channels == 2)
                 }
             }
         }
     }
 
-    private fun computeAndEnqueueFrame(ptsUs: Long) {
+    private fun computeAndEnqueueFrame(ptsUs: Long, binHz: Float, hopSeconds: Float, stereo: Boolean) {
         if (ptsUs < 0L) return
 
         // Time-domain RMS & Peak over the newest HOP_SIZE samples
@@ -235,7 +256,7 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
             val srcIndex = (ringCursor + i) and (FFT_SIZE - 1)
             val rev = bitReverse[i]
             real[rev] = ring[srcIndex] * hann[i]
-            imag[rev] = 0f
+            imag[rev] = sideRing[srcIndex] * hann[i]
         }
 
         var size = 2
@@ -268,12 +289,36 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
 
         // Gain factor 2 / (FFT_SIZE * 0.5 coherent Hann gain) = 4 / FFT_SIZE
         val scale = 4.0f / FFT_SIZE.toFloat()
+        // Pack mid + i*side into a single complex FFT. The conjugate pair
+        // Z[k], Z[N-k] recovers both real spectra without a second transform.
+        // Only positive bins are overwritten; their mirror bins remain intact.
+        for (k in 1..bandEdges.last()) {
+            val mirror = FFT_SIZE - k
+            val r = real[k]
+            val i = imag[k]
+            val midR = r + real[mirror]
+            val midI = i - imag[mirror]
+            real[k] = sqrt(midR * midR + midI * midI) * (0.5f * scale)
+            if (stereo) {
+                val sideR = i + imag[mirror]
+                val sideI = real[mirror] - r
+                imag[k] = sqrt(sideR * sideR + sideI * sideI) * (0.5f * scale)
+            } else {
+                imag[k] = 0f
+            }
+        }
+        // Only the audio thread owns foreground history, even when a UI reset is requested.
+        if (resetVocal) {
+            resetVocal = false
+            vocal.reset()
+        }
+        val vocalLevel = vocal.analyze(real, imag, binHz, hopSeconds, stereo)
         for (b in 0 until BAND_COUNT) {
             val lo = bandEdges[b]
             val hi = min(FFT_SIZE / 2 - 1, bandEdges[b + 1])
             var bandPeak = 0f
             for (bin in lo..hi) {
-                val mag = hypot(real[bin], imag[bin]) * scale
+                val mag = real[bin]
                 if (mag > bandPeak) bandPeak = mag
             }
             val tilted = bandPeak * (1f + b * 0.14f)
@@ -301,6 +346,7 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
             tlRms[writeIdx] = rms
             tlPeak[writeIdx] = peakClamped
             tlLoudness[writeIdx] = loudness
+            tlVocal[writeIdx] = vocalLevel
             val bandBase = writeIdx * BAND_COUNT
             for (b in 0 until BAND_COUNT) {
                 tlBands[bandBase + b] = tempBands[b]
@@ -368,6 +414,7 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
             out.rms = tlRms[idx0] * inv + tlRms[idx1] * t
             out.peak = tlPeak[idx0] * inv + tlPeak[idx1] * t
             out.loudness = tlLoudness[idx0] * inv + tlLoudness[idx1] * t
+            out.vocal = tlVocal[idx0] * inv + tlVocal[idx1] * t
             val base0 = idx0 * BAND_COUNT
             val base1 = idx1 * BAND_COUNT
             for (b in 0 until BAND_COUNT) {
@@ -381,6 +428,7 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
         out.rms = tlRms[slot]
         out.peak = tlPeak[slot]
         out.loudness = tlLoudness[slot]
+        out.vocal = tlVocal[slot]
         val base = slot * BAND_COUNT
         for (b in 0 until BAND_COUNT) {
             out.bands[b] = tlBands[base + b]
@@ -388,6 +436,9 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
     }
 
     private fun clearBuffersOnly() {
+        resetVocal = true
+        sideRing.fill(0f)
+        sideSum = 0f
         ring.fill(0f)
         ringCursor = 0
         ringFilled = 0

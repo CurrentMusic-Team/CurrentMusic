@@ -32,6 +32,7 @@ internal class GlowEnvelope {
     var beatCooldown = 0f
     var glowLuma = 0f
     var coronaLuma = 0f
+    var vocal = 0f
     var activeFactor = 0f
     var orbitPhase = 0f
 
@@ -54,7 +55,7 @@ internal class GlowEnvelope {
     fun reset() {
         loudness = 0f; subBass = 0f; mid = 0f; high = 0f
         beatPos = 0f; beatVel = 0f; beatCooldown = 0f
-        glowLuma = 0f; coronaLuma = 0f
+        glowLuma = 0f; coronaLuma = 0f; vocal = 0f
         waveProgress.fill(0f); waveStrength.fill(0f); waveHueMix.fill(0f)
         filteredBands.fill(0f); smoothedBands.fill(0f); polarBands.fill(0f)
         prevBands.fill(0f); bandBaseline.fill(0f); bandFallTime.fill(0f)
@@ -63,10 +64,16 @@ internal class GlowEnvelope {
 
     /** Advances one frame and reports whether the envelope has settled and drawing can stop. */
     fun advance(dt: Float, sensitivity: Float, playing: Boolean,
-        analyzer: SpectrumAudioProcessor?, speed: Float): Boolean {
+        analyzer: SpectrumAudioProcessor?, speed: Float, vocalBoost: Float): Boolean {
         val sens = sensitivity.coerceIn(PlayerAppearance.MIN_GLOW_SCALE, PlayerAppearance.MAX_GLOW_SCALE)
         val sensGain = 0.55f + sens * 1.15f
         val hasAudio = playing && analyzer != null && analyzer.sampleAtPlayhead(sample, playingHint = true)
+
+        // Follow the separated foreground independently of the beat detector. A sustained
+        // note can widen the light without generating extra kicks or travelling waves.
+        val voice = if (hasAudio) sample.vocal else 0f
+        val targetVocal = (voice * vocalBoost.coerceIn(0f, 1f) * (1.25f + sens * 0.85f)).coerceIn(0f, 1f)
+        vocal += (targetVocal - vocal) * (dt * if (targetVocal > vocal) 28f else 9f).coerceAtMost(1f)
 
         var bassFlux = 0f
         var midFlux = 0f
@@ -222,7 +229,7 @@ internal class GlowEnvelope {
         return !playing &&
             loudness < 0.004f &&
             beatPos < 0.004f &&
-            glowLuma < 0.004f &&
+            glowLuma < 0.004f && vocal < 0.004f &&
             !anyWaveActive &&
             abs(activeFactor - targetActive) < 0.01f
     }
@@ -231,7 +238,7 @@ internal class GlowEnvelope {
     fun outerPolar(focalX: Float, focalY: Float, minDim: Float, amplitude: Float, angle: Double): Float {
         val beat = beatPos.coerceIn(0f, 1f)
         val amp = amplitude.coerceIn(PlayerAppearance.MIN_GLOW_SCALE, PlayerAppearance.MAX_GLOW_SCALE)
-        val basePolar = minDim * (0.30f + (loudness * 0.10f + beat * 0.12f) * amp)
+        val basePolar = minDim * (0.30f + (loudness * 0.10f + beat * 0.12f + vocal * 0.15f) * amp)
         val stepAngle = (Math.PI * 2.0) / POLAR_POINTS
         val spin = angle * 0.65
         var maxPolarR = basePolar
