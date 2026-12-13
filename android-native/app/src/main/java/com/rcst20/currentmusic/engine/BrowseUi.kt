@@ -81,17 +81,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Composable
-internal fun Cover(url: String, size: Dp, modifier: Modifier = Modifier, shape: Shape? = null) {
-    val parsed = remember(url) { url.toHttpUrlOrNull()?.takeIf { it.isHttps && it.username.isBlank() && it.password.isBlank() } }
+internal fun Cover(url: String, size: Dp, modifier: Modifier = Modifier, shape: Shape? = null,
+    fallback: String = "", onFailure: (() -> Unit)? = null) {
+    val primary = remember(url) { artworkUrl(url) }
+    var failed by remember(primary) { mutableStateOf(false) }
+    val parsed = if (failed || primary.isBlank()) remember(fallback) { artworkUrl(fallback) } else primary
     val clipShape = shape ?: RoundedCornerShape(if (size > 180.dp) 22.dp else if (size > 80.dp) 16.dp else 12.dp)
     Box(modifier.size(size).clip(clipShape).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center) {
         Icon(painterResource(R.drawable.ic_music), null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-        if (parsed != null) {
-            AsyncImage(model = parsed.toString(), contentDescription = null, modifier = Modifier.fillMaxSize(),
+        if (parsed.isNotBlank()) {
+            AsyncImage(model = parsed, contentDescription = null, modifier = Modifier.fillMaxSize(),
+                onError = { if (!failed && parsed == primary) { failed = true; onFailure?.invoke() } },
                 contentScale = ContentScale.Crop)
         }
     }
@@ -493,6 +496,9 @@ internal fun CatalogDetailPage(entry: CatalogEntry, model: EngineViewModel, acti
     var filter by remember(entry) { mutableStateOf("") }
     var order by remember(entry) { mutableStateOf(PlaylistViewOrder.ORIGINAL) }
     var comments by remember(entry) { mutableStateOf(false) }
+    val alternate = remember(entry, result.data) {
+        if (entry.category == Category.PLAYLIST) result.data?.items.orEmpty().firstArtwork(entry.artwork) else ""
+    }
     val visibleRows = remember(result.data?.items, filter, order) {
         presentPlaylist(result.data?.items.orEmpty(), filter, order)
     }
@@ -534,7 +540,7 @@ internal fun CatalogDetailPage(entry: CatalogEntry, model: EngineViewModel, acti
                         .padding(top = shell.calculateTopPadding() + 6.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    CoverHeader(entry.name, entry.description.ifBlank { entry.provider.label }, entry.artwork)
+                    CoverHeader(entry.name, entry.description.ifBlank { entry.provider.label }, entry.artwork, fallback = alternate)
                     result.data?.let { page ->
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -550,8 +556,10 @@ internal fun CatalogDetailPage(entry: CatalogEntry, model: EngineViewModel, acti
                             }
                         }
                     }
-                    PlaylistViewControls(filter, { filter = it }, order, { order = it },
-                        result.data?.items?.size ?: 0, result.data?.next == null && !result.pending)
+                    Box(Modifier.padding(horizontal = 16.dp)) {
+                        PlaylistViewControls(filter, { filter = it }, order, { order = it },
+                            result.data?.items?.size ?: 0, result.data?.next == null && !result.pending)
+                    }
                     LibraryMutationMessage(preparation) { retry++ }
                 }
                 LazyColumn(
@@ -594,7 +602,7 @@ internal fun CatalogDetailPage(entry: CatalogEntry, model: EngineViewModel, acti
                             alpha = (1f - headerScrollPx / 520f).coerceIn(0.4f, 1f)
                         }
                     }) {
-                        CoverHeader(entry.name, entry.description.ifBlank { entry.provider.label }, entry.artwork)
+                        CoverHeader(entry.name, entry.description.ifBlank { entry.provider.label }, entry.artwork, fallback = alternate)
                     }
                 }
                 val items = result.data?.items.orEmpty()
@@ -614,7 +622,7 @@ internal fun CatalogDetailPage(entry: CatalogEntry, model: EngineViewModel, acti
                     }
                 }
                 item(key = "controls") {
-                    Column(Modifier.padding(bottom = 8.dp)) {
+                    Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
                         PlaylistViewControls(filter, { filter = it }, order, { order = it },
                             items.size, result.data?.next == null && !result.pending)
                         LibraryMutationMessage(preparation) { retry++ }
@@ -645,13 +653,13 @@ internal fun DevicesPage(user: User?, model: EngineViewModel) {
 @Composable
 internal fun CoverHeader(
     title: String, description: String, url: String,
-    topic: ApiTopic = LocalApiTopic.current, open: (() -> Unit)? = null
+    topic: ApiTopic = LocalApiTopic.current, fallback: String = "", open: (() -> Unit)? = null
 ) {
     GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), artwork = url) {
         val action = if (open != null) Modifier.helpClickable(topic, onClick = open) else Modifier
         Row(Modifier.fillMaxWidth().then(action).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Cover(url, 104.dp)
+            Cover(url, 104.dp, fallback = fallback)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (open != null && description.isNotBlank()) {
                     Text(description, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)

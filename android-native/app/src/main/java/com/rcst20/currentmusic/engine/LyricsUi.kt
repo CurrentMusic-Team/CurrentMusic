@@ -21,7 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
@@ -150,7 +151,7 @@ internal fun LyricPage(
     val lines = document?.lines.orEmpty()
     val hasTimestamps = document?.hasTimestamps != false
     val current by remember(lines, clock, offset, hasTimestamps) {
-        derivedStateOf { if (hasTimestamps) activeLyricIndex(lines, clock.value + offset) else -1 }
+        derivedStateOf(structuralEqualityPolicy()) { if (hasTimestamps) activeLyricIndex(lines, clock.value + offset) else -1 }
     }
     val scroll = rememberLazyListState()
     LaunchedEffect(scroll) {
@@ -247,28 +248,14 @@ internal fun LyricPage(
                             if (kotlin.math.abs(delta) <= 1f) { stableFrames++; continue }
                             stableFrames = 0
                             val step = if (reduced || kotlin.math.abs(delta) <= 2f) delta
-                                else delta * (1f - kotlin.math.exp(-ms / 72f))
+                                else delta * (1f - kotlin.math.exp(-ms / 90f))
                             if (kotlin.math.abs(scrollBy(step)) < 0.01f) break
                         }
                     }
                 }
             }
             LazyColumn(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                    .drawWithCache {
-                        val fade = Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            0.16f to Color.Black,
-                            0.84f to Color.Black,
-                            1f to Color.Transparent
-                        )
-                        onDrawWithContent {
-                            drawContent()
-                            drawRect(brush = fade, blendMode = BlendMode.DstIn)
-                        }
-                    },
+                Modifier.fillMaxSize(),
                 state = scroll,
                 contentPadding = PaddingValues(
                     start = inset,
@@ -315,7 +302,17 @@ internal fun LyricPage(
                     val itemModifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer {
-                            alpha = lineAlpha
+                            // Fade the existing row layers instead of compositing a viewport-size
+                            // offscreen texture for every new word position.
+                            val info = scroll.layoutInfo
+                            val row = info.visibleItemsInfo.firstOrNull { it.index == index }
+                            val fade = if (row == null) 1f else {
+                                val center = row.offset + row.size * .5f
+                                val edge = minOf(center - info.viewportStartOffset, info.viewportEndOffset - center)
+                                (edge / ((info.viewportEndOffset - info.viewportStartOffset) * .16f).coerceAtLeast(1f))
+                                    .coerceIn(0f, 1f)
+                            }
+                            alpha = lineAlpha * fade
                             scaleX = lineScale
                             scaleY = lineScale
                             transformOrigin = TransformOrigin.Center
@@ -583,10 +580,6 @@ private fun LyricText(
         shadow = if (active) Shadow(color = fg.copy(alpha = 0.28f), blurRadius = 14f) else null
     )
     val timed = usesKaraoke && remember(text, line.words) { line.words.joinToString("") { it.text } == text }
-    if (!timed) {
-        Text(text, style = style, color = fg)
-        return
-    }
 
     // Keep shaping, wrapping and accessibility in Text. Only the draw pass reads the frame clock.
     val layout = remember(text) { mutableStateOf<TextLayoutResult?>(null) }
@@ -595,16 +588,25 @@ private fun LyricText(
         style = style,
         color = fg,
         onTextLayout = { layout.value = it },
-        modifier = Modifier
+        modifier = if (!timed) Modifier else Modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithCache {
                 val runs = layout.value?.let { karaokeRuns(it, line.words) }.orEmpty()
-                val mask = Path()
+                val sweep = KaraokeSweep.create(runs)
+                val mask = if (sweep == null) Path() else null
                 val dim = Color.Black.copy(alpha = 0.62f)
                 onDrawWithContent {
                     drawContent()
                     if (runs.isNotEmpty()) {
                         val time = clock.value + offset
+                        if (sweep != null) {
+                            val left = sweep.edgeAt(time)
+                            val end = runs.last().bounds
+                            if (left < end.right) drawRect(dim, Offset(left, end.top),
+                                Size(end.right - left, end.height), blendMode = BlendMode.DstOut)
+                            return@onDrawWithContent
+                        }
+                        if (mask == null) return@onDrawWithContent
                         mask.reset()
                         var masked = false
                         for (i in runs.indices) {
@@ -667,4 +669,38 @@ private fun karaokeRuns(layout: TextLayoutResult, words: List<LyricWord>): List<
         for (i in first until result.size) result[i] = result[i].copy(totalWidth = width)
     }
     return result
+}
+
+/** A single moving edge for a contiguous LTR line. Wrapped, bidirectional and
+ * overlapping timings keep the independent masks above. No mutable cursor on seek. */
+private class KaraokeSweep(private val runs: List<KaraokeRun>) {
+    companion object {
+        fun create(runs: List<KaraokeRun>): KaraokeSweep? {
+            if (runs.isEmpty()) return null
+            for (i in runs.indices) {
+                val run = runs[i]
+                if (run.rtl || run.bounds.top != runs.first().bounds.top) return null
+                if (i > 0) {
+                    val prev = runs[i - 1]
+                    if (prev.word.end > run.word.start ||
+                        kotlin.math.abs(prev.bounds.right - run.bounds.left) > 1f) return null
+                }
+            }
+            return KaraokeSweep(runs)
+        }
+    }
+
+    fun edgeAt(time: Long): Float {
+        var low = 0
+        var high = runs.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (runs[mid].word.end <= time) low = mid + 1 else high = mid
+        }
+        if (low == runs.size) return runs.last().bounds.right
+        val run = runs[low]
+        val duration = (run.word.end - run.word.start).coerceAtLeast(1L)
+        val elapsed = (time - run.word.start).coerceIn(0L, duration)
+        return run.bounds.left + run.bounds.width * (elapsed.toFloat() / duration)
+    }
 }

@@ -31,6 +31,7 @@ internal class EngineViewModel(app: Application) : AndroidViewModel(app) {
     val catalog = runtime.catalog
     val now = runtime.now
     fun playbackPosition() = runtime.currentPlaybackPositionMs()
+    fun displayPosition(frame: Long) = runtime.displayPosition(frame)
     val audioAnalyzer = runtime.spectrumProcessor
     val chorus = runtime.chorus
     val qq = runtime.qq

@@ -52,6 +52,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 internal val LocalReducedMotion = staticCompositionLocalOf { false }
 
 internal object EngineMotion {
+    const val MotionRate = 0.8f
     const val DurationTab = 380
     const val DurationStandard = 420
     const val DurationSpatial = 460
@@ -63,13 +64,13 @@ internal object EngineMotion {
     fun <T> decelTween(
         durationMs: Int = DurationStandard,
         reduced: Boolean = false
-    ): FiniteAnimationSpec<T> = if (reduced) snap() else tween(durationMillis = durationMs, easing = SmoothDecelEasing)
+    ): FiniteAnimationSpec<T> = if (reduced) snap() else tween(durationMillis = (durationMs / MotionRate).toInt(), easing = SmoothDecelEasing)
 
     fun <T> microSpring(
         reduced: Boolean = false,
         stiffness: Float = 420f,
         dampingRatio: Float = 0.84f
-    ): FiniteAnimationSpec<T> = if (reduced) snap() else spring(dampingRatio = dampingRatio, stiffness = stiffness)
+    ): FiniteAnimationSpec<T> = if (reduced) snap() else spring(dampingRatio = dampingRatio, stiffness = stiffness * MotionRate * MotionRate)
 
     fun <T> tactileSpring(reduced: Boolean = false): FiniteAnimationSpec<T> =
         microSpring(reduced = reduced, stiffness = 480f, dampingRatio = 0.82f)

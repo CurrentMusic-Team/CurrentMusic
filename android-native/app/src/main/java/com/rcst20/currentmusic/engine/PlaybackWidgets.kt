@@ -214,7 +214,7 @@ internal fun PlaybackSeekBar(
                         contentDescription = description
                         stateDescription = stateText
                         if (durationMs > 0) {
-                            progressBarRangeInfo = ProgressBarRangeInfo(shown.value.toFloat() / range, 0f..1f)
+                            progressBarRangeInfo = ProgressBarRangeInfo((preview ?: displayPosition.toFloat()) / range, 0f..1f)
                             setProgress { fraction ->
                                 if (!enabled) false else {
                                     seekCurrent((fraction.coerceIn(0f, 1f) * durationMs).toLong())

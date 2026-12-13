@@ -42,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -121,7 +122,7 @@ internal class DesktopLyricsOverlay(
         container.canvasView.showTranslation = showTranslation
         container.updatePlayPauseIcon(now.playing || now.wantsPlay)
         applyGeometry(container, params)
-        refreshSnapshot(now, lyrics)
+        if (!now.playing) refreshSnapshot(now, lyrics)
     }
 
     private fun applyGeometry(container: CapsuleContainer, params: WindowManager.LayoutParams) {
@@ -203,13 +204,19 @@ internal class DesktopLyricsOverlay(
         tickJob?.cancel()
         tickJob = scope.launch {
             val power = app.getSystemService(Context.POWER_SERVICE) as PowerManager
+            var lastGeometry = 0L
             while (isActive) {
                 if (!power.isInteractive) {
                     delay(500L)
                     continue
                 }
                 val container = rootView ?: break
-                windowParams?.let { applyGeometry(container, it) }
+                val frame = awaitFrame()
+                if (rootView !== container) break
+                if (frame - lastGeometry >= 250_000_000L) {
+                    windowParams?.let { applyGeometry(container, it) }
+                    lastGeometry = frame
+                }
                 val now = runtime.now.value
                 val lyrics = runtime.currentLyrics.value
                 val reduced = !ValueAnimator.areAnimatorsEnabled()
@@ -226,20 +233,19 @@ internal class DesktopLyricsOverlay(
                         now.playing, runtime.spectrumProcessor, playerSettings.getFloat("player_speed", 1f),
                         playerSettings.getFloat(PlayerAppearance.VOCAL_BOOST_KEY, PlayerAppearance.DEFAULT_VOCAL_BOOST))
                 }
-                refreshSnapshot(now, lyrics)
-                delay(if (active) 33L else 220L)
+                refreshSnapshot(now, lyrics, runtime.displayPosition(frame))
+                if (!active && !now.playing) delay(200L)
             }
         }
     }
 
-    private fun refreshSnapshot(now: NowPlaying, lyrics: LyricDocument?) {
+    private fun refreshSnapshot(now: NowPlaying, lyrics: LyricDocument?, rawPos: Long = runtime.currentPlaybackPositionMs()) {
         val view = rootView?.canvasView ?: return
         val track = now.track
         if (track == null) {
             view.setSnapshot("", "", 0f, false, false)
             return
         }
-        val rawPos = runtime.currentPlaybackPositionMs()
         val pos = rawPos + lyricSettings.getInt("offset.${track.key}", 0) + appearance.offset
         var cue: LyricLine? = null
         val duration = now.duration.coerceAtLeast(track.durationMs).coerceAtLeast(0L)
@@ -631,14 +637,14 @@ internal class DesktopLyricsOverlay(
                 !motion || overflow <= 0f -> 0f
                 karaoke -> (sung - width * 0.62f).coerceIn(0f, overflow)
                 else -> {
-                    val duration = overflow * 1000f / (32f * density)
+                    val duration = overflow * 1000f / (26f * density)
                     val phase = elapsed.toFloat() % (2f * duration + 2000f)
                     min(phase - 750f, 2f * duration + 2000f - phase).coerceIn(0f, duration) * overflow / duration
                 }
             }
             val left = x - pan
             val alpha = paint.alpha
-            val fade = if (motion && main) ((SystemClock.uptimeMillis() - changedAt) / 170f).coerceIn(0f, 1f) else 1f
+            val fade = if (motion && main) ((SystemClock.uptimeMillis() - changedAt) / 210f).coerceIn(0f, 1f) else 1f
             canvas.save()
             canvas.clipRect(x, y + paint.ascent() - density * 3, x + width, y + paint.descent() + density * 2)
             if (fade < 1f) {

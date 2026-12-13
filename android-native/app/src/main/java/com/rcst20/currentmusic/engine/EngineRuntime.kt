@@ -167,6 +167,9 @@ internal class EngineRuntime(
         newPlayer.addListener(object : Player.Listener {
                 override fun onEvents(player: Player, events: Player.Events) {
                     if (player.currentMediaItem?.mediaId != active?.mediaId || active == null) return
+                    if (events.contains(Player.EVENT_POSITION_DISCONTINUITY) ||
+                        events.contains(Player.EVENT_IS_PLAYING_CHANGED) ||
+                        events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) displayClock.reset()
                     updatePlayer()
                     if (!events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)) return
                     if (player.playbackState == Player.STATE_READY) startupWatch?.cancel()
@@ -758,6 +761,7 @@ internal class EngineRuntime(
         val duration = current.knownDuration()
         if (duration <= 0) return false
         val target = position.coerceIn(0, duration)
+        displayClock.reset()
         media.seekTo(target)
         _now.update { it.copy(position = target) }
         checkpoint()
@@ -1366,6 +1370,10 @@ internal class EngineRuntime(
         if (!media.isPlaying) spectrumProcessor.clearLevels()
         syncDesktopLyrics()
     }
+
+    private val displayClock = PlaybackFrameClock()
+    fun displayPosition(frame: Long): Long = displayClock.read(frame, _now.value,
+        { currentPlaybackPositionMs() }, { player?.playbackParameters?.speed ?: 1f })
 
     fun currentPlaybackPositionMs(): Long {
         val media = player

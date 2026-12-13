@@ -4,6 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -35,15 +41,26 @@ internal fun PlaylistViewControls(
     query: String, changeQuery: (String) -> Unit, order: PlaylistViewOrder,
     changeOrder: (PlaylistViewOrder) -> Unit, count: Int, complete: Boolean
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedTextField(query, changeQuery, label = { Text("搜索歌名、歌手 · $count 首") }, singleLine = true,
-            modifier = Modifier.fillMaxWidth())
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PlaylistViewOrder.entries.forEach { option ->
-                FilterChip(order == option, { changeOrder(option) }, { Text(option.label) })
+    var expanded by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(query, changeQuery, placeholder = { Text("歌名或歌手", maxLines = 1) },
+                singleLine = true, shape = CircleShape, modifier = Modifier.weight(1f),
+                leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
+                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { changeQuery("") }) {
+                    Icon(painterResource(R.drawable.ic_clear), "清空搜索")
+                } })
+            Box {
+                TextButton(onClick = { expanded = true }) { Text("${order.label} ▾") }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    PlaylistViewOrder.entries.forEach { option ->
+                        DropdownMenuItem(text = { Text(if (option == order) "✓ ${option.label}" else option.label) },
+                            onClick = { expanded = false; changeOrder(option) })
+                    }
+                }
             }
         }
-        Text(if (complete) "显示排序不改写原歌单" else "已载入 $count 首，可继续加载",
+        Text(if (complete) "共 $count 首" else "已载入 $count 首，可继续加载",
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

@@ -1,6 +1,8 @@
 package com.rcst20.currentmusic.engine
 
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -22,6 +24,26 @@ internal class LibraryClient(private val runtime: EngineRuntime, val revision: L
         val result = call("playlists", query = libraryTarget(platform, source) + libraryPage(offset))
         return Page(result.optJSONArray("items")?.objects().orEmpty().mapNotNull(::parseLibraryPlaylist), libraryNext(result, offset))
     }
+    // Only visible items without a usable cover request a short preview. Keep both
+    // positive and empty results in this account-bound client, never in global state.
+    private val previews = android.util.LruCache<String, String>(128)
+    private val previewSlots = Semaphore(2)
+    suspend fun previewArtwork(playlist: CloudPlaylist, revisionKey: Int): String {
+        if (playlist.sharedView || playlist.trackCount == 0) return ""
+        val key = "${playlist.id}:${playlist.version}:${playlist.trackCount}:$revisionKey"
+        return previewSlots.withPermit {
+            previews.get(key)?.let { return@withPermit it }
+            val response = call("playlists/${playlist.id}", query = mapOf("offset" to "0", "limit" to "6"))
+            val resource = response.optJSONObject("resource")?.let(::playlistArtwork).orEmpty()
+            val url = resource.takeIf { it.isNotEmpty() && it != playlist.cover }
+                ?: response.optJSONArray("tracks")?.objects().orEmpty().firstNotNullOfOrNull { row ->
+                    playlistArtwork(row).takeIf { it.isNotBlank() && it != playlist.cover }
+                }.orEmpty()
+            previews.put(key, url)
+            url
+        }
+    }
+
     suspend fun favorites(platform: Provider, source: String, offset: Int): Page<Track> {
         val result = call("favorites", query = libraryTarget(platform, source) + libraryPage(offset))
         val tracks = result.optJSONArray("items")?.objects().orEmpty().mapNotNull { row ->
@@ -125,7 +147,7 @@ private fun parsePreferences(data: JSONObject): Map<Provider, LibraryPreference>
 internal fun parseLibraryPlaylist(row: JSONObject): CloudPlaylist? {
     val id = row.value("id")
     if (!Regex("(aggregate|netease|kugou):[1-9][0-9]{0,18}").matches(id)) return null
-    return CloudPlaylist(id, row.value("name").ifBlank { "未命名歌单" }, row.value("artwork"),
+    return CloudPlaylist(id, row.value("name").ifBlank { "未命名歌单" }, playlistArtwork(row),
         row.optInt("version", -1).takeIf { it > 0 }, row.value("description"), row.optInt("trackCount", -1).takeIf { it >= 0 },
         row.optBoolean("editable"), row.optBoolean("shared"), row.optBoolean("liked"))
 }

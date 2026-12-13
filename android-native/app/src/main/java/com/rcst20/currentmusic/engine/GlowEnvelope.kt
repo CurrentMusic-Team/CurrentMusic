@@ -219,8 +219,8 @@ internal class GlowEnvelope {
             (dt * if (playing) 6f else 2.6f).coerceAtMost(1f)
 
         if (playing) {
-            ringPhase = (ringPhase + dt * speed * (0.038f + drive * 0.055f)) % 1f
-            orbitPhase = (orbitPhase + dt / 11f * speed * (0.65f + loudness * 0.70f)) % 1f
+            ringPhase = (ringPhase + dt * EngineMotion.MotionRate * speed * (0.038f + drive * 0.055f)) % 1f
+            orbitPhase = (orbitPhase + dt * EngineMotion.MotionRate / 11f * speed * (0.65f + loudness * 0.70f)) % 1f
         }
 
         waveCooldown = (waveCooldown - dt).coerceAtLeast(0f)

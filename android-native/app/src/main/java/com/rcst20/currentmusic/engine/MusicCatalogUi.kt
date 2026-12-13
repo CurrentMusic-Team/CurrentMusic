@@ -44,7 +44,7 @@ internal fun PlaylistDirectory(model: EngineViewModel, open: (CatalogEntry) -> U
     val shell = LocalShellPadding.current
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = back) { Text("‹ 发现") }
+            TextButton(onClick = back) { Text("‹ 返回") }
             Text("歌单广场", style = MaterialTheme.typography.titleLarge)
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -119,6 +119,7 @@ private fun PlaylistBody(snapshot: PlaylistSnapshot, client: MusicCatalog, model
         } catch (e: ApiError) { collectionError = e.message }
     }
     val visible = remember(pages.rows, filter, order) { presentPlaylist(pages.rows, filter, order) }
+    val alternate = remember(entry.artwork, pages.rows) { pages.rows.firstArtwork(entry.artwork) }
     val activeIndex = visible.indexOfFirst { it.key == now.track?.key }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -142,7 +143,7 @@ private fun PlaylistBody(snapshot: PlaylistSnapshot, client: MusicCatalog, model
         val headerWidth = minOf(maxWidth * 0.41f, 384.dp)
         val header: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth()) {
-                CoverHeader(entry.name, listOf(snapshot.creator, entry.description).filter { it.isNotBlank() }.joinToString(" · "), entry.artwork)
+                CoverHeader(entry.name, listOf(snapshot.creator, entry.description).filter { it.isNotBlank() }.joinToString(" · "), entry.artwork, fallback = alternate)
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     Text("${snapshot.total} 首 · ${snapshot.saves} 次收藏", style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -179,7 +180,9 @@ private fun PlaylistBody(snapshot: PlaylistSnapshot, client: MusicCatalog, model
                         else if (!complete && !loadAll) TextButton(onClick = { loadAll = true }) { Text("加载全单") }
                     }
                 }
-                PlaylistViewControls(filter, { filter = it }, order, { order = it }, pages.rows.size, complete)
+                Box(Modifier.padding(horizontal = 16.dp)) {
+                    PlaylistViewControls(filter, { filter = it }, order, { order = it }, pages.rows.size, complete)
+                }
                 if (pages.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (complete && pages.rows.size < snapshot.total)
                     Text("已取得 ${pages.rows.size} 首可用曲目", Modifier.padding(horizontal = 16.dp))

@@ -1,6 +1,13 @@
 package com.rcst20.currentmusic.engine
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalDensity
@@ -110,7 +117,6 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
     }
     var sharedOpen by remember { mutableStateOf(false) }
     if (sharedOpen) SharedPlaylistDialog({ sharedOpen = false }) { sharedOpen = false; open(it) }
-    val shell = LocalShellPadding.current
     if (user == null) {
         Box(Modifier.fillMaxSize().padding(shellContentPadding(horizontal = 12.dp, extraTop = 12.dp))) {
             GlassPanel(Modifier.fillMaxWidth()) {
@@ -134,6 +140,7 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
     val provider = if (catalog.provider == Provider.KUGOU) Provider.KUGOU else Provider.NETEASE
     var source by rememberSaveable { mutableStateOf(LibrarySource.AUTO) }
     var favorites by rememberSaveable { mutableStateOf(false) }
+    var compact by rememberSaveable { mutableStateOf(false) }
     var playlistQuery by rememberSaveable { mutableStateOf("") }
     var form by remember { mutableStateOf<Boolean?>(null) }
     var listRevision by remember { mutableIntStateOf(0) }
@@ -160,66 +167,70 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
         LibrarySource.NATIVE -> preference?.binding == "bound" &&
             (provider == Provider.NETEASE || (preference?.source == "native" && preference?.writable == true))
     }
-    val key = listOf(client, provider, source, effectiveSource, libraryRevision)
+    val pageKey = listOf(client, provider, source, effectiveSource, libraryRevision)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val cardWidth = 180.dp * LocalDensity.current.fontScale.coerceIn(1f, 2f)
-        val columns = (maxWidth / cardWidth).toInt().coerceIn(1, 6)
-        val lists = if (!favorites && effectiveSource != null) libraryPages(key to listRevision, CloudPlaylist::id) { offset ->
+        val cardWidth = 156.dp * LocalDensity.current.fontScale.coerceIn(1f, 2f)
+        val gridCount = (maxWidth / cardWidth).toInt().coerceIn(1, 6)
+        val columns = if (compact) 1 else gridCount
+        val lists = if (!favorites && effectiveSource != null) libraryPages(pageKey to listRevision, CloudPlaylist::id) { offset ->
             client.playlists(provider, requireNotNull(effectiveSource), offset)
         } else null
-        val tracks = if (favorites && effectiveSource != null) libraryPages(key to revision, Track::key) { offset ->
+        val tracks = if (favorites && effectiveSource != null) libraryPages(pageKey to revision, Track::key) { offset ->
             client.favorites(provider, requireNotNull(effectiveSource), offset)
         } else null
         LaunchedEffect(lists, playlistQuery.isNotBlank(), lists?.next, lists?.busy, lists?.error) {
             if (lists != null && playlistQuery.isNotBlank() && !lists.busy && lists.error == null) lists.more()
         }
+        val visibleLists = remember(lists?.rows, playlistQuery) {
+            val query = playlistQuery.trim()
+            lists?.rows.orEmpty().filter { it.name.contains(query, ignoreCase = true) }
+        }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = shellContentPadding(extraTop = 4.dp, extraBottom = 24.dp)) {
-            item {
-                GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (catalog.provider == Provider.NETEASE)
-                                FilterChip(false, { plaza = true }, { Text("歌单广场") })
-                            FilterChip(!favorites, { favorites = false }, { ActionLabel(R.drawable.ic_library, "我的歌单") },
-                                modifier = Modifier.apiHelp(ApiTopic.LIBRARY))
-                            FilterChip(favorites, { favorites = true }, { ActionLabel(R.drawable.ic_heart, "我喜欢") },
-                                modifier = Modifier.apiHelp(ApiTopic.FAVORITES))
+            item(key = "library-navigation") {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(!favorites, { favorites = false }, { ActionLabel(R.drawable.ic_library, "我的歌单") },
+                            modifier = Modifier.apiHelp(ApiTopic.LIBRARY))
+                        FilterChip(favorites, { favorites = true }, { ActionLabel(R.drawable.ic_heart, "我喜欢") },
+                            modifier = Modifier.apiHelp(ApiTopic.FAVORITES))
+                        if (catalog.provider == Provider.NETEASE)
+                            TextButton(onClick = { plaza = true }) { Text("歌单广场 ›") }
+                    }
+                    var chooseSource by remember { mutableStateOf(false) }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            TextButton(onClick = { chooseSource = true }, modifier = Modifier.apiHelp(ApiTopic.LIBRARY)) {
+                                Text("$sourceName ▾", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            DropdownMenu(expanded = chooseSource, onDismissRequest = { chooseSource = false }) {
+                                if (!aggregateOnly) LibrarySource.entries.forEach { option ->
+                                    DropdownMenuItem(text = { Text(if (source == option) "✓ ${option.label}" else option.label) },
+                                        onClick = { source = option; chooseSource = false })
+                                }
+                                DropdownMenuItem(text = { Text("切换音源 · ${catalog.provider.label}") },
+                                    onClick = { chooseSource = false; home() })
+                                DropdownMenuItem(text = { Text("账号来源偏好") }, modifier = Modifier.apiHelp(ApiTopic.LIBRARY_PREFERENCES),
+                                    onClick = { chooseSource = false; preferencesOpen = true })
+                            }
                         }
-                        PlatformLocation(catalog.provider, home)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            (if (aggregateOnly) listOf(LibrarySource.AGGREGATE) else LibrarySource.entries).forEach { option ->
-                                FilterChip((aggregateOnly && option == LibrarySource.AGGREGATE) || source == option, { source = option }, { Text(option.label) },
-                                    modifier = Modifier.apiHelp(ApiTopic.LIBRARY))
+                        IconButton(onClick = { sharedOpen = true }, modifier = Modifier.apiHelp(ApiTopic.SHARE_PLAYLIST)) {
+                            Icon(painterResource(R.drawable.ic_link), "打开分享歌单")
+                        }
+                        if (!favorites) {
+                            IconButton(onClick = { form = true }, enabled = effectiveSource != null,
+                                modifier = Modifier.apiHelp(ApiTopic.IMPORT_PLAYLIST)) {
+                                Icon(painterResource(R.drawable.ic_import), "导入歌单")
+                            }
+                            FilledTonalIconButton(onClick = { form = false }, enabled = canCreate && effectiveSource != null,
+                                modifier = Modifier.apiHelp(ApiTopic.NEW_PLAYLIST)) {
+                                Icon(painterResource(R.drawable.ic_add), "新建歌单")
                             }
                         }
                     }
-                }
-            }
-            item {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(sourceName, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    IconButton(onClick = { preferencesOpen = true }, modifier = Modifier.apiHelp(ApiTopic.LIBRARY_PREFERENCES)) {
-                        Icon(painterResource(R.drawable.ic_settings), "账号来源偏好")
-                    }
-                    IconButton(onClick = { sharedOpen = true }, modifier = Modifier.apiHelp(ApiTopic.SHARE_PLAYLIST)) {
-                        Icon(painterResource(R.drawable.ic_link), "打开分享歌单")
-                    }
-                }
-            }
-            if (!favorites) item {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (!canCreate) Text("当前来源不可新建，可管理绑定或改用聚合曲库", Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else Text("我的歌单", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                    run {
-                        IconButton(onClick = { form = false }, enabled = canCreate, modifier = Modifier.apiHelp(ApiTopic.NEW_PLAYLIST)) {
-                            Icon(painterResource(R.drawable.ic_add), "新建歌单")
-                        }
-                        IconButton(onClick = { form = true }, modifier = Modifier.apiHelp(ApiTopic.IMPORT_PLAYLIST)) {
-                            Icon(painterResource(R.drawable.ic_import), "导入歌单")
-                        }
-                    }
+                    if (!favorites && !canCreate && effectiveSource != null)
+                        Text("当前来源只读，可在来源菜单中切换曲库或管理绑定。", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (effectiveSource == null) item {
@@ -233,17 +244,29 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
             }
             lists?.let { pages ->
                 item(key = "playlist-filter") {
-                    OutlinedTextField(playlistQuery, { playlistQuery = it }, label = { Text("搜索我的歌单") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
-                }
-                val visibleLists = pages.rows.filter {
-                    playlistQuery.isBlank() || it.name.contains(playlistQuery.trim(), ignoreCase = true)
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(playlistQuery, { playlistQuery = it },
+                            placeholder = { Text("搜索歌单", maxLines = 1) },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
+                            trailingIcon = { if (playlistQuery.isNotEmpty()) IconButton(onClick = { playlistQuery = "" }) {
+                                Icon(painterResource(R.drawable.ic_clear), "清空搜索")
+                            } }, shape = CircleShape, singleLine = true, modifier = Modifier.weight(1f))
+                        if (gridCount > 1) TextButton(onClick = { compact = !compact }) { Text(if (compact) "网格" else "列表") }
+                    }
+                    if (playlistQuery.isNotBlank() && pages.rows.isNotEmpty()) {
+                        Text(if (visibleLists.isEmpty() && !pages.busy && pages.next == null) "没有匹配的歌单"
+                            else "已匹配 ${visibleLists.size} 个歌单", modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 items(visibleLists.chunked(columns), key = { it.first().id }) { row ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { playlist ->
-                            PlaylistCard(playlist, Modifier.weight(1f)) { open(playlist) }
+                            key(playlist.id, client, libraryRevision) {
+                                PlaylistCard(playlist, client, libraryRevision, columns == 1, Modifier.weight(1f)) { open(playlist) }
+                            }
                         }
                         repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                     }
@@ -279,14 +302,55 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
 }
 
 @Composable
-private fun PlaylistCard(playlist: CloudPlaylist, modifier: Modifier = Modifier, open: () -> Unit) {
-    BoxWithConstraints(modifier.glassCard().helpClickable(ApiTopic.PLAYLIST_DETAIL, onClick = open).padding(9.dp)) {
-        val coverSize = minOf(maxWidth, 180.dp)
+private fun PlaylistCard(playlist: CloudPlaylist, client: LibraryClient, revision: Int,
+    compact: Boolean, modifier: Modifier, open: () -> Unit) {
+    var missing by remember(playlist.cover) { mutableStateOf(playlist.cover.isBlank()) }
+    val alternate by produceState("", playlist, missing) {
+        value = ""
+        if (missing && playlist.trackCount != 0) {
+            kotlinx.coroutines.delay(120) // Avoid requests for rows flung past before they settle.
+            value = try { client.previewArtwork(playlist, revision) } catch (_: ApiError) { "" }
+        }
+    }
+    val metadata = listOfNotNull(playlist.sourceLabel, playlist.trackCount?.let { "$it 首" },
+        if (playlist.shared) "已分享" else null).joinToString(" · ")
+    val cover: @Composable (Dp) -> Unit = { size ->
+        Box(Modifier.size(size).clip(RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+            if (!missing || alternate.isNotBlank()) {
+                Cover(if (missing) alternate else playlist.cover, size, onFailure = { missing = true })
+            } else {
+                val colors = MaterialTheme.colorScheme
+                Box(Modifier.matchParentSize().background(Brush.linearGradient(
+                    listOf(colors.primaryContainer, colors.tertiaryContainer))))
+                Icon(painterResource(if (playlist.liked) R.drawable.ic_heart_filled else R.drawable.ic_library),
+                    null, Modifier.size(size * .36f), tint = colors.onPrimaryContainer)
+            }
+            if (!compact && playlist.trackCount != null) {
+                Surface(Modifier.align(Alignment.BottomEnd).padding(7.dp), shape = CircleShape,
+                    color = Color.Black.copy(alpha = .62f), contentColor = Color.White) {
+                    Text("${playlist.trackCount} 首", Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+    val card = modifier.clip(RoundedCornerShape(18.dp)).helpClickable(ApiTopic.PLAYLIST_DETAIL, onClick = open)
+    if (compact) {
+        Row(card.padding(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            cover(64.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(playlist.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                Text(metadata, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(painterResource(R.drawable.ic_chevron), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    } else BoxWithConstraints(card.padding(4.dp)) {
+        val side = maxWidth
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Cover(playlist.cover, coverSize, Modifier.align(Alignment.CenterHorizontally))
+            cover(side)
             Text(playlist.name, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleSmall)
-            Text(listOfNotNull(playlist.sourceLabel, playlist.trackCount?.let { "$it 首" }).joinToString(" · "),
+            Text(if (playlist.shared) "${playlist.sourceLabel} · 已分享" else playlist.sourceLabel,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

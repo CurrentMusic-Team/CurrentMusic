@@ -31,6 +31,7 @@ internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, ac
     var edit by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
+    var managing by remember(playlist.id) { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var remove by remember { mutableStateOf(false) }
@@ -43,6 +44,8 @@ internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, ac
         details = response.playlist
         response.tracks
     }
+    val cover = details.cover.ifBlank { playlist.cover }
+    val alternate = remember(cover, pages.rows) { pages.rows.firstArtwork(cover) }
     val ready = !pages.busy && pages.error == null && !preparation.busy
     val now by model.now.collectAsStateWithLifecycle()
     var filter by remember(playlist.id) { mutableStateOf("") }
@@ -81,6 +84,11 @@ internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, ac
                 TextButton(onClick = refresh, enabled = !pages.busy && !preparation.busy,
                     modifier = Modifier.apiHelp(ApiTopic.PLAYLIST_DETAIL)) { ActionLabel(R.drawable.ic_refresh, "刷新") }
                 if (details.canEdit) {
+                    TextButton(onClick = { managing = !managing; if (!managing) { selecting = false; selected = emptySet() } }) { Text(if (managing) "收起管理" else "管理") }
+                }
+            }
+            if (details.canEdit && managing) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { edit = true }, enabled = ready, modifier = Modifier.apiHelp(ApiTopic.EDIT_PLAYLIST)) {
                         ActionLabel(R.drawable.ic_more, "编辑资料")
                     }
@@ -128,7 +136,7 @@ internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, ac
                         .padding(top = shell.calculateTopPadding() + 6.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    CoverHeader(details.name, details.description.ifBlank { details.sourceLabel }, details.cover)
+                    CoverHeader(details.name, details.description.ifBlank { details.sourceLabel }, cover, fallback = alternate)
                     actionControls(Modifier.padding(horizontal = 16.dp))
                 }
                 LazyColumn(
@@ -198,7 +206,7 @@ internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, ac
                             alpha = (1f - headerScrollPx / 520f).coerceIn(0.4f, 1f)
                         }
                     }) {
-                        CoverHeader(details.name, details.description.ifBlank { details.sourceLabel }, details.cover)
+                        CoverHeader(details.name, details.description.ifBlank { details.sourceLabel }, cover, fallback = alternate)
                     }
                 }
                 item(key = "actions") {

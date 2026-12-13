@@ -39,11 +39,13 @@ internal class MusicCatalog(private val runtime: EngineRuntime, private val revi
             else -> read("playlist/category/list", "cat" to tag, "limit" to "30", "offset" to "$offset")
         }
         val rows = result.rows("playlists").ifEmpty { result.rows("data") }
+            .ifEmpty { result.optJSONObject("data")?.rows("playlists").orEmpty() }
+            .map { it.optJSONObject("playlist") ?: it }
         val entries = rows.mapNotNull { row ->
             val id = row.value("id")
             if (!Provider.NETEASE.idPattern.matches(id) || row.value("name").isBlank()) null
             else CatalogEntry(Provider.NETEASE, Category.PLAYLIST, id, row.value("name"),
-                row.value("coverImgUrl").ifBlank { row.value("picUrl") }.secure(),
+                playlistArtwork(row),
                 "${row.optInt("trackCount")} 首 · ${row.optLong("playCount")} 次播放")
         }
         val more = tab !in setOf("精品", "收藏") && rows.isNotEmpty() && result.optBoolean("more", rows.size == 30)
@@ -59,7 +61,7 @@ internal class MusicCatalog(private val runtime: EngineRuntime, private val revi
         return PlaylistSnapshot(entry.copy(
             name = source.value("name").ifBlank { entry.name },
             description = source.value("description").ifBlank { entry.description },
-            artwork = source.value("coverImgUrl").ifBlank { entry.artwork }.secure()
+            artwork = playlistArtwork(source).ifBlank { artworkUrl(entry.artwork) }
         ), creator, ids, source.optInt("trackCount", ids.size), source.optInt("subscribedCount"))
     }
 

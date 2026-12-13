@@ -591,7 +591,7 @@ internal class BrowseApi(private val api: EngineApi) {
     private fun playlist(row: JSONObject): CloudPlaylist? {
         val id = row.value("id")
         if (!id.matches(Regex("(aggregate|netease|kugou):[1-9][0-9]*"))) return null
-        return CloudPlaylist(id, row.value("name").ifBlank { "未命名歌单" }, artwork(row),
+        return CloudPlaylist(id, row.value("name").ifBlank { "未命名歌单" }, playlistArtwork(row),
             row.optInt("version", -1).takeIf { it >= 0 }, row.value("description"),
             row.optInt("trackCount", -1).takeIf { it >= 0 }, row.optBoolean("editable"), row.optBoolean("shared"), row.optBoolean("liked"))
     }
@@ -601,7 +601,7 @@ internal class BrowseApi(private val api: EngineApi) {
             val id = row.value("id").ifBlank { row.value("mid") }
             val name = row.value("name").ifBlank { row.value("title") }
             if (!id.matches(Regex("[a-zA-Z0-9_:-]{1,160}")) || name.isBlank()) null
-            else CatalogEntry(provider, kind, id, name, httpsArtwork(artwork(row)), when {
+            else CatalogEntry(provider, kind, id, name, if (kind == Category.PLAYLIST) playlistArtwork(row) else httpsArtwork(artwork(row)), when {
                 kind == Category.PLAYLIST && row.has("trackCount") ->
                     "${row.optInt("trackCount")} 首 · ${row.optLong("playCount")} 次播放"
                 kind == Category.ALBUM -> row.optJSONObject("artist")?.value("name").orEmpty()

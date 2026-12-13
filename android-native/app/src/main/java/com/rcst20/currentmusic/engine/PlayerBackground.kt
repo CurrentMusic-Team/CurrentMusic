@@ -288,7 +288,7 @@ internal fun BoxScope.PlayerBackground(
                 val initial = value
                 val start = android.os.SystemClock.elapsedRealtime()
                 while (true) withFrameNanos {
-                    value = (initial + (android.os.SystemClock.elapsedRealtime() - start) / 14000f * appearance.speed) % 1f
+                    value = (initial + (android.os.SystemClock.elapsedRealtime() - start) / 14000f * appearance.speed * EngineMotion.MotionRate) % 1f
                 }
             }
         }
