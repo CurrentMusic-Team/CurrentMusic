@@ -135,7 +135,7 @@ internal class VocalForeground {
         val strength = volume * confidence * (1f - onset)
         average += (strength - average) * (dt * 0.55f).coerceAtMost(1f)
         val target = (strength * 0.75f + (strength - average).coerceAtLeast(0f) * 0.80f).coerceIn(0f, 1f)
-        level += (target - level) * (dt * if (target > level) 20f else 6f).coerceAtMost(1f)
+        level += (target - level) * (dt * if (target > level) 20f else 24f).coerceAtMost(1f)
         return level
     }
 }

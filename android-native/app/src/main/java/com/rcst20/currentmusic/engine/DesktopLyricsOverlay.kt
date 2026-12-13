@@ -783,7 +783,7 @@ internal class DesktopLyricsOverlay(
         }
 
         private fun drawGlow(canvas: Canvas) {
-            val strength = appearance.glowStrength
+            val strength = appearance.glowStrength * envelope.contrastGain
             val active = envelope.activeFactor
             if (active <= 0.01f) return
             val minDim = capsuleRect.height()

@@ -455,7 +455,7 @@ private fun BoxScope.ReactiveCircularGlow(
         val active = state.activeFactor
         val angle = state.orbitPhase * (Math.PI * 2.0)
         val amp = amplitude.coerceIn(PlayerAppearance.MIN_GLOW_SCALE, PlayerAppearance.MAX_GLOW_SCALE)
-        val effOpacity = intensity * opacity.coerceIn(PlayerAppearance.MIN_GLOW_SCALE, PlayerAppearance.MAX_GLOW_SCALE)
+        val effOpacity = intensity * state.contrastGain * opacity.coerceIn(PlayerAppearance.MIN_GLOW_SCALE, PlayerAppearance.MAX_GLOW_SCALE)
 
         // 1. Loudness-driven global breathing ambient halo (anti-flicker luma + smooth spring beat)
         val haloR = (minDim * (0.31f + (loud * 0.24f + subBass * 0.12f + beat * 0.20f + voice * 0.36f) * amp)).coerceAtLeast(1f)

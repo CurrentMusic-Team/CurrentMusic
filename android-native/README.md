@@ -426,3 +426,12 @@ OpenCM 保留为音乐模式名称。包名、签名、账号数据与在线更�
 实现参考 [librosa 人声分离示例](https://librosa.org/librosa_gallery/auto_examples/plot_vocal_separation.html) 的相似频谱中值与软掩膜思路，以及 [SplitScope](https://github.com/NullAngst/SplitScope) 对声像和持续音的处理思路。未引入外部模型或库。
 
 复用 1024 点 FFT，同时提取中置与侧向信号。每 100 毫秒从最近约 13 秒的频谱中查找相似片段，排除最近 1.5 秒，用相似片段估算重复伴奏。逐帧抑制侧向能量和瞬态，再按前景响度、占比与局部强弱变化控制光晕。单声道与多声道混合输入使用频谱和持续性线索。分析结果按播放时间戳插值，只用于绘制。
+
+## OpenCT 辉光动态响应（0.8.6）
+
+- 播放页和桌面歌词会对比当前音量与最近一段的平均音量。短暂弱音、换气或停顿时光晕快速收暗，下一拍重新亮起。
+- 缩短人声、频谱和鼓点光波的余辉，减少持续强音反复触发重拍的情况。保留原有辉光和人声突出设置。
+
+### 动态响应参考
+
+参考 [projectM 的相对响度](https://github.com/projectM-visualizer/projectm/blob/master/src/libprojectM/Audio/Loudness.cpp) 和 [audioMotion 的峰值衰减](https://github.com/hvianna/audioMotion-analyzer/blob/master/src/audioMotion-analyzer.js)。在播放时间轴上读取 RMS，用短时能量与局部基线的比值控制各层亮度，按帧间隔计算指数衰减。
