@@ -1,8 +1,9 @@
 package com.rcst20.currentmusic.engine
 
 import androidx.activity.ComponentActivity
-import dev.chrisbanes.haze.rememberHazeState
+import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -93,7 +94,7 @@ internal fun NowPlayingScreen(
     }
 
     val darkApp = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val immersiveStage = appearance.mode != PlayerBackdrop.SOLID
+    val immersiveStage = appearance.effectiveMode(LocalCoverMistEnabled.current) != PlayerBackdrop.SOLID
     val fg = if (immersiveStage) Color(0xFFF7F8FC) else MaterialTheme.colorScheme.onBackground
     val fgMuted = if (immersiveStage) Color(0xFFF7F8FC).copy(alpha = 0.68f) else MaterialTheme.colorScheme.onSurfaceVariant
     val pillBg = if (immersiveStage) Color.White.copy(alpha = 0.14f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
@@ -115,8 +116,7 @@ internal fun NowPlayingScreen(
         }
     }
 
-    val stage = if (liquidEnabled()) rememberHazeState() else null
-    CompositionLocalProvider(LocalContentColor provides fg, LocalStageHaze provides stage) {
+    CompositionLocalProvider(LocalContentColor provides fg) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val screenWidth = maxWidth
             val screenHeight = maxHeight
@@ -127,8 +127,9 @@ internal fun NowPlayingScreen(
             val spacious = split && usableHeight >= 620.dp
             val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
             val reduced = LocalReducedMotion.current
-            // Only capture the backdrop. Foreground text, lyrics and controls stay sharp.
-            Box(Modifier.matchParentSize().then(if (stage != null) Modifier.hazeSource(stage) else Modifier)) {
+            // Never sample the shell, pager or modal window for player controls.
+            val backdrop = if (glassControlsEnabled()) rememberHazeState() else null
+            Box(Modifier.matchParentSize().then(if (backdrop == null) Modifier else Modifier.hazeSource(backdrop))) {
                 PlayerBackground(
                     track = track,
                     playing = snapshot.playing,
@@ -186,9 +187,10 @@ internal fun NowPlayingScreen(
                             onClick = { sheet = PlayerSheet.QUALITY },
                             interactionSource = pillInteraction,
                             shape = CircleShape,
-                            color = pillBg,
-                            modifier = Modifier.engineFocusRing(CircleShape, ringColor = fg).enginePressScale(pillInteraction, 0.97f)
-                                .glassFinish(CircleShape, Color.Transparent, immersiveStage || darkApp).apiHelp(ApiTopic.QUALITY)
+                            color = if (backdrop == null) pillBg else Color.Transparent,
+                            modifier = Modifier.engineFocusRing(CircleShape, ringColor = fg)
+                                .controlGlass(backdrop, CircleShape, immersiveStage || darkApp, pillInteraction)
+                                .apiHelp(ApiTopic.QUALITY)
                         ) {
                             Text(
                                 playbackQualityPill(snapshot, track),
@@ -251,7 +253,7 @@ internal fun NowPlayingScreen(
                                 fg = fg,
                                 fgMuted = fgMuted,
                                 playSize = if (spacious) 68.dp else 54.dp,
-                                immersive = immersiveStage
+                                immersive = immersiveStage, backdrop = backdrop
                             )
                         }
                         Box(
@@ -342,7 +344,7 @@ internal fun NowPlayingScreen(
                                         color = fgMuted,
                                         modifier = Modifier
                                             .clip(CircleShape)
-                                            .glassFinish(CircleShape, Color.Transparent, immersiveStage || darkApp).background(pillBg)
+                                            .background(pillBg)
                                             .padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
@@ -384,7 +386,7 @@ internal fun NowPlayingScreen(
                         fg = fg,
                         fgMuted = fgMuted,
                         playSize = if (screenWidth < 380.dp) 62.dp else 64.dp,
-                        immersive = immersiveStage
+                        immersive = immersiveStage, backdrop = backdrop
                     )
                     Spacer(Modifier.height(10.dp))
                 }
@@ -640,7 +642,8 @@ private fun WebPlayerDock(
     fg: Color,
     fgMuted: Color,
     playSize: androidx.compose.ui.unit.Dp,
-    immersive: Boolean
+    immersive: Boolean,
+    backdrop: HazeState?
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -716,8 +719,7 @@ private fun WebPlayerDock(
 
         // One play-order control owns both cycling and heart continuation.
         Row(
-            Modifier.fillMaxWidth().glassFinish(CircleShape, fg.copy(alpha = .065f),
-                immersive || MaterialTheme.colorScheme.background.luminance() < .5f),
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -826,7 +828,8 @@ private fun WebPlayerDock(
 
         // Transport (Web .pl-transport)
         Row(
-            Modifier.fillMaxWidth().padding(top = 2.dp).stageLens(immersive),
+            Modifier.padding(top = 2.dp).widthIn(max = 288.dp).fillMaxWidth()
+                .controlGlass(backdrop, CircleShape, immersive || MaterialTheme.colorScheme.background.luminance() < .5f),
             horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {

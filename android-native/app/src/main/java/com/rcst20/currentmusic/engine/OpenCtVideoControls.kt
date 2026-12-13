@@ -224,8 +224,7 @@ internal fun OpenCtVideoStage(
                 exit = EngineMotion.overlayExit(reduced),
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 64.dp else 14.dp)
             ) {
-                Surface(modifier = Modifier.glassFinish(CircleShape, Color.Transparent, true),
-                    color = Color.Black.copy(alpha = .68f), contentColor = Color.White,
+                Surface(color = Color.Black.copy(alpha = .68f), contentColor = Color.White,
                     shape = RoundedCornerShape(50)) {
                     Text("2× 快进中", modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         style = MaterialTheme.typography.labelLarge)
@@ -246,8 +245,7 @@ private fun CtStageActionPill(label: String, active: Boolean = false, onClick: (
     Surface(
         onClick = onClick,
         interactionSource = interaction,
-        modifier = Modifier.engineFocusRing(CircleShape).enginePressScale(interaction, 0.96f)
-            .glassFinish(CircleShape, Color.Black.copy(alpha = .32f), true),
+        modifier = Modifier.engineFocusRing(CircleShape).enginePressScale(interaction, 0.96f),
         shape = RoundedCornerShape(50),
         color = if (active) Color.White.copy(alpha = .26f) else Color.White.copy(alpha = .13f),
         contentColor = Color.White

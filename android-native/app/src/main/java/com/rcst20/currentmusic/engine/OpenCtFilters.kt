@@ -39,7 +39,7 @@ internal fun CtFilterPill(
     val reduced = LocalReducedMotion.current
     val interaction = remember { MutableInteractionSource() }
     val bg by animateColorAsState(
-        targetValue = if (selected) colors.primaryContainer else glassContainer(colors.surfaceContainerLow),
+        targetValue = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
         animationSpec = EngineMotion.microSpring(reduced),
         label = "pill-bg"
     )
@@ -53,7 +53,7 @@ internal fun CtFilterPill(
         interactionSource = interaction,
         modifier = Modifier
             .heightIn(min = 38.dp)
-            .widthIn(max = 260.dp).glassFinish(CircleShape)
+            .widthIn(max = 260.dp)
             .engineFocusRing(CircleShape)
             .enginePressScale(interaction, 0.965f),
         shape = CircleShape,
@@ -93,9 +93,9 @@ internal fun CtTabs(labels: List<String>, selected: String, onSelect: (String) -
     val colors = MaterialTheme.colorScheme
     val reduced = LocalReducedMotion.current
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = CtDimens.Page, vertical = 8.dp).glassFinish(CircleShape),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = CtDimens.Page, vertical = 8.dp),
         shape = CircleShape,
-        color = glassContainer(colors.surfaceContainerLow)
+        color = colors.surfaceContainerLow
     ) {
         Row(Modifier.selectableGroup().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             labels.forEach { label ->
@@ -147,16 +147,15 @@ internal fun CtRadioOptionRow(
     val interaction = remember { MutableInteractionSource() }
     val rowShape = RoundedCornerShape(16.dp)
     val bg by animateColorAsState(
-        targetValue = if (selected) colors.primaryContainer else glassContainer(colors.surfaceContainer),
+        targetValue = if (selected) colors.primaryContainer else colors.surfaceContainer,
         animationSpec = EngineMotion.microSpring(reduced),
         label = "radio-bg"
     )
     Surface(
         onClick = onClick,
         interactionSource = interaction,
-        modifier = Modifier.fillMaxWidth().glassFinish(rowShape).engineFocusRing(rowShape).enginePressScale(interaction, 0.985f),
+        modifier = Modifier.fillMaxWidth().engineFocusRing(rowShape).enginePressScale(interaction, 0.985f),
         shape = rowShape,
-        contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface,
         color = bg
     ) {
         Row(

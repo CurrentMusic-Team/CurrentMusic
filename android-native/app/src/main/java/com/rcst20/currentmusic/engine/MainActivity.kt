@@ -313,7 +313,7 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
                         contentColor = MaterialTheme.colorScheme.onSurface
                     ) {
                         Box(Modifier.fillMaxSize()) {
-                            Box(Modifier.fillMaxSize().hazeSource(hazeState).engineBackdrop(), contentAlignment = Alignment.TopCenter) {
+                            Box(Modifier.fillMaxSize().hazeSource(hazeState), contentAlignment = Alignment.TopCenter) {
                                 val reduced = LocalReducedMotion.current
                                 val catalogEntry = entry
                                 val cloudPlaylist = playlist
@@ -599,7 +599,7 @@ private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (Th
             ListItem(
                 headlineContent = { Text("液态玻璃") },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                supportingContent = { Text("导航、卡片、弹层与播放控件，Android 11 起支持") },
+                supportingContent = { Text("Android 11 起支持导航和播放控件的玻璃效果") },
                 leadingContent = { Icon(painterResource(R.drawable.ic_disc), null) },
                 trailingContent = {
                     androidx.compose.material3.Switch(glass, changeGlass, modifier = Modifier.apiHelp(ApiTopic.THEME))
@@ -609,7 +609,7 @@ private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (Th
             ListItem(
                 headlineContent = { Text("封面雾化") },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                supportingContent = { Text("使用当前封面生成模糊氛围；关闭后保持纯色") },
+                supportingContent = { Text("关闭后，封面背景改为纯色。辉光和自定义图片独立设置") },
                 leadingContent = { Icon(painterResource(R.drawable.ic_tv), null) },
                 trailingContent = {
                     androidx.compose.material3.Switch(mist, changeMist, modifier = Modifier.apiHelp(ApiTopic.THEME))
@@ -621,7 +621,7 @@ private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (Th
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 supportingContent = {
                     Text(
-                        "${playerAppearance.mode.label} · " + if (playerAppearance.glowEnabled) {
+                        "${playerAppearance.effectiveMode(mist).label} · " + if (playerAppearance.glowEnabled) {
                             "幅度 ${(playerAppearance.glowAmplitude * 100).roundToInt()}% · 敏感度 ${(playerAppearance.glowSensitivity * 100).roundToInt()}% · 透明度 ${(playerAppearance.glowOpacity * 100).roundToInt()}%"
                         } else {
                             "律动已关闭"
@@ -796,14 +796,14 @@ private fun SearchPanel(
                 singleLine = true,
                 shape = CircleShape,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = glassContainer(colors.surfaceContainer),
-                    unfocusedContainerColor = glassContainer(colors.surfaceContainerLow),
+                    focusedContainerColor = colors.surfaceContainer,
+                    unfocusedContainerColor = colors.surfaceContainerLow,
                     focusedBorderColor = colors.primary.copy(alpha = 0.55f),
                     unfocusedBorderColor = Color.Transparent
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submit(keyword) }),
-                modifier = Modifier.weight(1f).glassFinish(CircleShape).testTag("search-input")
+                modifier = Modifier.weight(1f).testTag("search-input")
             )
             FilledIconButton(
                 onClick = { submit(keyword) },

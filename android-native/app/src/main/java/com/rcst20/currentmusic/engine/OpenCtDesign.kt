@@ -119,32 +119,29 @@ internal fun CtSurfaceCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val light = colors.background.luminance() >= .5f
-    val container = glassContainer(if (elevated) colors.surfaceContainer else colors.surfaceContainerLow)
+    val container = if (elevated) colors.surfaceContainer else colors.surfaceContainerLow
     val borderColor = if (light) Color.Black.copy(alpha = .055f) else Color.White.copy(alpha = .07f)
     val baseModifier = if (light) {
         modifier.shadow(3.dp, shape, ambientColor = Color.Black.copy(alpha = .05f), spotColor = Color.Black.copy(alpha = .06f))
     } else modifier
-    val panel = baseModifier.glassFinish(shape)
     if (onClick != null) {
         val interaction = remember { MutableInteractionSource() }
         Surface(
             onClick = onClick,
             interactionSource = interaction,
-            modifier = panel.engineFocusRing(shape).enginePressScale(interaction, 0.985f),
+            modifier = baseModifier.engineFocusRing(shape).enginePressScale(interaction, 0.985f),
             shape = shape,
             color = container,
-            contentColor = colors.onSurface,
-            border = if (liquidEnabled()) null else BorderStroke(0.5.dp, borderColor)
+            border = BorderStroke(0.5.dp, borderColor)
         ) {
             Column(Modifier.fillMaxWidth(), content = content)
         }
     } else {
         Surface(
-            modifier = panel,
+            modifier = baseModifier,
             shape = shape,
             color = container,
-            contentColor = colors.onSurface,
-            border = if (liquidEnabled()) null else BorderStroke(0.5.dp, borderColor)
+            border = BorderStroke(0.5.dp, borderColor)
         ) {
             Column(Modifier.fillMaxWidth(), content = content)
         }
@@ -205,7 +202,7 @@ internal fun CtSearchBar(
         value = value,
         onValueChange = onValueChange,
         placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        modifier = modifier.fillMaxWidth().glassFinish(CircleShape),
+        modifier = modifier.fillMaxWidth(),
         singleLine = true,
         shape = CircleShape,
         leadingIcon = { Icon(painterResource(R.drawable.ic_search), null, Modifier.size(19.dp), tint = colors.onSurfaceVariant) },
@@ -222,8 +219,8 @@ internal fun CtSearchBar(
             }
         },
         colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = glassContainer(colors.surfaceContainer),
-            unfocusedContainerColor = glassContainer(colors.surfaceContainerLow),
+            focusedContainerColor = colors.surfaceContainer,
+            unfocusedContainerColor = colors.surfaceContainerLow,
             focusedBorderColor = colors.primary.copy(alpha = .55f),
             unfocusedBorderColor = Color.Transparent
         ),
@@ -246,15 +243,14 @@ internal fun ctPosterColumns(width: androidx.compose.ui.unit.Dp): Int {
 
 @Composable
 internal fun BoxScope.CtCoverAtmosphere(cover: String) {
-    if (!LocalGlassEnabled.current || !LocalCoverMistEnabled.current || cover.isBlank()) return
+    if (!LocalCoverMistEnabled.current || cover.isBlank()) return
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < .5f
     val context = LocalContext.current
     val image = remember(context, cover) {
         ImageRequest.Builder(context).data(OpenCtApi.image(cover)).size(256).crossfade(false)
-            .apply {
-                if (android.os.Build.VERSION.SDK_INT == 30) allowHardware(false).transformations(BackdropBlur(12))
-            }.build()
+            .apply { if (android.os.Build.VERSION.SDK_INT < 31) allowHardware(false).transformations(BackdropBlur(12)) }
+            .build()
     }
     AsyncImage(
         image, null,
@@ -362,7 +358,6 @@ internal fun CtPosterCard(
             .engineFocusRing(posterShape)
             .enginePressScale(interaction, 0.975f)
             .clip(posterShape)
-            .glassFinish(posterShape)
             .then(clickModifier)
     ) {
         Box(
@@ -411,7 +406,7 @@ internal fun CtPosterCard(
                 )
             }
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = if (liquidEnabled()) 8.dp else 2.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 video.title,
                 style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 19.sp),
@@ -495,7 +490,7 @@ internal fun CtEpisodeCell(
     val interaction = remember { MutableInteractionSource() }
     val cellShape = RoundedCornerShape(12.dp)
     val bgColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary else glassContainer(MaterialTheme.colorScheme.surfaceContainer),
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
         animationSpec = EngineMotion.microSpring(reduced),
         label = "episode-bg"
     )
@@ -510,7 +505,6 @@ internal fun CtEpisodeCell(
         modifier = modifier
             .heightIn(min = CtDimens.EpisodeHeight)
             .engineFocusRing(cellShape)
-            .glassFinish(cellShape)
             .enginePressScale(interaction, 0.96f)
             .semantics {
                 this.selected = selected

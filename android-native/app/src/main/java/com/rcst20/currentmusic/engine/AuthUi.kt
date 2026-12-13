@@ -66,8 +66,7 @@ internal fun AccountPanel(
                     Text("正在恢复账号…", Modifier.align(Alignment.CenterHorizontally), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     AuthHeader(mode, state.challenge != null, brand)
-                    Surface(modifier = Modifier.glassFinish(RoundedCornerShape(26.dp)),
-                        shape = RoundedCornerShape(26.dp), color = glassContainer(MaterialTheme.colorScheme.surfaceContainerLow),
+                    Surface(shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
                         contentColor = MaterialTheme.colorScheme.onSurface) {
                         Column(Modifier.fillMaxWidth().padding(if (compact) 18.dp else 22.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())

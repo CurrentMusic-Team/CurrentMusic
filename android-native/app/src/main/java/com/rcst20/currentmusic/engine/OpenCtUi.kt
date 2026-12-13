@@ -175,7 +175,7 @@ internal fun OpenCtScreen(
                             }
                         } else {
                             Box(Modifier.fillMaxSize()) {
-                                Box(Modifier.fillMaxSize().hazeSource(hazeState).engineBackdrop()) {
+                                Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
                                     if (account.checking || (account.user != null && (state.owner != account.user.id || screenOwner != state.owner))) {
                                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                                     } else if (account.user == null) {
@@ -335,10 +335,9 @@ private fun CtQuickShortcutPill(icon: Int, label: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         interactionSource = interaction,
-        modifier = Modifier.engineFocusRing(CircleShape).enginePressScale(interaction, 0.965f).glassFinish(CircleShape),
+        modifier = Modifier.engineFocusRing(CircleShape).enginePressScale(interaction, 0.965f),
         shape = CircleShape,
-        color = glassContainer(colors.surfaceContainerLow),
-        contentColor = colors.onSurface,
+        color = colors.surfaceContainerLow,
         border = BorderStroke(0.5.dp, if (dark) Color.White.copy(alpha = .08f) else Color.Black.copy(alpha = .06f))
     ) {
         Row(

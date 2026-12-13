@@ -82,6 +82,10 @@ internal class PlayerAppearance(context: Context) {
         if (it < 0f) AUTO_GLOW_CENTER_X else it.coerceIn(MIN_GLOW_CENTER_X, MAX_GLOW_CENTER_X)
     }); private set
     var glowCenterY by mutableFloatStateOf(preferences.getFloat("player_glow_center_y", DEFAULT_GLOW_CENTER_Y).coerceIn(MIN_GLOW_CENTER_Y, MAX_GLOW_CENTER_Y)); private set
+    // Keep the saved choice intact so toggling mist back on restores it.
+    fun effectiveMode(mist: Boolean): PlayerBackdrop =
+        if (!mist && mode == PlayerBackdrop.FROSTED) PlayerBackdrop.SOLID else mode
+
     fun mode(value: PlayerBackdrop) { mode = value; preferences.edit().putString("player_background", value.name).apply() }
     fun blur(value: Float) { blur = value.coerceIn(0f, 100f); preferences.edit().putFloat("player_blur", blur).apply() }
     fun speed(value: Float) { speed = value.coerceIn(0.5f, 2f); preferences.edit().putFloat("player_speed", speed).apply() }
@@ -236,7 +240,7 @@ internal fun BoxScope.PlayerBackground(
     glowCenterX: Float? = null
 ) {
     val colors = MaterialTheme.colorScheme
-    val glass = LocalGlassEnabled.current
+    val mode = appearance.effectiveMode(LocalCoverMistEnabled.current)
     val reducedMotion = LocalReducedMotion.current
     val context = LocalContext.current
     val palette by produceState<Pair<Color, Color>?>(null, track.artwork) {
@@ -255,7 +259,7 @@ internal fun BoxScope.PlayerBackground(
     val darkTheme = colors.background.luminance() < 0.5f
     val centerX = glowCenterX ?: appearance.glowCenterX.takeIf { it >= 0f }
 
-    if (appearance.mode == PlayerBackdrop.SOLID) {
+    if (mode == PlayerBackdrop.SOLID) {
         Box(Modifier.matchParentSize().background(colors.background))
         if (appearance.glowEnabled) {
             ReactiveCircularGlow(
@@ -276,9 +280,9 @@ internal fun BoxScope.PlayerBackground(
         return
     }
     Box(Modifier.matchParentSize().background(Color(0xFF0A0B0F)))
-    if (appearance.mode == PlayerBackdrop.FLOW) {
+    if (mode == PlayerBackdrop.FLOW) {
         // Only pause the decorative mesh on the lyrics page. Both pages share the same live glow.
-        val motion = glass && playing && !reducedMotion && !appearance.glowEnabled && !pauseMeshMotion
+        val motion = playing && !reducedMotion && !appearance.glowEnabled && !pauseMeshMotion
         val phase by produceState(0f, motion, appearance.speed) {
             if (motion) {
                 val initial = value
@@ -353,7 +357,7 @@ internal fun BoxScope.PlayerBackground(
     val source: Any? = if (appearance.mode == PlayerBackdrop.CUSTOM) {
         appearance.image.takeIf { it.matches(Regex("player-background-[a-f0-9-]+\\.jpg")) }?.let { File(context.filesDir, it) }
     } else track.artwork.toHttpUrlOrNull()?.takeIf { it.isHttps && it.username.isBlank() && it.password.isBlank() }?.toString()
-    val amount = if (glass) appearance.blur else 0f
+    val amount = appearance.blur
     val imageSize = if (amount > 0) 192 else 1200
     val softwareRadius = if (Build.VERSION.SDK_INT < 31 && amount > 0) (amount / 8).toInt().coerceIn(1, 12) else 0
     val request = remember(context, source, imageSize, softwareRadius) {
@@ -604,17 +608,23 @@ internal fun PlayerBackgroundSheet(appearance: PlayerAppearance, close: () -> Un
         Column(Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("播放背景", style = MaterialTheme.typography.titleLarge)
+            val mist = LocalCoverMistEnabled.current
+            val current = appearance.effectiveMode(mist)
             PlayerBackdrop.entries.forEach { option ->
+                if (!mist && option == PlayerBackdrop.FROSTED) {
+                    Text("封面毛玻璃已关闭，可在「设置 → 外观 → 封面雾化」重新开启。", style = MaterialTheme.typography.bodySmall)
+                    return@forEach
+                }
                 Row(Modifier.fillMaxWidth().helpClickable(ApiTopic.PLAYER_BACKGROUND) { if (!busy) appearance.mode(option) }, verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(appearance.mode == option, { appearance.mode(option) }, enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND))
+                    RadioButton(current == option, { appearance.mode(option) }, enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND))
                     Text(option.label)
                 }
             }
             if (appearance.mode == PlayerBackdrop.FLOW) {
                 Text("流动速度 · ${"%.1f".format(appearance.speed)}×")
                 Slider(appearance.speed, appearance::speed, valueRange = 0.5f..2f, modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND))
-                Text("暂停、系统关闭动画或关闭玻璃效果时停止流动。", style = MaterialTheme.typography.bodySmall)
-            } else if (appearance.mode != PlayerBackdrop.SOLID) {
+                Text("暂停或系统关闭动画时停止流动。", style = MaterialTheme.typography.bodySmall)
+            } else if (current != PlayerBackdrop.SOLID) {
                 Text("雾化程度 · ${appearance.blur.toInt()}%")
                 Slider(appearance.blur, appearance::blur, valueRange = 0f..100f, modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND))
             }

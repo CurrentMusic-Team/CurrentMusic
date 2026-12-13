@@ -42,9 +42,9 @@ internal fun OpenCtPlayerSurface(immersive: Boolean, cover: String = "", content
 internal fun OpenCtVideoOverlay(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = Dark) {
         Surface(
-            modifier = modifier.glassFinish(RoundedCornerShape(20.dp), Color(0xFF10131A).copy(alpha = .78f), true),
+            modifier = modifier,
             shape = RoundedCornerShape(20.dp),
-            color = glassContainer(Color(0xFF10131A).copy(alpha = .88f)),
+            color = Color(0xFF10131A).copy(alpha = .88f),
             contentColor = Color.White,
             content = content
         )
