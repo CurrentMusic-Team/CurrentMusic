@@ -435,3 +435,13 @@ OpenCM 保留为音乐模式名称。包名、签名、账号数据与在线更�
 ### 动态响应参考
 
 参考 [projectM 的相对响度](https://github.com/projectM-visualizer/projectm/blob/master/src/libprojectM/Audio/Loudness.cpp) 和 [audioMotion 的峰值衰减](https://github.com/hvianna/audioMotion-analyzer/blob/master/src/audioMotion-analyzer.js)。在播放时间轴上读取 RMS，用短时能量与局部基线的比值控制各层亮度，按帧间隔计算指数衰减。
+
+## OpenCT 环形辉光律动（0.8.7）
+
+- 回退 0.8.6 的快速变暗和余辉缩短，恢复 0.8.5 的亮度过渡。
+- 节拍密集或乐声增强时，整圈辉光跟拍扩张、收缩，轮廓缓慢旋转。人声突出时，光环上的三个区域随不同频段向外延伸。
+- 播放页与桌面歌词共用律动逻辑。可在“播放背景与律动”中调整幅度和人声突出程度，设为 0% 可关闭人声增强。
+
+### 环形运动参考
+
+参考 [audioMotion 的径向频谱和旋转](https://github.com/hvianna/audioMotion-analyzer/blob/master/src/audioMotion-analyzer.js) 与 [projectM 的相对响度](https://github.com/projectM-visualizer/projectm/blob/master/src/libprojectM/Audio/Loudness.cpp)，在设备上估算节拍密度、响度变化和人声强度，不依赖歌曲段落标签。

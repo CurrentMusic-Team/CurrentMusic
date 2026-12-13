@@ -522,6 +522,7 @@ internal class DesktopLyricsOverlay(
         private val capsuleRect = RectF()
         private val capsulePath = Path()
         private val polarPath = Path()
+        private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val coverRect = RectF()
         private val progressTrackRect = RectF()
         private val progressFillRect = RectF()
@@ -783,7 +784,7 @@ internal class DesktopLyricsOverlay(
         }
 
         private fun drawGlow(canvas: Canvas) {
-            val strength = appearance.glowStrength * envelope.contrastGain
+            val strength = appearance.glowStrength
             val active = envelope.activeFactor
             if (active <= 0.01f) return
             val minDim = capsuleRect.height()
@@ -806,7 +807,7 @@ internal class DesktopLyricsOverlay(
                 ((0.06f + envelope.glowLuma * 0.26f + envelope.mid * 0.10f) * strength * active).coerceIn(0f, 0.5f))
             // 2. Polar spectrum aura from the same smoothed bands as the player page.
             if (envelope.loudness > 0.01f || envelope.subBass > 0.01f || envelope.glowLuma > 0.01f) {
-                val maxPolarR = envelope.outerPolar(centerX, centerY, minDim, playerSettings.getFloat("player_glow_amplitude", 0.5f), angle)
+                val maxPolarR = envelope.outerPolar(centerX, centerY, minDim, playerSettings.getFloat("player_glow_amplitude", 0.5f))
                 polarPath.reset()
                 buildClosedCatmullRomNative(envelope.polarX, envelope.polarY, POLAR_POINTS, polarPath)
                 glowPaint.shader = RadialGradient(centerX, centerY, maxPolarR.coerceAtLeast(1f),
@@ -814,6 +815,13 @@ internal class DesktopLyricsOverlay(
                         withAlpha(palettePrimary, 0.22f * strength * active), 0x00000000),
                     floatArrayOf(0f, 0.62f, 1f), Shader.TileMode.CLAMP)
                 canvas.drawPath(polarPath, glowPaint)
+                val rim = ((envelope.ringPulse * 0.58f + voice * 0.85f + envelope.high * 0.12f) *
+                    strength * active).coerceIn(0f, 0.50f)
+                if (rim > 0.004f) {
+                    rimPaint.strokeWidth = minDim * 0.025f
+                    rimPaint.color = withAlpha(paletteSecondary, rim)
+                    canvas.drawPath(polarPath, rimPaint)
+                }
             }
             // 3. Beat waves travelling outward from the island centre.
             for (i in envelope.waveProgress.indices) {

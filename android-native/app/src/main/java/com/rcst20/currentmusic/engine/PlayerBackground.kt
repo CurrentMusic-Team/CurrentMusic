@@ -455,10 +455,10 @@ private fun BoxScope.ReactiveCircularGlow(
         val active = state.activeFactor
         val angle = state.orbitPhase * (Math.PI * 2.0)
         val amp = amplitude.coerceIn(PlayerAppearance.MIN_GLOW_SCALE, PlayerAppearance.MAX_GLOW_SCALE)
-        val effOpacity = intensity * state.contrastGain * opacity.coerceIn(PlayerAppearance.MIN_GLOW_SCALE, PlayerAppearance.MAX_GLOW_SCALE)
+        val effOpacity = intensity * opacity.coerceIn(PlayerAppearance.MIN_GLOW_SCALE, PlayerAppearance.MAX_GLOW_SCALE)
 
         // 1. Loudness-driven global breathing ambient halo (anti-flicker luma + smooth spring beat)
-        val haloR = (minDim * (0.31f + (loud * 0.24f + subBass * 0.12f + beat * 0.20f + voice * 0.36f) * amp)).coerceAtLeast(1f)
+        val haloR = (minDim * (0.31f + (loud * 0.24f + subBass * 0.12f + beat * 0.20f + voice * 0.12f + state.ringPulse * 0.20f) * amp)).coerceAtLeast(1f)
         val haloA = ((0.06f + luma * 0.38f + voice * 0.23f) * effOpacity).coerceIn(0f, 0.50f)
         drawCircle(
             brush = Brush.radialGradient(
@@ -493,9 +493,9 @@ private fun BoxScope.ReactiveCircularGlow(
             center = midCenter
         )
 
-        // 2. Smooth 24-point polar spectrum aura (CAVA gravity + Monstercat lateral smoothing)
+        // 2. Smooth 48-point polar spectrum aura (CAVA gravity + Monstercat lateral smoothing)
         if (active > 0.01f && (loud > 0.01f || subBass > 0.01f || mid > 0.01f || luma > 0.01f)) {
-            val maxPolarR = state.outerPolar(focal.x, focal.y, minDim, amp, angle)
+            val maxPolarR = state.outerPolar(focal.x, focal.y, minDim, amp)
             buildClosedCatmullRom(state.polarX, state.polarY, POLAR_POINTS, state.outerPolarPath)
             val outerPolarA = ((0.05f + luma * 0.26f + high * 0.08f + voice * 0.13f) * effOpacity * active).coerceIn(0f, 0.42f)
             drawPath(
@@ -510,7 +510,16 @@ private fun BoxScope.ReactiveCircularGlow(
                 )
             )
 
-            val innerScale = 0.84f
+            // Keep the outer tips visible beyond the radial gradient.
+            val rim = ((state.ringPulse * 0.58f + voice * 0.85f + high * 0.12f) *
+                effOpacity * active).coerceIn(0f, 0.50f)
+            if (rim > 0.004f) {
+                drawPath(state.outerPolarPath, c2.copy(alpha = rim * 0.34f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = minDim * 0.044f))
+                drawPath(state.outerPolarPath, coronaHighlight.copy(alpha = rim),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = minDim * 0.009f))
+            }
+            val innerScale = 0.80f
             state.innerPolar(focal.x, focal.y, innerScale)
             buildClosedCatmullRom(state.polarX, state.polarY, POLAR_POINTS, state.innerPolarPath)
             val innerPolarA = ((0.04f + luma * 0.22f + subBass * 0.08f) * effOpacity * active).coerceIn(0f, 0.36f)
@@ -527,7 +536,7 @@ private fun BoxScope.ReactiveCircularGlow(
         }
 
         // 3. Exact-playhead kick corona & smooth fade-in/fade-out beat waves around cover rim
-        val coronaR = (minDim * (0.32f + (loud * 0.10f + subBass * 0.08f + beat * 0.22f + voice * 0.32f) * amp)).coerceAtLeast(1f)
+        val coronaR = (minDim * (0.32f + (loud * 0.10f + subBass * 0.08f + beat * 0.22f + voice * 0.10f + state.ringPulse * 0.19f) * amp)).coerceAtLeast(1f)
         val coronaA = ((0.04f + coronaLuma * 0.36f + voice * 0.31f) * effOpacity * active).coerceIn(0f, 0.46f)
         if (coronaA > 0.004f) {
             drawCircle(
@@ -658,7 +667,7 @@ internal fun PlayerBackgroundSheet(appearance: PlayerAppearance, close: () -> Un
                 Text("人声突出 · ${(appearance.vocalBoost * 100).roundToInt()}%")
                 Slider(appearance.vocalBoost, appearance::vocalBoost, valueRange = 0f..1f,
                     enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND))
-                Text("歌声变强时，光晕会变亮并向外扩散。调到 0% 可只保留原有律动。此设置也适用于桌面歌词。",
+                Text("歌声变强时，光环局部向外延伸。调到 0% 可只保留原有律动。此设置也适用于桌面歌词。",
                     style = MaterialTheme.typography.bodySmall)
                 Text("律动透明度 · ${(appearance.glowOpacity * 100).roundToInt()}%")
                 Slider(appearance.glowOpacity, appearance::glowOpacity,
