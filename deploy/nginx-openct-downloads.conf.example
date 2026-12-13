@@ -1,0 +1,61 @@
+# Optional server-level include for OpenCT. Adjust both data roots before enabling.
+# More specific prefixes take precedence even over "location ^~ /cm/" and "/app/".
+# Only expose the versioned filenames accepted by the Android updater.
+location ^~ /cm/download/currentmusic-engine-pocket- {
+    if ($uri !~ ^/cm/download/currentmusic-engine-pocket-[1-9][0-9]*-[0-9]+\.[0-9]+\.[0-9]+\.apk$) { return 404; }
+    alias /srv/currentmusic/data/releases/currentmusic-engine-pocket-;
+    types { application/vnd.android.package-archive apk; }
+    sendfile on;
+    tcp_nopush on;
+    gzip off;
+    max_ranges 1;
+
+    if ($request_method = OPTIONS) {
+        add_header Access-Control-Allow-Origin "*";
+        add_header Access-Control-Allow-Methods "GET, HEAD, OPTIONS";
+        add_header Access-Control-Allow-Headers "Authorization, Content-Type, Range, If-Range";
+        add_header Access-Control-Max-Age 600;
+        return 204;
+    }
+    add_header Access-Control-Allow-Origin "*" always;
+    add_header Access-Control-Expose-Headers "Accept-Ranges, Content-Range, ETag";
+    add_header Cache-Control "public, max-age=31536000, immutable";
+    add_header CDN-Cache-Control "public, max-age=31536000";
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    # Match the TLS policy already set on your server, if applicable.
+    # add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+}
+
+# Keep the web mirror independent of data/releases. Never fall back to SPA HTML.
+location ^~ /app/engine-download/currentmusic-engine-pocket- {
+    if ($uri !~ ^/app/engine-download/currentmusic-engine-pocket-[1-9][0-9]*-[0-9]+\.[0-9]+\.[0-9]+\.apk$) { return 404; }
+    root /srv/currentmusic/data;
+    types { application/vnd.android.package-archive apk; }
+    sendfile on;
+    tcp_nopush on;
+    gzip off;
+    max_ranges 1;
+    add_header Cache-Control "public, max-age=31536000, immutable";
+    add_header CDN-Cache-Control "public, max-age=31536000";
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+}
+
+# This filename is reused at every release. Revalidate it on each request.
+location = /app/engine-download/OpenCT-latest.apk {
+    root /srv/currentmusic/data;
+    types { application/vnd.android.package-archive apk; }
+    sendfile on;
+    tcp_nopush on;
+    gzip off;
+    max_ranges 1;
+    add_header Cache-Control "no-cache, max-age=0, must-revalidate" always;
+    add_header CDN-Cache-Control "public, max-age=0, must-revalidate" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+}
