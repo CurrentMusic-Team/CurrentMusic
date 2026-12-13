@@ -139,6 +139,7 @@ private fun PlaylistBody(snapshot: PlaylistSnapshot, client: MusicCatalog, model
     if (comments) MusicCommentsSheet(entry.name, 2, entry.id, model, account, login) { comments = false }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 680.dp
+        val headerWidth = minOf(maxWidth * 0.41f, 384.dp)
         val header: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth()) {
                 CoverHeader(entry.name, listOf(snapshot.creator, entry.description).filter { it.isNotBlank() }.joinToString(" · "), entry.artwork)
@@ -185,7 +186,7 @@ private fun PlaylistBody(snapshot: PlaylistSnapshot, client: MusicCatalog, model
             }
         }
         Row(Modifier.fillMaxSize().padding(shell)) {
-            if (wide) Column(Modifier.width(minOf(maxWidth * 0.41f, 384.dp)).verticalScroll(rememberScrollState())) { header() }
+            if (wide) Column(Modifier.width(headerWidth).verticalScroll(rememberScrollState())) { header() }
             LazyColumn(Modifier.weight(1f).fillMaxHeight(), state = list, contentPadding = PaddingValues(bottom = 20.dp)) {
                 if (!wide) item("header") { header() }
                 itemsIndexed(visible, key = { _, song -> song.key }) { index, song ->
