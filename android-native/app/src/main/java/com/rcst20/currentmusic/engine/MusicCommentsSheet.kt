@@ -35,7 +35,7 @@ private class CommentPages(
             rows = (rows + result.comments).distinctBy { it.id }
             total = result.total
             me = result.me
-            more = result.more && rows.size > before && (parent == null || result.cursor != cursor)
+            more = result.more && rows.size > before && ((parent == null && sort != "latest") || (result.cursor != null && result.cursor != cursor))
             cursor = result.cursor
             page++
         } catch (e: CancellationException) {
@@ -64,9 +64,14 @@ internal fun MusicCommentsSheet(
         var writing by remember { mutableStateOf(false) }
         var issue by remember { mutableStateOf<String?>(null) }
         var deleting by remember { mutableStateOf<MusicComment?>(null) }
-        val pages = remember(sort, parent?.id, revision) { CommentPages(client, type, id, sort, parent?.id) }
+        val root = remember(sort, revision) { CommentPages(client, type, id, sort, null) }
+        val rootScroll = key(sort) { androidx.compose.foundation.lazy.rememberLazyListState() }
+        val pages = remember(root, parent?.id) {
+            if (parent == null) root else CommentPages(client, type, id, sort, parent?.id)
+        }
+        val listState = if (parent == null) rootScroll else key(parent?.id) { androidx.compose.foundation.lazy.rememberLazyListState() }
         val scope = rememberCoroutineScope()
-        LaunchedEffect(pages) { pages.load() }
+        LaunchedEffect(pages) { if (pages.rows.isEmpty()) pages.load() }
         val canWrite = account.user != null && pages.me.isNotBlank()
         fun mutate(action: suspend () -> Unit) {
             if (writing) return
@@ -87,7 +92,7 @@ internal fun MusicCommentsSheet(
         GlassSheet(onDismissRequest = close) {
             Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (parent != null) TextButton(onClick = { parent = null; reply = null }) { Text("返回评论") }
+                    if (parent != null) TextButton(enabled = !writing, onClick = { parent = null; reply = null; draft = "" }) { Text("返回评论") }
                     Text(if (parent == null) "评论 · $title" else "楼层回复", style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.weight(1f), maxLines = 2)
                 }
@@ -103,7 +108,7 @@ internal fun MusicCommentsSheet(
                     Text(parent!!.content, maxLines = 3, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                LazyColumn(Modifier.fillMaxWidth().heightIn(min = 80.dp, max = 380.dp),
+                LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 440.dp), state = listState,
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(pages.rows, key = { it.id }) { row ->
                         Column(Modifier.fillMaxWidth()) {
@@ -111,7 +116,7 @@ internal fun MusicCommentsSheet(
                                 Cover(row.avatar, 30.dp)
                                 Text(row.nickname, fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.weight(1f).padding(start = 8.dp), maxLines = 1)
-                                if (pages.me.isNotBlank() && row.uid == pages.me) {
+                                if (canWrite && row.uid == pages.me) {
                                     TextButton(enabled = !writing, onClick = { deleting = row }) { Text("删除") }
                                 }
                             }
@@ -140,7 +145,7 @@ internal fun MusicCommentsSheet(
                                 }) { Text("${if (row.likedByMe) "已赞" else "赞"} ${row.liked}") }
                             }
                             if (parent == null && row.replyCount > 0) {
-                                TextButton(onClick = { parent = row; reply = null }) { Text("查看 ${row.replyCount} 条回复") }
+                                TextButton(enabled = !writing, onClick = { parent = row; reply = row; draft = "" }) { Text("查看 ${row.replyCount} 条回复") }
                             }
                             HorizontalDivider()
                         }
@@ -176,7 +181,7 @@ internal fun MusicCommentsSheet(
                             enabled = !writing && draft.isNotBlank(),
                             onClick = {
                                 val text = draft.trim()
-                                val target = reply
+                                val target = reply ?: parent
                                 mutate {
                                     client.write(type, id, if (target == null) 1 else 2, text, target?.id)
                                     draft = ""

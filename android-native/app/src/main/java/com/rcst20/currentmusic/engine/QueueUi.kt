@@ -34,8 +34,9 @@ internal fun QueueSheet(state: QueueState, model: EngineViewModel, sleep: (() ->
             Column(Modifier.weight(1f)) {
                 Text("播放队列", style = MaterialTheme.typography.titleMedium)
                 val status = buildString {
-                    append("${state.tracks.size} 首")
-                    if (state.index in state.tracks.indices) append(" · 第 ${state.index + 1} 首")
+                    append("${state.beforeCount + state.tracks.size + state.afterCount} 首")
+                    if (state.index in state.tracks.indices) append(" · 第 ${state.beforeCount + state.index + 1} 首")
+                    if (state.afterCount > 0) append(" · 后续自动接入")
                     append(" · ${if (state.heart) "心动模式" else state.mode.label}")
                     if (state.sleepRemainingMs > 0 || state.sleepWaiting) append(" · ${state.sleepLabel}")
                 }

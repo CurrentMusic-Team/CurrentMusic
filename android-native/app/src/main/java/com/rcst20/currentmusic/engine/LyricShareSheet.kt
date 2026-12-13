@@ -27,10 +27,10 @@ internal fun LyricShareSheet(track: Track, lines: List<LyricLine>, initial: Int,
     GlassSheet(onDismissRequest = close) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp)) {
             Text("分享歌词", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 4.dp))
-            Text("选择想分享的句子（最多 $MAX_SHARE_LINES 句）", style = MaterialTheme.typography.bodySmall,
+            Text("已选 ${selected.size} / $MAX_SHARE_LINES 句 · 按歌词顺序分享", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             LazyColumn(
-                Modifier.fillMaxWidth().heightIn(max = 300.dp).padding(vertical = 8.dp),
+                Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 360.dp).padding(vertical = 8.dp),
                 state = listState
             ) {
                 itemsIndexed(lines, key = { index, line -> "$index:${line.start}" }) { index, line ->
@@ -76,7 +76,7 @@ internal fun LyricShareSheet(track: Track, lines: List<LyricLine>, initial: Int,
                             appendLine()
                             appendLine("${track.title} · ${track.artist.ifBlank { track.provider.label }} · ${track.provider.label}")
                         }
-                        append("分享自 OpenCM")
+                        append("分享自 OpenCT")
                     }
                     runCatching {
                         context.startActivity(Intent.createChooser(

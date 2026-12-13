@@ -74,7 +74,7 @@ internal class PlayerAppearance(context: Context) {
     var glowAmplitude by mutableFloatStateOf(preferences.getFloat("player_glow_amplitude", DEFAULT_GLOW_AMPLITUDE).coerceIn(MIN_GLOW_SCALE, MAX_GLOW_SCALE)); private set
     var glowSensitivity by mutableFloatStateOf(preferences.getFloat("player_glow_sensitivity", DEFAULT_GLOW_SENSITIVITY).coerceIn(MIN_GLOW_SCALE, MAX_GLOW_SCALE)); private set
     var glowOpacity by mutableFloatStateOf(preferences.getFloat("player_glow_opacity", DEFAULT_GLOW_OPACITY).coerceIn(MIN_GLOW_SCALE, MAX_GLOW_SCALE)); private set
-    /** Negative means automatic: the player page follows the cover, other surfaces use the orientation default. */
+    /** Negative means automatic: use the centre of the whole window, even in split view. */
     var glowCenterX by mutableFloatStateOf(preferences.getFloat("player_glow_center_x", AUTO_GLOW_CENTER_X).let {
         if (it < 0f) AUTO_GLOW_CENTER_X else it.coerceIn(MIN_GLOW_CENTER_X, MAX_GLOW_CENTER_X)
     }); private set
@@ -429,7 +429,7 @@ private fun BoxScope.ReactiveCircularGlow(
         val frameTick = state.tick
         val minDim = size.minDimension
         val cy = centerY.coerceIn(PlayerAppearance.MIN_GLOW_CENTER_Y, PlayerAppearance.MAX_GLOW_CENTER_Y)
-        val fx = centerX ?: if (size.height >= size.width) 0.50f else 0.28f
+        val fx = centerX ?: 0.50f
         val focal = Offset(
             size.width * fx.coerceIn(PlayerAppearance.MIN_GLOW_CENTER_X, PlayerAppearance.MAX_GLOW_CENTER_X),
             size.height * cy
@@ -654,7 +654,7 @@ internal fun PlayerBackgroundSheet(appearance: PlayerAppearance, close: () -> Un
                     valueRange = PlayerAppearance.MIN_GLOW_CENTER_Y..PlayerAppearance.MAX_GLOW_CENTER_Y,
                     enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND))
                 val autoCenterX = appearance.glowCenterX < 0f
-                Text(if (autoCenterX) "律动水平位置 · 自动（跟随封面）"
+                Text(if (autoCenterX) "律动水平位置 · 屏幕居中"
                     else "律动水平位置 · ${(appearance.glowCenterX * 100).roundToInt()}%")
                 Slider(
                     if (autoCenterX) 0.5f else appearance.glowCenterX,
@@ -662,10 +662,10 @@ internal fun PlayerBackgroundSheet(appearance: PlayerAppearance, close: () -> Un
                     valueRange = PlayerAppearance.MIN_GLOW_CENTER_X..PlayerAppearance.MAX_GLOW_CENTER_X,
                     enabled = !busy, modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND)
                 )
-                if (!autoCenterX) {
-                    TextButton(onClick = { appearance.glowCenterX(PlayerAppearance.AUTO_GLOW_CENTER_X) }, enabled = !busy,
+                if (!autoCenterX || appearance.glowCenterY != 0.5f) {
+                    TextButton(onClick = { appearance.glowCenterX(PlayerAppearance.AUTO_GLOW_CENTER_X); appearance.glowCenterY(0.5f) }, enabled = !busy,
                         modifier = Modifier.apiHelp(ApiTopic.PLAYER_BACKGROUND)) {
-                        Text("跟随封面（自动）")
+                        Text("恢复屏幕居中")
                     }
                 }
                 if (abs(appearance.glowAmplitude - PlayerAppearance.DEFAULT_GLOW_AMPLITUDE) > 0.005f ||

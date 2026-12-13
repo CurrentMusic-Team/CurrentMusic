@@ -73,15 +73,15 @@ internal class QueueSessionPlayer(private val backend: Player, private val runti
     }
     override fun handleSetRepeatMode(repeatMode: Int): ListenableFuture<*> {
         when {
-            repeatMode == Player.REPEAT_MODE_ONE -> runtime.setMode(PlayMode.ONE)
+            repeatMode == Player.REPEAT_MODE_ONE -> runtime.chooseMode(PlayMode.ONE)
             runtime.queueState.value.mode == PlayMode.SHUFFLE -> Unit
-            repeatMode == Player.REPEAT_MODE_ALL -> runtime.setMode(PlayMode.LIST)
-            else -> runtime.setMode(PlayMode.ORDER)
+            repeatMode == Player.REPEAT_MODE_ALL -> runtime.chooseMode(PlayMode.LIST)
+            else -> runtime.chooseMode(PlayMode.ORDER)
         }
         return Futures.immediateVoidFuture()
     }
     override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean): ListenableFuture<*> {
-        if (shuffleModeEnabled) runtime.setMode(PlayMode.SHUFFLE) else runtime.disableShuffle()
+        if (shuffleModeEnabled) runtime.chooseMode(PlayMode.SHUFFLE) else runtime.disableShuffle()
         return Futures.immediateVoidFuture()
     }
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {

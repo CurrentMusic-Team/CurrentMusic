@@ -76,6 +76,7 @@ internal object SpatialAssets {
         withContext(Dispatchers.IO) {
             if (!NativeSpatial.AVAILABLE) throw IOException("此安装包未包含空间音频解码器")
             val manifest = manifest(base)
+            if (!manifest.optBoolean("enabled")) throw IOException("服务端未开放臻音解码资源")
             val directory = File(app.filesDir, ASSET_DIRECTORY).apply { mkdirs() }
             val buffers = ASSET_NAMES.map { name ->
                 val spec = manifest.optJSONArray("assets")?.objects()?.firstOrNull { it.value("name") == name }
@@ -106,14 +107,40 @@ internal object SpatialAssets {
         }
     }
 
+    private var checkedAt = -60_000L
+    private var checkedBase: HttpUrl? = null
+    private var manifestCache: JSONObject? = null
+
+    suspend fun available(base: HttpUrl): Boolean {
+        if (!NativeSpatial.AVAILABLE) return false
+        if (initialized) return true
+        return withContext(Dispatchers.IO) {
+            try { manifest(base).optBoolean("enabled") }
+            catch (_: IOException) { false }
+            catch (_: org.json.JSONException) { false }
+        }
+    }
+
+    @Synchronized
     private fun manifest(base: HttpUrl): JSONObject {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (base == checkedBase && now - checkedAt < 60_000) manifestCache?.let { return it }
         val url = base.newBuilder().addPathSegments("spatial/av3a/capabilities").build()
-        val body = http.newCall(Request.Builder().url(url).build()).execute().use { response ->
+        val call = http.newCall(Request.Builder().url(url).build())
+        call.timeout().timeout(3, TimeUnit.SECONDS)
+        val body = call.execute().use { response ->
             if (!response.isSuccessful) throw IOException("臻音解码资源暂不可用，请稍后重试")
             response.body?.string() ?: throw IOException("解码资源清单为空")
         }
         val data = JSONObject(body)
-        if (!data.optBoolean("enabled")) throw IOException("服务端未开放臻音解码资源")
+        val files = data.optJSONArray("assets")?.objects().orEmpty()
+        if (data.optBoolean("enabled") && !ASSET_NAMES.all { name ->
+            files.any { it.value("name") == name && it.optInt("size") in 1..(64 * 1024 * 1024) &&
+                it.value("sha256").matches(Regex("[0-9a-f]{64}")) }
+        }) throw IOException("臻音资源清单不完整")
+        checkedAt = now
+        checkedBase = base
+        manifestCache = data
         return data
     }
 

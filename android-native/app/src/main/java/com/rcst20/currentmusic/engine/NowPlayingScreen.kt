@@ -31,8 +31,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -64,14 +62,14 @@ internal fun NowPlayingScreen(
     val context = LocalContext.current
     val appearance = LocalPlayerAppearance.current ?: remember(context) { PlayerAppearance(context) }
     val lyricPrefs = rememberLyricPreferences()
-    val position = rememberPlaybackPosition(snapshot)
+    val position = rememberPlaybackPosition(snapshot, model)
     val queue by model.queueState.collectAsStateWithLifecycle()
     val chorus by model.chorus.collectAsStateWithLifecycle()
     val desktopEnabled by model.desktopLyricsEnabled.collectAsStateWithLifecycle()
     val desktopLocked by model.desktopLyricsLocked.collectAsStateWithLifecycle()
     val favoriteRevision by model.favoriteRevision.collectAsStateWithLifecycle()
     val account by model.account.collectAsStateWithLifecycle()
-    var sheet by rememberSaveable { mutableStateOf<PlayerSheet?>(null) }
+    var sheet by rememberSaveable(track.key) { mutableStateOf<PlayerSheet?>(null) }
     var showOverlayDialog by remember { mutableStateOf(false) }
     var pendingDesktopEnable by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
@@ -118,19 +116,19 @@ internal fun NowPlayingScreen(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val screenWidth = maxWidth
             val screenHeight = maxHeight
-            val split = screenWidth >= 600.dp && screenHeight >= 320.dp
+            val density = LocalDensity.current
+            val bars = WindowInsets.safeDrawing
+            val usableHeight = screenHeight - with(density) { (bars.getTop(this) + bars.getBottom(this)).toDp() }
+            val split = screenWidth >= 680.dp && usableHeight >= 370.dp * density.fontScale.coerceIn(1f, 1.4f)
+            val spacious = split && usableHeight >= 620.dp
             val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
             val reduced = LocalReducedMotion.current
-            val density = LocalDensity.current
-            val stageWidthPx = with(density) { screenWidth.toPx() }
-            var coverCenterRatio by remember { mutableFloatStateOf(-1f) }
             PlayerBackground(
                 track = track,
                 playing = snapshot.playing,
                 appearance = appearance,
                 analyzer = model.audioAnalyzer,
-                suppressAmbientMotion = !split && pagerState.currentPage == 1,
-                glowCenterX = coverCenterRatio.takeIf { split && it > 0f }
+                suppressAmbientMotion = !split && pagerState.currentPage == 1
             )
             val lyricRequest = remember(track.key) { PlayerLyricRequest(context, track) }
             val document = Load(Triple(lyricRequest, lyricRequest.query, lyricPrefs.priorityMode), lyricRequest.revision) {
@@ -144,7 +142,7 @@ internal fun NowPlayingScreen(
                 else -> 12.dp
             }
             val minimumHeight = (if (split) 240.dp else 460.dp) + 96.dp * LocalDensity.current.fontScale
-            val viewport = if (screenHeight < minimumHeight) Modifier.verticalScroll(rememberScrollState()).height(minimumHeight)
+            val viewport = if (usableHeight < minimumHeight) Modifier.verticalScroll(rememberScrollState()).height(minimumHeight)
             else Modifier.fillMaxHeight()
 
             val durationMs = snapshot.knownDuration()
@@ -206,21 +204,17 @@ internal fun NowPlayingScreen(
 
                 if (split) {
                     Row(
-                        Modifier.fillMaxWidth().weight(1f).padding(bottom = 24.dp),
+                        Modifier.fillMaxWidth().weight(1f).padding(top = if (spacious) 12.dp else 0.dp, bottom = if (spacious) 32.dp else 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(margin),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
-                            Modifier.weight(1f).widthIn(max = 520.dp).heightIn(max = 780.dp).fillMaxHeight(),
+                            Modifier.weight(1f).heightIn(max = 820.dp).fillMaxHeight().padding(horizontal = if (spacious) 12.dp else 0.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (spacious) 14.dp else 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Box(
-                                Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { coordinates ->
-                                    if (stageWidthPx > 0f) {
-                                        val center = coordinates.positionInRoot().x + coordinates.size.width / 2f
-                                        coverCenterRatio = (center / stageWidthPx).coerceIn(0.05f, 0.95f)
-                                    }
-                                },
+                                Modifier.weight(1f).fillMaxWidth(),
                                 contentAlignment = Alignment.Center
                             ) {
                                 WebCoverPane(track, snapshot, appearance.coverCircle, fg, fgMuted)
@@ -248,14 +242,14 @@ internal fun NowPlayingScreen(
                                 playFg = playFg,
                                 fg = fg,
                                 fgMuted = fgMuted,
-                                playSize = 72.dp,
+                                playSize = if (spacious) 68.dp else 54.dp,
                                 immersive = immersiveStage
                             )
                         }
                         Box(
-                            Modifier.weight(1.1f).fillMaxHeight().padding(vertical = 12.dp)
+                            Modifier.weight(1.08f).fillMaxHeight().padding(vertical = 4.dp)
                                 .clip(RoundedCornerShape(28.dp))
-                                .background(if (immersiveStage) Color.Black.copy(alpha = 0.12f) else Color.Transparent)
+                                .background(if (immersiveStage) Color.Black.copy(alpha = 0.18f) else Color.Transparent)
                         ) {
                             key(track.key) {
                                 LyricPage(track, position, model, lyricRequest, document, lyricPrefs) {
@@ -392,6 +386,7 @@ internal fun NowPlayingScreen(
                 PlayerSheet.OPTIONS -> GlassSheet(onDismissRequest = { sheet = null }) {
                     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                         Text(track.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(20.dp))
+                        if (track.provider == Provider.NETEASE) PlayerOption("网易云音乐评论", R.drawable.ic_messages, ApiTopic.DISCOVER) { sheet = PlayerSheet.COMMENTS }
                         PlayerOption("收藏与歌单", R.drawable.ic_heart, ApiTopic.FAVORITES) { sheet = null; actions(track) }
                         PlayerOption("播放音质 · " + playbackQuality(snapshot, track), R.drawable.ic_quality, ApiTopic.QUALITY) { sheet = PlayerSheet.QUALITY }
                         PlayerOption("歌词设置 · " + (document.data?.sourceLabel() ?: "字体与卡拉 OK"), R.drawable.ic_lyrics, ApiTopic.LYRICS) { sheet = PlayerSheet.LYRICS }
@@ -485,8 +480,15 @@ private fun PlayerOption(label: String, icon: Int, topic: ApiTopic, open: () -> 
 private fun playbackQuality(now: NowPlaying, track: Track): String {
     val stream = now.stream?.takeIf { now.ready }
     return if (stream == null) qualityName(now.requested, track.provider)
-    else if (stream.tier == "vivid") "臻音全景声 · 软件双耳"
-    else if (stream.tier == "dolby") if (now.dolby) "杜比全景声" else "杜比全景声 · 软件双耳"
+    else if (stream.tier in setOf("vivid", "dolby")) {
+        val output = when (now.decoder) {
+            "OpenCM stereo" -> "立体声缩混"
+            "OpenCM binaural" -> "软件双耳"
+            null -> "输出待确认"
+            else -> "系统解码"
+        }
+        "${qualityName(stream.tier, stream.source)} · $output"
+    }
     else qualityName(stream.tier, stream.source)
 }
 
@@ -563,7 +565,7 @@ private fun WebCoverPane(
                 Box(Modifier.weight(1f)) { metadata() }
             }
         } else {
-            val artSize = minOf(maxWidth * 0.84f, (maxHeight - 92.dp).coerceAtLeast(120.dp), 420.dp)
+            val artSize = minOf(maxWidth * 0.82f, (maxHeight - 96.dp * LocalDensity.current.fontScale).coerceAtLeast(72.dp), 420.dp)
             Column(
                 Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -701,7 +703,7 @@ private fun WebPlayerDock(
             )
         }
 
-        // Action row (Web .pl-ctrl): Favorite | AddToPlaylist | PlayMode | HeartMode | Chorus/Lyrics | Queue
+        // One play-order control owns both cycling and heart continuation.
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -764,7 +766,10 @@ private fun WebPlayerDock(
                 colors = IconButtonDefaults.iconButtonColors(contentColor = fg.copy(alpha = 0.88f)),
                 modifier = Modifier.size(44.dp).engineFocusRing(CircleShape, ringColor = fg)
             ) {
-                Icon(painterResource(R.drawable.ic_messages), "网易云音乐评论", Modifier.size(22.dp))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(painterResource(R.drawable.ic_messages), "网易云音乐评论", Modifier.size(19.dp))
+                    Text("评论", fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)
+                }
             }
             if (chorusSegments.isNotEmpty()) {
                 val nextChorus = chorusSegments.firstOrNull { it.end > position.value } ?: chorusSegments.first()
@@ -820,6 +825,8 @@ private fun WebPlayerDock(
 
 @Composable
 private fun QualitySheet(now: NowPlaying, track: Track, model: EngineViewModel, close: () -> Unit) {
+    val preference by model.spatialPreference.collectAsStateWithLifecycle()
+    val vivid = Load(track.provider, 0) { track.provider == Provider.NETEASE && model.vividAvailable() }
     GlassSheet(onDismissRequest = close) {
         LazyColumn(Modifier.heightIn(max = 540.dp).selectableGroup(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
@@ -827,13 +834,30 @@ private fun QualitySheet(now: NowPlaying, track: Track, model: EngineViewModel, 
                 Text("所选档位将保存为当前账号的默认音质。切换到不支持该档位的平台时使用自动音质。",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             }
+            if ("dolby" in track.provider.tiers && NativeSpatial.AVAILABLE) item {
+                Column(Modifier.padding(horizontal = 24.dp)) {
+                    Text("空间音频输出", style = MaterialTheme.typography.titleSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SpatialPreference.entries.forEach { mode ->
+                            FilterChip(mode == preference, { model.spatialOutput(mode) }, { Text(mode.label) })
+                        }
+                    }
+                    Text("自动优先使用系统杜比输出，软件解码按耳机或外放切换。",
+                        style = MaterialTheme.typography.bodySmall)
+                    Text("当前 · ${playbackQualityPill(now, track)}", style = MaterialTheme.typography.labelMedium)
+                }
+            }
             items(listOf("auto") + track.provider.tiers) { tier ->
-                val available = (tier != "vivid" || NativeSpatial.AVAILABLE) &&
+                val available = (tier != "vivid" || vivid.data == true) &&
                     (tier != "dolby" || now.dolby || NativeSpatial.AVAILABLE)
                 val selected = now.requested == tier
                 val detail = when {
-                    tier == "vivid" -> if (NativeSpatial.AVAILABLE) "软件双耳渲染 · 首次准备可能较久" else "此设备无可用解码器"
-                    tier == "dolby" && !now.dolby -> if (NativeSpatial.AVAILABLE) "软件双耳渲染" else "当前输出设备不支持"
+                    tier == "vivid" -> when {
+                        vivid.pending -> "正在检查解码资源"
+                        vivid.data == true -> "AV3A 软件渲染 · 首次需准备解码资源"
+                        else -> "设备或服务端解码资源不可用"
+                    }
+                    tier == "dolby" && !now.dolby -> if (NativeSpatial.AVAILABLE) "OpenJOC 软件渲染" else "当前输出设备不支持"
                     tier == "auto" -> "按音源与设备能力选择"
                     selected -> "已选择"
                     else -> ""

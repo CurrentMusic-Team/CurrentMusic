@@ -381,20 +381,32 @@ internal fun PlatformLocation(provider: Provider, home: () -> Unit) {
 internal fun DiscoverPage(provider: Provider, model: EngineViewModel, search: (String) -> Unit,
     open: (CatalogEntry) -> Unit, home: () -> Unit) {
     var retry by remember(provider) { mutableIntStateOf(0) }
+    val listState = rememberLazyListState()
+    var plaza by androidx.compose.runtime.saveable.rememberSaveable(provider) { mutableStateOf(false) }
+    if (plaza) {
+        androidx.activity.compose.BackHandler { plaza = false }
+        PlaylistDirectory(model, open) { plaza = false }
+        return
+    }
     val data = Load(provider, retry) { model.discover(provider) }
     val account by model.account.collectAsStateWithLifecycle()
     val sections = remember(provider) { discoverySections(provider) }
-    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val shell = LocalShellPadding.current
+    var anchorHeight by remember { mutableIntStateOf(0) }
+    val selected by remember(listState, sections) { derivedStateOf {
+        val info = listState.layoutInfo
+        val active = info.visibleItemsInfo.firstOrNull { it.index >= 2 && it.offset + it.size > anchorHeight + 1 }
+        sections.getOrNull((active?.index ?: 2) - 2)?.first
+    } }
     Column(Modifier.fillMaxSize()) {
         PlatformLocation(provider, home)
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = shell.calculateBottomPadding() + 20.dp)) {
             stickyHeader(key = "anchor") {
-                DiscoveryAnchorBar(sections) { key ->
+                DiscoveryAnchorBar(sections, selected, { anchorHeight = it }) { key ->
                     val index = sections.indexOfFirst { it.first == key }
-                    if (index >= 0) scope.launch { listState.animateScrollToItem(index + 2) }
+                    if (index >= 0) scope.launch { listState.animateScrollToItem(index + 2, -anchorHeight) }
                 }
             }
             item(key = "keywords") {
@@ -415,7 +427,7 @@ internal fun DiscoverPage(provider: Provider, model: EngineViewModel, search: (S
                 when (section) {
                     "heart" -> DiscoveryHeartShelf(provider, model, account.user != null)
                     "charts" -> DiscoveryChartsShelf(provider, model, open)
-                    else -> DiscoveryShelf(provider, section, title, model, open)
+                    else -> DiscoveryShelf(provider, section, title, model, open, { plaza = true })
                 }
             }
             item(key = "search") {
@@ -463,6 +475,16 @@ internal fun CatalogSearchResults(query: String, provider: Provider, category: C
 @Composable
 internal fun CatalogDetailPage(entry: CatalogEntry, model: EngineViewModel, actions: (Track) -> Unit,
     login: () -> Unit = {}) {
+    if (entry.provider == Provider.NETEASE && entry.category == Category.PLAYLIST) {
+        if (entry.id.startsWith("mv:")) {
+            VideoDetail(entry, model)
+            return
+        }
+        if (Provider.NETEASE.idPattern.matches(entry.id)) {
+            PublicPlaylistPage(entry, model, actions, login)
+            return
+        }
+    }
     var pageLimit by remember(entry) { mutableIntStateOf(1) }
     var retry by remember { mutableIntStateOf(0) }
     val result = Load(entry to pageLimit, retry) { loadPages(pageLimit) { model.detail(entry, it) } }
@@ -629,7 +651,7 @@ internal fun CoverHeader(
         val action = if (open != null) Modifier.helpClickable(topic, onClick = open) else Modifier
         Row(Modifier.fillMaxWidth().then(action).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Cover(url, 88.dp)
+            Cover(url, 104.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (open != null && description.isNotBlank()) {
                     Text(description, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
@@ -726,7 +748,7 @@ private fun MoreButton(more: () -> Unit) {
 }
 
 @Composable
-private fun LoadNotice(pending: Boolean, error: String?, retry: (() -> Unit)? = null) {
+internal fun LoadNotice(pending: Boolean, error: String?, retry: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (pending) CircularProgressIndicator(Modifier.size(24.dp))

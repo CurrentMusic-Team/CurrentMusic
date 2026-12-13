@@ -30,6 +30,7 @@ internal class EngineViewModel(app: Application) : AndroidViewModel(app) {
     val account = runtime.account
     val catalog = runtime.catalog
     val now = runtime.now
+    fun playbackPosition() = runtime.currentPlaybackPositionMs()
     val audioAnalyzer = runtime.spectrumProcessor
     val chorus = runtime.chorus
     val qq = runtime.qq
@@ -43,6 +44,7 @@ internal class EngineViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshDesktopOverlayPermission() = runtime.refreshDesktopOverlayPermission()
     fun accountClient() = runtime.accountClient()
     fun commentsClient() = runtime.commentsClient()
+    fun musicCatalog() = MusicCatalog(runtime, account.value.revision)
     suspend fun refreshStaffPermissions() = runtime.refreshStaffPermissions()
     suspend fun loginPasskey(context: android.content.Context) = runtime.loginPasskey(context)
     fun sendCode(path: String, key: String, target: String) = runtime.sendCode(path, key, target)
@@ -90,6 +92,9 @@ internal class EngineViewModel(app: Application) : AndroidViewModel(app) {
     fun chooseFrom(track: Track, tracks: List<Track>) = runtime.chooseFrom(track, tracks)
     fun choose(track: Track) = runtime.choose(track)
     fun playbackQueue() = runtime.playbackQueue()
+    val spatialPreference = runtime.spatialPreference
+    fun spatialOutput(value: SpatialPreference) = runtime.spatialOutput(value)
+    suspend fun vividAvailable() = runtime.vividAvailable()
     fun quality(tier: String) = runtime.quality(tier)
     fun pause() = runtime.setPlaying(false)
     fun toggle() = runtime.toggle()

@@ -36,14 +36,14 @@ internal fun PlaylistViewControls(
     changeOrder: (PlaylistViewOrder) -> Unit, count: Int, complete: Boolean
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedTextField(query, changeQuery, label = { Text("筛选已加载曲目 · $count 首") }, singleLine = true,
+        OutlinedTextField(query, changeQuery, label = { Text("搜索歌名、歌手 · $count 首") }, singleLine = true,
             modifier = Modifier.fillMaxWidth())
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             PlaylistViewOrder.entries.forEach { option ->
                 FilterChip(order == option, { changeOrder(option) }, { Text(option.label) })
             }
         }
-        Text(if (complete) "显示排序仅影响此页，歌单原曲序保留" else "筛选与显示排序仅针对已加载曲目，可继续加载更多",
+        Text(if (complete) "显示排序不改写原歌单" else "已载入 $count 首，可继续加载",
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

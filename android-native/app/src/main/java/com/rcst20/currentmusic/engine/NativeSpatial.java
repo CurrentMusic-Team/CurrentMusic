@@ -56,7 +56,11 @@ public final class NativeSpatial {
 
     public static native void initializeAssets(byte[] hyper, byte[] fd, byte[] mcr, byte[] hoa) throws IOException;
 
-    public static native long open(int kind) throws IOException;
+    // Only the music playback service owns the software renderer.
+    static volatile boolean stereo;
+    static volatile boolean softwareJoc;
+
+    public static native long open(int kind, boolean stereo) throws IOException;
 
     public static native byte[] decode(long handle, byte[] input, boolean reset) throws IOException;
 

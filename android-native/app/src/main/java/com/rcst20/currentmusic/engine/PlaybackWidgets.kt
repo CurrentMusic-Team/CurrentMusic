@@ -300,7 +300,7 @@ internal fun MiniPlayer(
     now: NowPlaying, model: EngineViewModel, open: () -> Unit, login: () -> Unit,
     qqAuthorized: Boolean, loggedIn: Boolean, withNavigation: Boolean
 ) {
-    val clock = rememberPlaybackPosition(now)
+    val clock = rememberPlaybackPosition(now, model)
     val track = now.track ?: return
     val queue by model.queueState.collectAsStateWithLifecycle()
     var queueOpen by rememberSaveable { mutableStateOf(false) }

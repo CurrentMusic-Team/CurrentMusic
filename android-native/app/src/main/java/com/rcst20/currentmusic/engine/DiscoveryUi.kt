@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -29,15 +30,24 @@ internal fun discoverySections(provider: Provider): List<Pair<String, String>> =
 }
 
 @Composable
-internal fun DiscoveryAnchorBar(sections: List<Pair<String, String>>, jump: (String) -> Unit) {
+internal fun DiscoveryAnchorBar(sections: List<Pair<String, String>>, selected: String?, measure: (Int) -> Unit, jump: (String) -> Unit) {
     if (sections.size < 2) return
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(selected) {
+        val index = sections.indexOfFirst { it.first == selected }
+        if (index >= 0 && state.layoutInfo.visibleItemsInfo.none { it.index == index && it.offset >= 0 &&
+                it.offset + it.size <= state.layoutInfo.viewportEndOffset }) {
+            state.animateScrollToItem((index - 1).coerceAtLeast(0))
+        }
+    }
     LazyRow(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background),
+        Modifier.fillMaxWidth().onSizeChanged { measure(it.height) }.background(MaterialTheme.colorScheme.background),
+        state = state,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(sections, key = { it.first }) { (key, title) ->
-            FilterChip(false, { jump(key) }, { Text(title, maxLines = 1) },
+            FilterChip(selected == key, { jump(key) }, { Text(title, maxLines = 1) },
                 modifier = Modifier.apiHelp(ApiTopic.DISCOVER))
         }
     }
@@ -68,7 +78,7 @@ internal fun DiscoveryHeartShelf(provider: Provider, model: EngineViewModel, sig
                             hint = "每日推荐暂时为空，可先在播放页长按顺序按钮开启"
                         } else {
                             hint = "种子：${seed.title}"
-                            model.chooseFrom(seed, home.daily)
+                            model.chooseFrom(seed, listOf(seed))
                             model.setHeart(true)
                         }
                     } catch (e: CancellationException) {
@@ -90,13 +100,15 @@ internal fun DiscoveryHeartShelf(provider: Provider, model: EngineViewModel, sig
 @Composable
 internal fun DiscoveryShelf(
     provider: Provider, section: String, title: String, model: EngineViewModel,
-    open: (CatalogEntry) -> Unit
+    open: (CatalogEntry) -> Unit, plaza: () -> Unit = {}
 ) {
     var retry by remember(provider, section) { mutableIntStateOf(0) }
     val result = Load(provider to section, retry) { model.discoverSection(provider, section) }
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            if (section == "playlists" && provider == Provider.NETEASE)
+                TextButton(onClick = plaza) { Text("歌单广场 ›") }
             result.data?.tracks?.takeIf { it.isNotEmpty() }?.let { tracks ->
                 TextButton(onClick = { model.chooseFrom(tracks.first(), tracks) }) { Text("播放全部") }
             }
@@ -127,7 +139,7 @@ internal fun DiscoveryShelf(
             }
             result.data?.entries?.isNotEmpty() == true -> {
                 val entries = result.data!!.entries
-                val displayOnly = section == "private" || section == "mv"
+                val displayOnly = section == "private"
                 if (section == "styles") {
                     FlowRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -138,6 +150,7 @@ internal fun DiscoveryShelf(
                     }
                 } else {
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val heroWidth = (maxWidth * 0.82f).coerceIn(236.dp, 426.dp)
                         val wide = section == "banner" || section == "private" || section == "mv"
                         if (maxWidth >= 680.dp && !wide) {
                             val columns = (maxWidth / 168.dp).toInt().coerceIn(3, 6)
@@ -155,7 +168,7 @@ internal fun DiscoveryShelf(
                             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 items(entries, key = { "${it.category}:${it.id}" }) { entry ->
-                                    DiscoveryCard(entry, Modifier.width(if (wide) 280.dp else 148.dp),
+                                    DiscoveryCard(entry, Modifier.width(if (wide) heroWidth else 148.dp),
                                         if (displayOnly) null else open, wide = wide)
                                 }
                             }
@@ -225,13 +238,13 @@ internal fun DiscoveryChartsShelf(provider: Provider, model: EngineViewModel, op
 }
 
 @Composable
-private fun DiscoveryCard(entry: CatalogEntry, modifier: Modifier, open: ((CatalogEntry) -> Unit)?, wide: Boolean = false) {
+internal fun DiscoveryCard(entry: CatalogEntry, modifier: Modifier, open: ((CatalogEntry) -> Unit)?, wide: Boolean = false) {
     val action = if (open == null) Modifier else Modifier.engineFocusRing(RoundedCornerShape(18.dp))
         .clip(RoundedCornerShape(18.dp)).clickable { open(entry) }
     Column(modifier.then(action).padding(4.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val size = maxWidth
-            Box(Modifier.fillMaxWidth().height(if (wide) size / 2.4f else size).clip(RoundedCornerShape(16.dp))) {
+            Box(Modifier.fillMaxWidth().height(if (wide) size / 2.05f else size).clip(RoundedCornerShape(16.dp))) {
                 Cover(entry.artwork, size, Modifier.align(Alignment.Center))
             }
         }

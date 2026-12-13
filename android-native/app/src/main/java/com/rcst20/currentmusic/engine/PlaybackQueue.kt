@@ -29,11 +29,11 @@ internal data class QueueState(
     val shufflePrevious: Boolean = false, val sleepRemainingMs: Long = 0,
     val sleepFinishCurrent: Boolean = false, val sleepWaiting: Boolean = false,
     val notice: String? = null, val heart: Boolean = false, val heartBusy: Boolean = false,
-    val noticeError: Boolean = false
+    val noticeError: Boolean = false, val beforeCount: Int = 0, val afterCount: Int = 0
 ) {
     val canPrevious get() = tracks.isNotEmpty() && if (mode == PlayMode.SHUFFLE) shufflePrevious
-        else index > 0 || mode != PlayMode.ORDER
-    val canNext get() = tracks.isNotEmpty() && (index < tracks.lastIndex || mode != PlayMode.ORDER)
+        else index > 0 || beforeCount > 0 || mode != PlayMode.ORDER
+    val canNext get() = tracks.isNotEmpty() && (index < tracks.lastIndex || afterCount > 0 || mode != PlayMode.ORDER)
     val sleepLabel get() = when {
         sleepWaiting -> "本曲结束后停止"
         sleepRemainingMs > 0 -> {

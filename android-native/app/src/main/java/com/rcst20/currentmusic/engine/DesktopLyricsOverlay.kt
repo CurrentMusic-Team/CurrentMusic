@@ -23,7 +23,6 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextPaint
-import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -92,6 +91,8 @@ internal class DesktopLyricsOverlay(
     private var lastLoadedUrl: String? = null
     private var coverBitmap: Bitmap? = null
     private val envelope = GlowEnvelope()
+    private val lyricSettings = app.getSharedPreferences("engine_lyrics", Context.MODE_PRIVATE)
+    private val playerSettings = app.getSharedPreferences("engine_style", Context.MODE_PRIVATE)
     private var attachedLocked = false
     private var lastFrameAt = 0L
 
@@ -127,9 +128,16 @@ internal class DesktopLyricsOverlay(
         val metrics = app.resources.displayMetrics
         val density = metrics.density
         val maxY = (metrics.heightPixels - container.height).coerceAtLeast(0)
-        appearance.vertical?.let { params.y = (maxY * it).toInt() }
-        params.alpha = appearance.opacity
-        runCatching { windowManager.updateViewLayout(container, params) }
+        val newY = (appearance.vertical?.let { (maxY * it).toInt() } ?: params.y).coerceIn(0, maxY)
+        val width = min(metrics.widthPixels - (24f * density).toInt(), (480f * density).toInt())
+        val x = params.x.coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
+        if (params.y != newY || params.alpha != appearance.opacity || params.width != width || params.x != x) {
+            params.y = newY
+            params.x = x
+            params.width = width
+            params.alpha = appearance.opacity
+            runCatching { windowManager.updateViewLayout(container, params) }
+        }
     }
 
     private fun ensureAttached(locked: Boolean) {
@@ -200,6 +208,8 @@ internal class DesktopLyricsOverlay(
                     delay(500L)
                     continue
                 }
+                val container = rootView ?: break
+                windowParams?.let { applyGeometry(container, it) }
                 val now = runtime.now.value
                 val lyrics = runtime.currentLyrics.value
                 val reduced = !ValueAnimator.areAnimatorsEnabled()
@@ -212,7 +222,8 @@ internal class DesktopLyricsOverlay(
                     envelope.reset()
                     envelope.activeFactor = if (now.playing) 0.55f else 0f
                 } else {
-                    envelope.advance(dt, 0.75f, now.playing, false, runtime.spectrumProcessor, 1f)
+                    envelope.advance(dt, playerSettings.getFloat("player_glow_sensitivity", 0.75f),
+                        now.playing, false, runtime.spectrumProcessor, playerSettings.getFloat("player_speed", 1f))
                 }
                 refreshSnapshot(now, lyrics)
                 delay(if (active) 33L else 220L)
@@ -228,7 +239,8 @@ internal class DesktopLyricsOverlay(
             return
         }
         val rawPos = runtime.currentPlaybackPositionMs()
-        val pos = rawPos + appearance.offset
+        val pos = rawPos + lyricSettings.getInt("offset.${track.key}", 0) + appearance.offset
+        var cue: LyricLine? = null
         val duration = now.duration.coerceAtLeast(track.durationMs).coerceAtLeast(0L)
         val progress = if (duration > 0L) (rawPos.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
 
@@ -239,9 +251,10 @@ internal class DesktopLyricsOverlay(
             primaryText = "纯音乐，请欣赏"
             secondaryText = "${track.title} · ${track.artist.ifBlank { track.provider.label }}"
         } else if (lines.isNotEmpty()) {
-            val idx = findActiveLine(lines, pos)
+            val idx = activeLyricIndex(lines, pos)
             if (idx >= 0) {
                 val line = lines[idx]
+                cue = line
                 primaryText = line.text.ifBlank { track.title }
                 secondaryText = when {
                     view.showTranslation && line.translation.isNotBlank() -> line.translation
@@ -253,17 +266,7 @@ internal class DesktopLyricsOverlay(
                 secondaryText = lines.first().text.ifBlank { track.artist }
             }
         }
-        view.setSnapshot(primaryText, secondaryText, progress, now.playing, appearance.glow)
-    }
-
-    private fun findActiveLine(lines: List<LyricLine>, timeMs: Long): Int {
-        var lo = 0
-        var hi = lines.size
-        while (lo < hi) {
-            val mid = (lo + hi) ushr 1
-            if (lines[mid].start <= timeMs) lo = mid + 1 else hi = mid
-        }
-        return lo - 1
+        view.setSnapshot(primaryText, secondaryText, progress, now.playing, appearance.glow, cue, pos)
     }
 
     private fun updateCover(rawUrl: String) {
@@ -494,6 +497,11 @@ internal class DesktopLyricsOverlay(
         private val scaledDensity = resources.displayMetrics.scaledDensity
 
         var showTranslation: Boolean = true
+        private var cue: LyricLine? = null
+        private var clock = 0L
+        private var changedAt = 0L
+        private var oldText = ""
+        private var measuredFont = 0f
         private var primaryText: String = ""
         private var secondaryText: String = ""
         private var progressRatio: Float = 0f
@@ -557,7 +565,8 @@ internal class DesktopLyricsOverlay(
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val desiredWidth = MeasureSpec.getSize(widthMeasureSpec)
             val font = appearance.fontSize
-            val desiredHeight = ((font * 2.6f + 30f) * density).toInt().coerceIn((58f * density).toInt(), (104f * density).toInt())
+            measuredFont = font
+            val desiredHeight = (font * scaledDensity * 2.6f + 30f * density).toInt()
             setMeasuredDimension(desiredWidth, desiredHeight)
         }
 
@@ -573,13 +582,71 @@ internal class DesktopLyricsOverlay(
             invalidate()
         }
 
-        fun setSnapshot(primary: String, secondary: String, progress: Float, playing: Boolean, glow: Boolean) {
-            primaryText = primary
-            secondaryText = secondary
+        fun setSnapshot(primary: String, secondary: String, progress: Float, playing: Boolean, glow: Boolean,
+                        line: LyricLine? = null, position: Long = 0L) {
+            if (measuredFont != appearance.fontSize) requestLayout()
+            if (line !== cue || primary != primaryText) {
+                oldText = primaryText
+                changedAt = SystemClock.uptimeMillis()
+            }
+            cue = line
+            clock = position
+            primaryText = primary.replace('\n', ' ')
+            secondaryText = secondary.replace('\n', ' ')
             progressRatio = progress
             isPlaying = playing
             glowEnabled = glow
             invalidate()
+        }
+
+        // Text motion is driven by media time, so pause, seek and line changes stay synchronized.
+        private fun drawCue(canvas: Canvas, text: String, paint: TextPaint, x: Float, y: Float,
+                            width: Float, main: Boolean, motion: Boolean) {
+            val line = cue
+            val overflow = (paint.measureText(text) - width).coerceAtLeast(0f)
+            val elapsed = (clock - (line?.start ?: 0L)).coerceAtLeast(0L)
+            val words = line?.words.orEmpty()
+            val karaoke = main && line != null && words.isNotEmpty() &&
+                lyricSettings.getBoolean(if (line.estimated) "pref.estimated" else "pref.karaoke", true) &&
+                words.joinToString("") { it.text } == text
+            var sung = 0f
+            if (karaoke) {
+                for (word in words) {
+                    if (clock < word.start) break
+                    val fraction = ((clock - word.start).toFloat() / (word.end - word.start).coerceAtLeast(1L)).coerceIn(0f, 1f)
+                    sung += paint.measureText(word.text) * fraction
+                    if (fraction < 1f) break
+                }
+            }
+            val pan = when {
+                !motion || overflow <= 0f -> 0f
+                karaoke -> (sung - width * 0.62f).coerceIn(0f, overflow)
+                else -> {
+                    val duration = overflow * 1000f / (32f * density)
+                    val phase = elapsed.toFloat() % (2f * duration + 2000f)
+                    min(phase - 750f, 2f * duration + 2000f - phase).coerceIn(0f, duration) * overflow / duration
+                }
+            }
+            val left = x - pan
+            val alpha = paint.alpha
+            val fade = if (motion && main) ((SystemClock.uptimeMillis() - changedAt) / 170f).coerceIn(0f, 1f) else 1f
+            canvas.save()
+            canvas.clipRect(x, y + paint.ascent() - density * 3, x + width, y + paint.descent() + density * 2)
+            if (fade < 1f) {
+                paint.alpha = ((1f - fade) * alpha).toInt()
+                canvas.drawText(oldText, x, y - fade * density * 5, paint)
+                postInvalidateOnAnimation()
+            }
+            val baseline = y + (1f - fade) * density * 5
+            paint.alpha = (alpha * fade * if (karaoke) 0.54f else 1f).toInt()
+            canvas.drawText(text, left, baseline, paint)
+            if (karaoke && sung > pan) {
+                canvas.clipRect(left, 0f, left + sung, height.toFloat())
+                paint.alpha = (alpha * fade).toInt()
+                canvas.drawText(text, left, baseline, paint)
+            }
+            paint.alpha = alpha
+            canvas.restore()
         }
 
         fun isCoverTap(x: Float, y: Float): Boolean = coverRect.contains(x, y)
@@ -646,16 +713,14 @@ internal class DesktopLyricsOverlay(
             val spectrumLeft = spectrumRight - spectrumWidth
             val textRight = spectrumLeft - gap
             val availableWidth = (textRight - textLeft).coerceAtLeast(24f * density)
-            val mainLine = TextUtils.ellipsize(primaryText.ifBlank { "OpenCM" }, primaryPaint, availableWidth,
-                TextUtils.TruncateAt.END).toString()
-            val subLine = TextUtils.ellipsize(secondaryText, secondaryPaint, availableWidth,
-                TextUtils.TruncateAt.END).toString()
-            val hasSub = subLine.isNotBlank()
+            val motion = ValueAnimator.areAnimatorsEnabled()
+            val hasSub = secondaryText.isNotBlank()
             val lineHeight = primaryPaint.textSize * 1.24f
             val blockHeight = if (hasSub) lineHeight + secondaryPaint.textSize * 1.3f else lineHeight
             val primaryY = h / 2f - blockHeight / 2f + primaryPaint.textSize * 0.88f
-            canvas.drawText(mainLine, textLeft, primaryY, primaryPaint)
-            if (hasSub) canvas.drawText(subLine, textLeft, primaryY + secondaryPaint.textSize * 1.32f, secondaryPaint)
+            drawCue(canvas, primaryText.ifBlank { "OpenCT" }, primaryPaint, textLeft, primaryY, availableWidth, true, motion)
+            if (hasSub) drawCue(canvas, secondaryText, secondaryPaint, textLeft,
+                primaryY + secondaryPaint.textSize * 1.32f, availableWidth, false, motion)
 
             val progressHeight = 3f * density
             val progressTop = h - 12f * density
@@ -712,7 +777,7 @@ internal class DesktopLyricsOverlay(
                 ((0.06f + envelope.glowLuma * 0.26f + envelope.mid * 0.10f) * strength * active).coerceIn(0f, 0.5f))
             // 2. Polar spectrum aura from the same smoothed bands as the player page.
             if (envelope.loudness > 0.01f || envelope.subBass > 0.01f || envelope.glowLuma > 0.01f) {
-                val maxPolarR = envelope.outerPolar(centerX, centerY, minDim, 0.5f, angle)
+                val maxPolarR = envelope.outerPolar(centerX, centerY, minDim, playerSettings.getFloat("player_glow_amplitude", 0.5f), angle)
                 polarPath.reset()
                 buildClosedCatmullRomNative(envelope.polarX, envelope.polarY, POLAR_POINTS, polarPath)
                 glowPaint.shader = RadialGradient(centerX, centerY, maxPolarR.coerceAtLeast(1f),

@@ -99,7 +99,15 @@ private enum class LibrarySource(val label: String) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, open: (CloudPlaylist) -> Unit,
-    home: () -> Unit, onBind: (Provider) -> Unit, actions: (Track, String) -> Unit) {
+    home: () -> Unit, onBind: (Provider) -> Unit, openCatalog: (CatalogEntry) -> Unit, actions: (Track, String) -> Unit) {
+    var plaza by rememberSaveable { mutableStateOf(false) }
+    if (plaza) {
+        androidx.activity.compose.BackHandler { plaza = false }
+        Box(Modifier.fillMaxSize().padding(top = LocalShellPadding.current.calculateTopPadding())) {
+            PlaylistDirectory(model, openCatalog) { plaza = false }
+        }
+        return
+    }
     var sharedOpen by remember { mutableStateOf(false) }
     if (sharedOpen) SharedPlaylistDialog({ sharedOpen = false }) { sharedOpen = false; open(it) }
     val shell = LocalShellPadding.current
@@ -108,6 +116,7 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
             GlassPanel(Modifier.fillMaxWidth()) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(painterResource(R.drawable.ic_library), null, tint = MaterialTheme.colorScheme.primary)
+                    TextButton(onClick = { plaza = true }) { Text("浏览网易云歌单广场") }
                     Text("登录后查看账号中的歌单和收藏。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Button(onClick = login, modifier = Modifier.apiHelp(ApiTopic.LOGIN)) { ActionLabel(R.drawable.ic_login, "登录") }
                     TextButton(onClick = { sharedOpen = true }, modifier = Modifier.apiHelp(ApiTopic.SHARE_PLAYLIST)) { ActionLabel(R.drawable.ic_link, "打开分享歌单") }
@@ -161,11 +170,16 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
         val tracks = if (favorites && effectiveSource != null) libraryPages(key to revision, Track::key) { offset ->
             client.favorites(provider, requireNotNull(effectiveSource), offset)
         } else null
+        LaunchedEffect(lists, playlistQuery.isNotBlank(), lists?.next, lists?.busy, lists?.error) {
+            if (lists != null && playlistQuery.isNotBlank() && !lists.busy && lists.error == null) lists.more()
+        }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = shellContentPadding(extraTop = 4.dp, extraBottom = 24.dp)) {
             item {
                 GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (catalog.provider == Provider.NETEASE)
+                                FilterChip(false, { plaza = true }, { Text("歌单广场") })
                             FilterChip(!favorites, { favorites = false }, { ActionLabel(R.drawable.ic_library, "我的歌单") },
                                 modifier = Modifier.apiHelp(ApiTopic.LIBRARY))
                             FilterChip(favorites, { favorites = true }, { ActionLabel(R.drawable.ic_heart, "我喜欢") },
@@ -219,7 +233,7 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
             }
             lists?.let { pages ->
                 item(key = "playlist-filter") {
-                    OutlinedTextField(playlistQuery, { playlistQuery = it }, label = { Text("搜索已加载歌单") },
+                    OutlinedTextField(playlistQuery, { playlistQuery = it }, label = { Text("搜索我的歌单") },
                         singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
                 }
                 val visibleLists = pages.rows.filter {

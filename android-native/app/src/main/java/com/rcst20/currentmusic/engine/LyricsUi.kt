@@ -4,8 +4,6 @@ import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -46,10 +44,10 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 
 /** Lyrics are normalized in start-time order. Equal starts select the last line. */
-private fun activeLyricIndex(lines: List<LyricLine>, time: Long): Int {
+internal fun activeLyricIndex(lines: List<LyricLine>, time: Long): Int {
     var low = 0
     var high = lines.size
     while (low < high) {
@@ -143,6 +141,7 @@ internal fun LyricPage(
     openSettings: (() -> Unit)? = null
 ) {
     val topic = if (track.provider == Provider.BILIBILI) ApiTopic.BILIBILI_LYRICS else ApiTopic.LYRICS
+    val lyricContext = LocalContext.current
     val offset = request.offset
     var internalSettings by remember { mutableStateOf(false) }
     var shareLine by remember(track.key) { mutableStateOf<Int?>(null) }
@@ -223,21 +222,36 @@ internal fun LyricPage(
             val verticalPad = if (lines.isEmpty() || viewportHeightPx <= 0) 16.dp
             else with(density) { (viewportHeightPx / 2f).toDp() }
             val reduced = LocalReducedMotion.current
-            LaunchedEffect(current, follow, viewportHeightPx, lines, hasTimestamps, prefs.size, prefs.lang, reduced) {
-                if (!hasTimestamps || !follow || current < 0 || viewportHeightPx <= 0) return@LaunchedEffect
-                // Centre by the measured pixel distance instead of an estimated half line height, so a
-                // restarted effect is idempotent and never scrolls twice for the same line.
-                var target = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.index == current }
-                if (target == null) {
-                    scroll.scrollToItem(current)
-                    target = snapshotFlow { scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.index == current } }
-                        .first { it != null }
-                }
-                val item = target ?: return@LaunchedEffect
-                val delta = item.offset + item.size / 2f - viewportHeightPx / 2f
-                if (kotlin.math.abs(delta) > 1f) {
-                    if (reduced) scroll.scrollBy(delta)
-                    else scroll.animateScrollBy(delta, EngineMotion.decelTween(EngineMotion.DurationStandard, false))
+            // LazyList offsets include negative before-content padding. Keep measurements
+            // and the visible midpoint in the same coordinate system, including after resize.
+            LaunchedEffect(follow, viewportHeightPx, lines, hasTimestamps, prefs.size, prefs.lang, reduced, offset, clock) {
+                if (!hasTimestamps || !follow || viewportHeightPx <= 0 || lines.isEmpty()) return@LaunchedEffect
+                snapshotFlow { current }.collectLatest { index ->
+                    if (index !in lines.indices || !follow) return@collectLatest
+                    withFrameNanos { }
+                    if (scroll.layoutInfo.visibleItemsInfo.none { it.index == index }) {
+                        // With half a viewport of top padding this puts a distant cue near centre.
+                        scroll.scrollToItem(index)
+                    }
+                    var last = withFrameNanos { it }
+                    scroll.scroll {
+                        // Re-target from the current measured position. No competing scroll animations.
+                        var stableFrames = 0
+                        while (follow && current == index && stableFrames < 2) {
+                            val frame = withFrameNanos { it }
+                            val layout = scroll.layoutInfo
+                            val row = layout.visibleItemsInfo.firstOrNull { it.index == index } ?: break
+                            val delta = row.offset + row.size * 0.5f -
+                                (layout.viewportStartOffset + layout.viewportEndOffset) * 0.5f
+                            val ms = ((frame - last) * 1e-6f).coerceIn(1f, 50f)
+                            last = frame
+                            if (kotlin.math.abs(delta) <= 1f) { stableFrames++; continue }
+                            stableFrames = 0
+                            val step = if (reduced || kotlin.math.abs(delta) <= 2f) delta
+                                else delta * (1f - kotlin.math.exp(-ms / 72f))
+                            if (kotlin.math.abs(scrollBy(step)) < 0.01f) break
+                        }
+                    }
                 }
             }
             LazyColumn(
@@ -324,9 +338,10 @@ internal fun LyricPage(
                                     return@combinedClickable
                                 }
                                 val now = model.now.value
-                                if (now.track?.key == track.key && now.connected && now.knownDuration() > 0 &&
-                                    model.seek((line.start - offset).coerceAtLeast(0))) {
+                                if (now.track?.key == track.key && model.seek((line.start - offset).coerceAtLeast(0))) {
                                     follow = true
+                                } else {
+                                    android.widget.Toast.makeText(lyricContext, "当前音轨暂不能跳转", android.widget.Toast.LENGTH_SHORT).show()
                                 }
                             }
                         )
@@ -568,7 +583,7 @@ private fun LyricText(
         textAlign = TextAlign.Center,
         shadow = if (active) Shadow(color = fg.copy(alpha = 0.28f), blurRadius = 14f) else null
     )
-    if (usesKaraoke) {
+    if (usesKaraoke && line.words.joinToString("") { it.text } == text) {
         val time = clock.value + offset
         val annotated = buildAnnotatedString {
             for (word in line.words) {

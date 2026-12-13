@@ -206,13 +206,13 @@ internal class BrowseApi(private val api: EngineApi) {
                 else CatalogEntry(provider, kind, id, row.value("typeTitle").ifBlank { "精选推荐" },
                     httpsArtwork(row.value("imageUrl")), "网易云音乐")
             }.distinctBy { it.category to it.id })
-            // Display-only shelves: the app has no MV page and private content has no stable in-app route.
+            // Only the private-content shelf lacks a stable detail route.
             "private", "mv" -> DiscoverySection(entries = result.rows(if (key == "mv") "data" else "result")
                 .mapNotNull { row ->
                     val id = row.value("id")
                     val name = row.value("name").ifBlank { row.value("title") }
                     if (!id.matches(Regex("[1-9][0-9]{0,18}")) || name.isBlank()) null
-                    else CatalogEntry(provider, Category.PLAYLIST, "display:$key:$id", name,
+                    else CatalogEntry(provider, Category.PLAYLIST, if (key == "mv") "mv:$id" else "display:$key:$id", name,
                         httpsArtwork(row.value("sPicUrl").ifBlank { row.value("picUrl") }.ifBlank { row.value("cover") }),
                         row.value("copywriter").ifBlank { row.value("artistName") })
                 }.distinctBy { it.id })
@@ -601,7 +601,12 @@ internal class BrowseApi(private val api: EngineApi) {
             val id = row.value("id").ifBlank { row.value("mid") }
             val name = row.value("name").ifBlank { row.value("title") }
             if (!id.matches(Regex("[a-zA-Z0-9_:-]{1,160}")) || name.isBlank()) null
-            else CatalogEntry(provider, kind, id, name, httpsArtwork(artwork(row)), row.value("description"))
+            else CatalogEntry(provider, kind, id, name, httpsArtwork(artwork(row)), when {
+                kind == Category.PLAYLIST && row.has("trackCount") ->
+                    "${row.optInt("trackCount")} 首 · ${row.optLong("playCount")} 次播放"
+                kind == Category.ALBUM -> row.optJSONObject("artist")?.value("name").orEmpty()
+                else -> row.value("description")
+            })
         }.distinctBy { it.id }
 
     private fun artwork(row: JSONObject): String = listOf("artwork", "pic", "picUrl", "cover", "coverImgUrl", "img1v1Url", "picurl", "logo")

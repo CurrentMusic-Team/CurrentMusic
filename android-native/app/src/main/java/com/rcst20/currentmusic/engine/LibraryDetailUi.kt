@@ -47,6 +47,11 @@ internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, ac
     val now by model.now.collectAsStateWithLifecycle()
     var filter by remember(playlist.id) { mutableStateOf("") }
     var viewOrder by remember(playlist.id) { mutableStateOf(PlaylistViewOrder.ORIGINAL) }
+    val scroll = rememberLazyListState()
+    var target by remember(playlist.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(pages, filter.isNotBlank(), viewOrder, target, pages.next, pages.busy, pages.error) {
+        if (!pages.busy && pages.error == null && (filter.isNotBlank() || viewOrder != PlaylistViewOrder.ORIGINAL || target != null)) pages.more()
+    }
     val visibleRows = remember(pages.rows, filter, viewOrder) { presentPlaylist(pages.rows, filter, viewOrder) }
     val refresh = { selected = emptySet(); selecting = false; preparation.reset(); pages.refresh() }
     val saved: (CloudPlaylist) -> Unit = { result ->
@@ -62,12 +67,17 @@ internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, ac
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = { if (account.user == null) login() else preparation.run {
                     val complete = client.allTracks(details)
-                    if (complete.tracks.items.isNotEmpty()) model.chooseFrom(complete.tracks.items.first(), complete.tracks.items)
-                    if (complete.tracks.items.isEmpty()) "歌单暂无曲目" else null
+                    val ordered = presentPlaylist(complete.tracks.items, filter, viewOrder)
+                    if (ordered.isNotEmpty()) model.chooseFrom(ordered.first(), ordered)
+                    if (ordered.isEmpty()) "暂无匹配曲目" else null
                 } }, enabled = ready && pages.rows.isNotEmpty(), modifier = Modifier.apiHelp(ApiTopic.PLAYBACK)) {
                     ActionLabel(if (account.user == null) R.drawable.ic_login else R.drawable.ic_play,
-                        if (account.user == null) "登录后播放" else "播放全部")
+                        if (account.user == null) "登录后播放" else if (filter.isBlank()) "播放全部" else "播放筛选结果")
                 }
+                if (now.track != null) TextButton(onClick = {
+                    filter = ""
+                    target = now.track?.key
+                }) { Text("定位当前") }
                 TextButton(onClick = refresh, enabled = !pages.busy && !preparation.busy,
                     modifier = Modifier.apiHelp(ApiTopic.PLAYLIST_DETAIL)) { ActionLabel(R.drawable.ic_refresh, "刷新") }
                 if (details.canEdit) {
@@ -98,6 +108,15 @@ internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, ac
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wideSplit = maxWidth >= 680.dp
+        LaunchedEffect(target, visibleRows, pages.busy, pages.next) {
+            val key = target ?: return@LaunchedEffect
+            val index = visibleRows.indexOfFirst { it.key == key }
+            if (index >= 0) {
+                val offset = (if (wideSplit) 0 else 2) + (if (selecting) 1 else 0)
+                scroll.animateScrollToItem(index + offset)
+                target = null
+            } else if (pages.next == null && !pages.busy) target = null
+        }
         if (wideSplit) {
             val leftWidth = minOf(maxWidth * 0.40f, 360.dp)
             Row(Modifier.fillMaxSize()) {
@@ -113,7 +132,7 @@ internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, ac
                     actionControls(Modifier.padding(horizontal = 16.dp))
                 }
                 LazyColumn(
-                    Modifier.weight(1f).fillMaxHeight(),
+                    Modifier.weight(1f).fillMaxHeight(), state = scroll,
                     contentPadding = PaddingValues(top = shell.calculateTopPadding() + 6.dp, bottom = shell.calculateBottomPadding() + 24.dp)
                 ) {
                     if (selecting && details.canEdit) item {
@@ -155,7 +174,7 @@ internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, ac
                 }
             }
         } else {
-            val listState = rememberLazyListState()
+            val listState = scroll
             val headerScrollPx by remember(listState) {
                 derivedStateOf {
                     if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else 600f
@@ -182,7 +201,7 @@ internal fun CloudDetailPage(playlist: CloudPlaylist, model: EngineViewModel, ac
                         CoverHeader(details.name, details.description.ifBlank { details.sourceLabel }, details.cover)
                     }
                 }
-                stickyHeader(key = "actions") {
+                item(key = "actions") {
                     Column(
                         Modifier
                             .fillMaxWidth()

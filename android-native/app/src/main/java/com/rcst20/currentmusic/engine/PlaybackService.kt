@@ -115,9 +115,10 @@ class PlaybackService : MediaSessionService() {
                 eventListener: androidx.media3.exoplayer.audio.AudioRendererEventListener,
                 out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>
             ) {
+                // Claim AV3A and software JOC before a platform E-AC3 compatibility decoder can downmix them.
+                if (NativeSpatial.AVAILABLE) out.add(SpatialAudioRenderer(context, eventHandler, eventListener, audioSink))
                 super.buildAudioRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
                     audioSink, eventHandler, eventListener, out)
-                if (NativeSpatial.AVAILABLE) out.add(SpatialAudioRenderer(context, eventHandler, eventListener, audioSink))
             }
             override fun buildAudioSink(
                 context: Context,
@@ -147,6 +148,17 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onAudioDecoderInitialized(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long
+            ) {
+                val timeline = eventTime.timeline
+                if (eventTime.windowIndex !in 0 until timeline.windowCount) return
+                val item = timeline.getWindow(eventTime.windowIndex, androidx.media3.common.Timeline.Window()).mediaItem
+                runtime.audioDecoder(item.mediaId, decoderName)
+            }
+        })
         val intent = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val controls = QueueSessionPlayer(player, runtime)

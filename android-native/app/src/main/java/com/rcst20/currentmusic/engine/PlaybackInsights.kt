@@ -1,6 +1,5 @@
 package com.rcst20.currentmusic.engine
 
-import android.os.SystemClock
 import androidx.compose.runtime.*
 
 internal data class ChorusSegment(val start: Long, val end: Long)
@@ -21,18 +20,13 @@ internal fun List<ChorusSegment>.within(duration: Long): List<ChorusSegment> {
 
 /** Only the progress slider and the active lyric consume this clock. */
 @Composable
-internal fun rememberPlaybackPosition(now: NowPlaying): State<Long> {
+internal fun rememberPlaybackPosition(now: NowPlaying, model: EngineViewModel): State<Long> {
     val position = remember(now.generation) { mutableLongStateOf(now.position) }
-    LaunchedEffect(now.generation, now.position, now.duration, now.playing, now.ready, now.loading) {
-        position.longValue = now.position
+    LaunchedEffect(now.generation, now.position, now.playing, now.ready, now.loading) {
+        position.longValue = model.playbackPosition()
         if (now.playing && now.ready && !now.loading) {
-            val anchor = SystemClock.elapsedRealtime()
-            val duration = now.knownDuration()
-            while (duration <= 0 || position.longValue < duration) {
-                withFrameNanos {
-                    val projected = now.position + SystemClock.elapsedRealtime() - anchor
-                    position.longValue = if (duration > 0) minOf(projected, duration) else projected
-                }
+            while (true) withFrameNanos {
+                position.longValue = model.playbackPosition()
             }
         }
     }

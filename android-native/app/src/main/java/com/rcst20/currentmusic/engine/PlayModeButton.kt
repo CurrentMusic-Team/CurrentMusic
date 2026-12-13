@@ -1,5 +1,6 @@
 package com.rcst20.currentmusic.engine
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.combinedClickable
@@ -41,14 +42,16 @@ internal fun PlayModeButton(
     }
     val iconSize = if (!label && !showHeartOnIcon) 22.dp else 24.dp
     val boxSize = if (!label && !showHeartOnIcon) 44.dp else 48.dp
-    Row(Modifier.heightIn(min = boxSize).clip(CircleShape).combinedClickable(
+    Row(Modifier.heightIn(min = boxSize).clip(CircleShape)
+        .then(if (heartIcon) Modifier.background(Color(0xFFFF5E7E).copy(alpha = 0.14f)) else Modifier)
+        .combinedClickable(
         role = Role.Button, onClick = model::cycleMode,
         onLongClickLabel = "切换心动模式",
-        onLongClick = { if (!state.heartBusy) model.setHeart(!state.heart) })
+        onLongClick = { model.setHeart(!state.heart) })
         .semantics {
             contentDescription = "$title，长按切换心动模式"
             customActions = listOf(CustomAccessibilityAction("切换心动模式") {
-                if (!state.heartBusy) model.setHeart(!state.heart); true
+                model.setHeart(!state.heart); true
             }, CustomAccessibilityAction("选择播放顺序") { menu = true; true },
                 CustomAccessibilityAction("如何调用它？") { context.openApiDocs(ApiTopic.HEART); true })
         }.padding(horizontal = if (label) 12.dp else 0.dp),

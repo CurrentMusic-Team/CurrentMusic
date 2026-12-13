@@ -1,6 +1,6 @@
 # OpenCM 原生空间音频
 
-生产 CI 将解码库编译为 ARM64、ARMv7、x86_64 和 x86 的 JNI 库（16 KB ELF 页对齐），交给 Media3 扩展音频 renderer 输出 PCM16。平台支持的杜比路径优先，软件路径使用双耳虚拟化；软件渲染不代表 Dolby 认证或原生渲染器的等价效果。
+生产 CI 将解码库编译为 ARM64、ARMv7、x86_64 和 x86 的 JNI 库（16 KB ELF 页对齐），交给 Media3 扩展音频 renderer 输出 PCM16。自动模式优先使用平台支持的杜比路径，软件路径根据设备选择双耳虚拟化或立体声缩混，亦可手动指定；软件渲染不代表 Dolby 认证或原生渲染器的等价效果。
 
 - HRTF 数据经固定 SHA-256 校验后作为 APK 共享资源保存一份，由各 ABI 按需加载；不会在四种原生库中重复嵌入。
 - OpenJOC：Apache-2.0，锁定 `eb8b5f5bd6f2701ba79cb5797ffd9f32c3c7f279`。

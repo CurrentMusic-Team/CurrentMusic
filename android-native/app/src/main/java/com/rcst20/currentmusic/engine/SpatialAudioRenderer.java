@@ -45,8 +45,7 @@ public final class SpatialAudioRenderer extends DecoderAudioRenderer<SpatialAudi
         if (!NativeSpatial.AVAILABLE) return C.FORMAT_UNSUPPORTED_TYPE;
         String mime = format.sampleMimeType;
         boolean supported = NativeSpatial.AV3A_MIME.equals(mime)
-                || MimeTypes.AUDIO_E_AC3_JOC.equals(mime)
-                || MimeTypes.AUDIO_E_AC3.equals(mime);
+                || (NativeSpatial.softwareJoc && MimeTypes.AUDIO_E_AC3_JOC.equals(mime));
         if (!supported) return C.FORMAT_UNSUPPORTED_TYPE;
         if (format.cryptoType != C.CRYPTO_TYPE_NONE) return C.FORMAT_UNSUPPORTED_DRM;
         int sampleRate = format.sampleRate > 0 ? format.sampleRate : 48_000;
@@ -74,6 +73,7 @@ public final class SpatialAudioRenderer extends DecoderAudioRenderer<SpatialAudi
             extends SimpleDecoder<DecoderInputBuffer, SimpleDecoderOutputBuffer, SpatialException> {
         final int sampleRate;
         private long handle;
+        private final boolean stereo = NativeSpatial.stereo;
 
         SpatialDecoder(Format format, Context context) throws SpatialException {
             super(new DecoderInputBuffer[8], new SimpleDecoderOutputBuffer[8]);
@@ -81,8 +81,8 @@ public final class SpatialAudioRenderer extends DecoderAudioRenderer<SpatialAudi
             try {
                 int kind = NativeSpatial.AV3A_MIME.equals(format.sampleMimeType)
                         ? NativeSpatial.KIND_AV3A : NativeSpatial.KIND_JOC;
-                if (kind == NativeSpatial.KIND_JOC) NativeSpatial.ensureHrtf(context);
-                handle = NativeSpatial.open(kind);
+                if (!stereo && kind == NativeSpatial.KIND_JOC) NativeSpatial.ensureHrtf(context);
+                handle = NativeSpatial.open(kind, stereo);
             } catch (Exception error) {
                 release();
                 throw new SpatialException(error);
@@ -93,7 +93,7 @@ public final class SpatialAudioRenderer extends DecoderAudioRenderer<SpatialAudi
 
         @Override
         public String getName() {
-            return "OpenCM spatial decoder";
+            return stereo ? "OpenCM stereo" : "OpenCM binaural";
         }
 
         @Override

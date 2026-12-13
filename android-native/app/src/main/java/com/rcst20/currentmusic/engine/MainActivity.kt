@@ -399,7 +399,7 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
                                             }
                                         }
                                         target.key == "tab:LIBRARY" -> libraryState.SaveableStateProvider("library-${account.user?.id ?: 0}") {
-                                            CloudPage(account.user, model, login, { playlist = it }, home = openHome, onBind = {
+                                            CloudPage(account.user, model, login, { playlist = it }, home = openHome, openCatalog = { entry = it }, onBind = {
                                                 binding = it
                                                 route = Subpage.PLATFORM
                                             }, actions = { track, source ->
@@ -420,6 +420,7 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
                             }
 
                             val title = when {
+                                entry?.id?.startsWith("mv:") == true -> "MV 详情"
                                 entry != null -> entry?.category?.label.orEmpty()
                                 playlist != null -> if (playlist?.sharedView == true) "分享歌单" else "歌单"
                                 route == Subpage.SEARCH -> "搜索"

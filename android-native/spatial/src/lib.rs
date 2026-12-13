@@ -14,12 +14,22 @@ enum Decoder {
     Av3a { decoder: Option<BuiltinDecoder>, renderer: Option<SpatialRenderer>, pcm: Vec<f32> },
     Joc(OpenJocSession),
 }
-fn new_decoder(kind: jint) -> Result<Decoder, String> {
+struct Handle {
+    kind: jint,
+    stereo: bool,
+    decoder: Decoder,
+}
+fn new_decoder(kind: jint, stereo: bool) -> Result<Decoder, String> {
     match kind {
         1 => {
             if !avs3a::runtime_assets_ready() { return Err("臻音资源尚未就绪".into()); }
             Ok(Decoder::Av3a { decoder: None, renderer: None, pcm: Vec::new() })
         },
+        2 if stereo => OpenJocSession::new(OpenJocConfig {
+            render_mode: RenderMode::Stereo,
+            speaker_layout: "2.0".into(),
+            ..Default::default()
+        }).map(Decoder::Joc).map_err(|e| e.to_string()),
         2 => OpenJocSession::new_with_hrtf_asset(OpenJocConfig {
             render_mode: RenderMode::Binaural,
             speaker_layout: "7.1.4".into(),
@@ -66,9 +76,10 @@ pub extern "system" fn Java_com_rcst20_currentmusic_engine_NativeSpatial_initial
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_rcst20_currentmusic_engine_NativeSpatial_open(mut env: JNIEnv, _: JClass, kind: jint) -> jlong {
-    match catch_unwind(AssertUnwindSafe(|| new_decoder(kind))) {
-        Ok(Ok(decoder)) => Box::into_raw(Box::new(decoder)) as jlong,
+pub extern "system" fn Java_com_rcst20_currentmusic_engine_NativeSpatial_open(mut env: JNIEnv, _: JClass, kind: jint, stereo: jni::sys::jboolean) -> jlong {
+    let stereo = stereo != 0;
+    match catch_unwind(AssertUnwindSafe(|| new_decoder(kind, stereo))) {
+        Ok(Ok(decoder)) => Box::into_raw(Box::new(Handle { kind, stereo, decoder })) as jlong,
         Ok(Err(e)) => { fail(&mut env, e); 0 },
         Err(_) => { fail(&mut env, "空间解码器初始化失败"); 0 },
     }
@@ -83,14 +94,15 @@ pub extern "system" fn Java_com_rcst20_currentmusic_engine_NativeSpatial_decode(
         let input = env.convert_byte_array(bytes).map_err(|e| e.to_string())?;
         if input.len() > 1024 * 1024 { return Err("压缩音频帧过大".into()); }
         // The Java SimpleDecoder owns this handle and serializes decode/reset/release.
-        let state = unsafe { &mut *(handle as *mut Decoder) };
-        if reset != 0 { *state = new_decoder(if matches!(state, Decoder::Av3a { .. }) { 1 } else { 2 })?; }
-        match state {
+        let state = unsafe { &mut *(handle as *mut Handle) };
+        if reset != 0 { state.decoder = new_decoder(state.kind, state.stereo)?; }
+        let mode = if state.stereo { renderer::RenderMode::Stereo } else { renderer::RenderMode::Binaural };
+        match &mut state.decoder {
             Decoder::Av3a { decoder, renderer, pcm } => {
                 let frame = parse_sample(&input, 0).map_err(|e| e.to_string())?;
                 if decoder.is_none() {
                     let dec = BuiltinDecoder::configure(frame.header()).map_err(|e| e.to_string())?;
-                    *renderer = Some(SpatialRenderer::new(renderer::RenderMode::Binaural, dec.config().sample_rate));
+                    *renderer = Some(SpatialRenderer::new(mode, dec.config().sample_rate));
                     *decoder = Some(dec);
                 }
                 let dec = decoder.as_mut().ok_or("臻音解码器未初始化")?;
@@ -106,7 +118,7 @@ pub extern "system" fn Java_com_rcst20_currentmusic_engine_NativeSpatial_decode(
                     .map_err(|e| e.to_string())?;
                 let mut samples = Vec::new();
                 while let Some(frame) = session.receive_frame() {
-                    if frame.channel_count != 2 { return Err("双耳解码返回了异常声道数".into()); }
+                    if frame.channel_count != 2 { return Err("空间解码返回了异常声道数".into()); }
                     samples.extend_from_slice(&frame.interleaved_f32);
                 }
                 Ok(pcm16(&samples))
@@ -124,7 +136,7 @@ pub extern "system" fn Java_com_rcst20_currentmusic_engine_NativeSpatial_decode(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_rcst20_currentmusic_engine_NativeSpatial_close(_: JNIEnv, _: JClass, handle: jlong) {
-    if handle != 0 { unsafe { drop(Box::from_raw(handle as *mut Decoder)); } }
+    if handle != 0 { unsafe { drop(Box::from_raw(handle as *mut Handle)); } }
 }
 
 /// Convert MP4 sample tables into a seekable packet stream. PCM remains streamed by Media3.

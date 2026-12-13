@@ -58,7 +58,7 @@ internal fun DesktopLyricsSettingsSheet(model: EngineViewModel, close: () -> Uni
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text("桌面歌词", style = MaterialTheme.typography.titleLarge)
-            Text("灵动岛样式 · 独立于播放页歌词设置", style = MaterialTheme.typography.bodySmall,
+            Text("同步播放页逐字时间轴与单曲偏移，外观可独立调节", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("字号 · ${font.roundToInt()}")
             Slider(font, { font = it; prefs.fontSize = it }, valueRange = 12f..24f)
@@ -82,7 +82,7 @@ internal fun DesktopLyricsSettingsSheet(model: EngineViewModel, close: () -> Uni
                 Text("辉光强度 · ${(strength * 100).roundToInt()}%")
                 Slider(strength, { strength = it; prefs.glowStrength = it }, valueRange = 0.1f..1f)
             }
-            Text("歌词偏移 · ${offset.roundToInt()} ms")
+            Text("桌面附加偏移 · ${offset.roundToInt()} ms")
             Slider(offset, { offset = it; prefs.offset = it.roundToInt() }, valueRange = -30_000f..30_000f)
             TextButton(onClick = { offset = 0f; prefs.offset = 0 }) { Text("重置偏移") }
             Text("暂停后辉光自然衰减；关闭屏幕或减弱动态效果时停止动态绘制。",

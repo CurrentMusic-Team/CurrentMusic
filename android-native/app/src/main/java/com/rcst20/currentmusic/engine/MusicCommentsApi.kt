@@ -50,7 +50,7 @@ internal class MusicCommentsApi(private val runtime: EngineRuntime, private val 
                 )
             },
             total = data.optInt("total"), more = data.optBoolean("more"),
-            cursor = data.value("nextCursor").takeIf(String::isNotBlank), me = data.value("meUid")
+            cursor = data.value("nextCursor").takeIf(String::isNotBlank), me = data.value("meUid").takeIf(COMMENT_ID::matches).orEmpty()
         )
     }
 
