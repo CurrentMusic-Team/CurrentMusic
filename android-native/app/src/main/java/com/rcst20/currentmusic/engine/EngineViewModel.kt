@@ -94,6 +94,9 @@ internal class EngineViewModel(app: Application) : AndroidViewModel(app) {
     fun playbackQueue() = runtime.playbackQueue()
     val spatialPreference = runtime.spatialPreference
     fun spatialOutput(value: SpatialPreference) = runtime.spatialOutput(value)
+    suspend fun dolbyListed(track: Track) = runtime.dolbyListed(track)
+    suspend fun dolbyVersions(track: Track) = runtime.dolbyVersions(track)
+    fun playDolbyVersion(original: Track, version: Track) = runtime.playDolbyVersion(original, version)
     suspend fun vividAvailable() = runtime.vividAvailable()
     fun quality(tier: String) = runtime.quality(tier)
     fun pause() = runtime.setPlaying(false)

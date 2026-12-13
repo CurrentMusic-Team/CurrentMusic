@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
+import androidx.media3.common.MimeTypes
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -481,6 +482,9 @@ private fun playbackQuality(now: NowPlaying, track: Track): String {
     val stream = now.stream?.takeIf { now.ready }
     return if (stream == null) qualityName(now.requested, track.provider)
     else if (stream.tier in setOf("vivid", "dolby")) {
+        if (stream.tier == "dolby" && now.codec == MimeTypes.AUDIO_AC4) {
+            return if (now.decoder == null) "杜比 AC-4 · 系统输出" else "杜比 AC-4 · 系统解码"
+        }
         val output = when (now.decoder) {
             "OpenCM stereo" -> "立体声缩混"
             "OpenCM binaural" -> "软件双耳"
@@ -827,6 +831,10 @@ private fun WebPlayerDock(
 private fun QualitySheet(now: NowPlaying, track: Track, model: EngineViewModel, close: () -> Unit) {
     val preference by model.spatialPreference.collectAsStateWithLifecycle()
     val vivid = Load(track.provider, 0) { track.provider == Provider.NETEASE && model.vividAvailable() }
+    val listed = Load(track.key, 0) { model.dolbyListed(track) }
+    var lookup by remember(track.key) { mutableIntStateOf(0) }
+    val versions = if (lookup > 0) Load(track.key, lookup) { model.dolbyVersions(track) } else null
+    val canRequest = now.dolby.canRequest(track.provider)
     GlassSheet(onDismissRequest = close) {
         LazyColumn(Modifier.heightIn(max = 540.dp).selectableGroup(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
@@ -842,14 +850,14 @@ private fun QualitySheet(now: NowPlaying, track: Track, model: EngineViewModel, 
                             FilterChip(mode == preference, { model.spatialOutput(mode) }, { Text(mode.label) })
                         }
                     }
-                    Text("自动优先使用系统杜比输出，软件解码按耳机或外放切换。",
+                    Text("耳机和外放设置适用于软件解码。AC-4 始终使用系统解码或直通输出。",
                         style = MaterialTheme.typography.bodySmall)
                     Text("当前 · ${playbackQualityPill(now, track)}", style = MaterialTheme.typography.labelMedium)
                 }
             }
             items(listOf("auto") + track.provider.tiers) { tier ->
                 val available = (tier != "vivid" || vivid.data == true) &&
-                    (tier != "dolby" || now.dolby || NativeSpatial.AVAILABLE)
+                    (tier != "dolby" || canRequest)
                 val selected = now.requested == tier
                 val detail = when {
                     tier == "vivid" -> when {
@@ -857,7 +865,15 @@ private fun QualitySheet(now: NowPlaying, track: Track, model: EngineViewModel, 
                         vivid.data == true -> "AV3A 软件渲染 · 首次需准备解码资源"
                         else -> "设备或服务端解码资源不可用"
                     }
-                    tier == "dolby" && !now.dolby -> if (NativeSpatial.AVAILABLE) "OpenJOC 软件渲染" else "当前输出设备不支持"
+                    tier == "dolby" -> when {
+                        !canRequest -> "当前输出设备不支持"
+                        now.ready && now.stream?.tier == "dolby" -> playbackQuality(now, track)
+                        listed.data == false -> "此版本未列出杜比音轨，仍可尝试获取"
+                        track.provider != Provider.BILIBILI && now.dolby.ac4 -> "支持系统 AC-4 解码或直通"
+                        track.provider == Provider.NETEASE -> "支持 JOC，未检测到 AC-4 系统支持"
+                        now.dolby.joc -> "系统 JOC 输出"
+                        else -> "OpenJOC 软件渲染"
+                    }
                     tier == "auto" -> "按音源与设备能力选择"
                     selected -> "已选择"
                     else -> ""
@@ -874,6 +890,34 @@ private fun QualitySheet(now: NowPlaying, track: Track, model: EngineViewModel, 
                                 else MaterialTheme.colorScheme.onSurfaceVariant)
                             if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                if (tier == "dolby" && track.provider == Provider.NETEASE && track.artist.isNotBlank()) {
+                    Column(Modifier.fillMaxWidth().padding(start = 64.dp, end = 24.dp)) {
+                        when {
+                            versions == null -> TextButton(onClick = { lookup++ }) { Text("查找杜比版本") }
+                            versions.pending -> Text("正在查询同名歌曲的音质…", style = MaterialTheme.typography.bodySmall)
+                            versions.data.isNullOrEmpty() -> TextButton(onClick = { lookup++ }) {
+                                Text((versions.error ?: "未找到标有杜比的其他版本") + " · 重试")
+                            }
+                            else -> {
+                                Text("其他版本 · 点击从头播放，原曲保留在队列中",
+                                    style = MaterialTheme.typography.bodySmall)
+                                versions.data.orEmpty().forEach { version ->
+                                    OutlinedButton(
+                                        onClick = { close(); model.playDolbyVersion(track, version) },
+                                        enabled = canRequest, modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(Modifier.fillMaxWidth()) {
+                                            Text(version.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            Text(version.album.ifBlank { version.artist } + " · ID " + version.id,
+                                                style = MaterialTheme.typography.labelSmall, maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

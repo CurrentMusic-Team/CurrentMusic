@@ -32,6 +32,7 @@ internal fun ctPlaybackInfo(player: Player): CtPlaybackFormat {
         MimeTypes.AUDIO_E_AC3_JOC -> "杜比全景声"
         MimeTypes.AUDIO_E_AC3 -> "E-AC-3"
         MimeTypes.AUDIO_AC3 -> "AC-3"
+        MimeTypes.AUDIO_AC4 -> "杜比 AC-4"
         MimeTypes.AUDIO_OPUS -> "Opus"
         MimeTypes.AUDIO_FLAC -> "FLAC"
         MimeTypes.AUDIO_MPEG -> "MP3"

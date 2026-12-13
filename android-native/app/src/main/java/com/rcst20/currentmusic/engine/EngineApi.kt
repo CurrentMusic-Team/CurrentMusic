@@ -4,7 +4,11 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
@@ -225,6 +229,46 @@ internal class EngineApi(
                 it <= 1000 && rows.length() > 0 && result.optJSONObject("hasMore")?.optBoolean("song") == true
             }
         return SearchPage((catalog + found).distinctBy { it.id }, next)
+    }
+
+    // Catalog entries are hints only. The actual stream tier and the selected
+    // Media3 track are still checked when the user starts playback.
+    suspend fun dolbyListed(track: Track): Boolean? {
+        if (track.provider != Provider.NETEASE) return null
+        return withTimeoutOrNull(4500) {
+            val data = request("/song/qualities", mapOf("id" to track.id))
+            val levels = data.optJSONArray("qualities")?.objects().orEmpty()
+            if (data.value("id") != track.id || levels.isEmpty()) null
+            else levels.any { it.value("level") == "dolby" }
+        }
+    }
+
+    suspend fun dolbyVersions(track: Track): List<Track> = coroutineScope {
+        if (track.provider != Provider.NETEASE || track.artist.isBlank()) return@coroutineScope emptyList<Track>()
+        fun title(value: String) = value.substringBefore('(').substringBefore('（').trim().ifBlank { value }
+        val name = title(track.title)
+        val query = "$name ${track.artist}".take(200)
+        val candidates = search(Provider.NETEASE, query, 0, null, null).tracks.filter {
+            it.id != track.id && it.artist.trim().equals(track.artist.trim(), ignoreCase = true) &&
+                title(it.title).equals(name, ignoreCase = true)
+        }.distinctBy { it.id }.take(6)
+        val found = mutableListOf<Track>()
+        var unknown = false
+        for (batch in candidates.chunked(2)) {
+            val results = batch.map { candidate ->
+                async {
+                    val listed = try { dolbyListed(candidate) } catch (_: ApiError) { null }
+                    candidate to listed
+                }
+            }.awaitAll()
+            for ((candidate, listed) in results) {
+                if (listed == true) found.add(candidate)
+                if (listed == null) unknown = true
+            }
+            if (found.isNotEmpty()) break
+        }
+        if (found.isEmpty() && unknown) throw ApiError(502, "quality_unavailable", null, "部分版本音质资料暂不可用")
+        found
     }
 
     suspend fun resolve(

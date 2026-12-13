@@ -50,7 +50,7 @@ internal data class NowPlaying(
     val track: Track? = null, val stream: Stream? = null, val requested: String = "auto",
     val playing: Boolean = false, val loading: Boolean = false, val ready: Boolean = false, val wantsPlay: Boolean = false,
     val connected: Boolean = false, val position: Long = 0, val duration: Long = 0,
-    val notice: String? = null, val codec: String? = null, val dolby: Boolean = false,
+    val notice: String? = null, val codec: String? = null, val dolby: DolbyCapabilities = DolbyCapabilities(),
     val decoder: String? = null, val buffered: Long = 0, val generation: Long = 0, val noticeError: Boolean = false
 )
 
@@ -179,12 +179,18 @@ internal class EngineRuntime(
                 override fun onTracksChanged(tracks: Tracks) {
                     val current = active ?: return
                     if (player?.currentMediaItem?.mediaId != current.mediaId) return
-                    val audio = tracks.selectedAudio() ?: return
-                    if (_now.value.stream?.tier == "dolby" && audio.sampleMimeType != MimeTypes.AUDIO_E_AC3_JOC) {
-                        recoverSpatial(current, "当前音轨不含杜比全景声")
-                    } else {
-                        _now.update { it.copy(codec = audio.sampleMimeType) }
+                    val audio = tracks.selectedAudio()
+                    if (_now.value.stream?.tier == "dolby") {
+                        if (audio == null && tracks.hasAc4()) {
+                            recoverSpatial(current, "当前设备或输出不支持杜比 AC-4", tryDash = false)
+                            return
+                        }
+                        if (audio != null && !audio.matchesDolbyTier()) {
+                            recoverSpatial(current, "返回的音轨与杜比档位不符")
+                            return
+                        }
                     }
+                    if (audio != null) _now.update { it.copy(codec = audio.sampleMimeType) }
                 }
 
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -590,6 +596,25 @@ internal class EngineRuntime(
         play(PlayRequest(track, requested = tier, position = position, restore = previous), active?.autoplay ?: now.playing)
     }
 
+    suspend fun dolbyListed(track: Track) = api.dolbyListed(track)
+    suspend fun dolbyVersions(track: Track) = api.dolbyVersions(track)
+
+    fun playDolbyVersion(original: Track, version: Track) {
+        if (token == null || _now.value.track?.key != original.key || original.key == version.key ||
+            original.provider != Provider.NETEASE || version.provider != Provider.NETEASE) return
+        val all = (preceding + queue + following).toMutableList()
+        val index = all.indexOfFirst { it.key == original.key }
+        if (index < 0) return
+        val existing = all.indexOfFirst { it.key == version.key }
+        val selected = if (existing >= 0) existing else {
+            all.add(index + 1, version)
+            index + 1
+        }
+        installWindow(all, selected)
+        // Request Dolby for this edition only, keeping the user's default and the original song.
+        selectQueue(_queueState.value.index, tierOverride = "dolby")
+    }
+
     suspend fun vividAvailable() = SpatialAssets.available(api.base)
 
     fun spatialOutput(value: SpatialPreference) {
@@ -644,7 +669,10 @@ internal class EngineRuntime(
         }
     }
 
-    fun selectQueue(index: Int, position: Long = 0, start: Boolean = true) {
+    fun selectQueue(index: Int, position: Long = 0, start: Boolean = true) =
+        selectQueue(index, position, start, null)
+
+    private fun selectQueue(index: Int, position: Long = 0, start: Boolean = true, tierOverride: String?) {
         heartAdvance = null
         nextOverride = null
         val track = queue.getOrNull(index) ?: return
@@ -652,7 +680,7 @@ internal class EngineRuntime(
             shuffleTrail = shuffleTrail.take(shuffleCursor + 1).toMutableList().apply { add(track.key) }
             shuffleCursor = shuffleTrail.lastIndex
         }
-        play(PlayRequest(track, requested = qualityFor(track), position = position.coerceAtLeast(0)), start)
+        play(PlayRequest(track, requested = tierOverride ?: qualityFor(track), position = position.coerceAtLeast(0)), start)
     }
 
     fun move(direction: Int, start: Boolean = true): Boolean {
@@ -1108,11 +1136,11 @@ internal class EngineRuntime(
             failPlayback(text)
             return
         }
-        if (request.requested == "dolby" && !_now.value.dolby && !NativeSpatial.AVAILABLE) {
+        if (request.requested == "dolby" && !_now.value.dolby.canRequest(request.track.provider)) {
             play(request.copy(requested = "auto", fallback = "当前音频设备不支持杜比全景声，已切换自动音质"), start)
             return
         }
-        val supportsDolby = (_now.value.dolby || NativeSpatial.AVAILABLE) && !request.skipDolby
+        val supportsDolby = _now.value.dolby.canRequest(request.track.provider) && !request.skipDolby
         val qqSession = qqToken
         playJob = scope.launch {
             try {
@@ -1158,11 +1186,17 @@ internal class EngineRuntime(
                     return@launch
                 }
                 if ((stream.source == current.track.provider || current.restore != null) && current.requested != "auto" && stream.tier != current.requested) {
-                    if (restoreAudio(current, "所选档位不可用")) return@launch
-                    failPlayback("所选档位不可用。服务返回${qualityName(stream.tier, stream.source)}，可选择自动或其他音质")
+                    val actual = qualityName(stream.tier, stream.source)
+                    val reason = "所选档位不可用，服务返回$actual"
+                    if (restoreAudio(current, reason)) return@launch
+                    if (current.requested == "dolby") {
+                        setQueueNotice("$reason，已切换自动音质")
+                        enqueue(current.copy(requested = "auto", skipDolby = true, resolvedStream = null,
+                            fallback = reason), current.autoplay)
+                    } else failPlayback("$reason，可选择自动或其他音质")
                     return@launch
                 }
-                if (stream.tier == "dolby" && !_now.value.dolby && !NativeSpatial.AVAILABLE) {
+                if (stream.tier == "dolby" && !_now.value.dolby.canRequest(stream.source)) {
                     _now.update { it.copy(stream = stream) }
                     recoverSpatial(current, "当前音频设备无法播放杜比全景声")
                     return@launch
@@ -1185,7 +1219,7 @@ internal class EngineRuntime(
                     }
                 } else android.net.Uri.parse(stream.url.toString())
                 if (active?.mediaId != current.mediaId || token != session) return@launch
-                NativeSpatial.softwareJoc = current.softwareRetry || !_now.value.dolby ||
+                NativeSpatial.softwareJoc = current.softwareRetry || !_now.value.dolby.joc ||
                     spatialPreference.value != SpatialPreference.AUTO
                 val media = MediaItem.Builder().setMediaId(current.mediaId).setUri(mediaUri)
                     .setMediaMetadata(current.track.metadata())
@@ -1227,6 +1261,11 @@ internal class EngineRuntime(
                         _account.update { it.copy(message = "登录已失效，请重新登录") }
                     }
                     restoreAudio(current, "音质切换失败") -> return@launch
+                    current.requested == "dolby" && error.status in setOf(422, 502, 503, 504) -> {
+                        setQueueNotice("未取得杜比音轨，已切换自动音质")
+                        enqueue(current.copy(requested = "auto", skipDolby = true, resolvedStream = null,
+                            dash = false, fallback = "正在重新获取音轨"), current.autoplay)
+                    }
                     current.track.provider == Provider.YTMUSIC &&
                         error.code == "playback_format_unavailable" && !current.dash ->
                         enqueue(current.copy(dash = true, resolvedStream = null, fallback = "正在切换 M4A 兼容格式"),
@@ -1247,7 +1286,8 @@ internal class EngineRuntime(
     }
 
     private fun updateRoute() {
-        val available = supportsJoc(app)
+        val hadAc4 = _now.value.dolby.ac4
+        val available = dolbyCapabilities(app)
         val preference = spatialPreference.value
         val headphones = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
             it.type in setOf(AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
@@ -1255,14 +1295,19 @@ internal class EngineRuntime(
                 AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_HEARING_AID)
         }
         val stereo = preference == SpatialPreference.SPEAKERS || (preference == SpatialPreference.AUTO && !headphones)
-        val software = !available || preference != SpatialPreference.AUTO
+        val software = !available.joc || preference != SpatialPreference.AUTO
         val changed = stereo != NativeSpatial.stereo || software != NativeSpatial.softwareJoc
         NativeSpatial.stereo = stereo
         NativeSpatial.softwareJoc = software
         _now.update { it.copy(dolby = available) }
         val current = active ?: return
         val stream = _now.value.stream ?: return
-        if (!available && !NativeSpatial.AVAILABLE && stream.tier == "dolby") {
+        if (stream.tier == "dolby" && _now.value.codec == MimeTypes.AUDIO_AC4) {
+            // Output preferences only affect software renderers. Keep native AC-4 playing.
+            if (hadAc4 && !available.ac4) recoverSpatial(current, "当前输出不再支持杜比 AC-4", tryDash = false)
+            return
+        }
+        if (!available.canRequest(stream.source) && stream.tier == "dolby") {
             recoverSpatial(current, "音频输出已切换，杜比全景声不可用", tryDash = false)
         } else if (changed && stream.tier in setOf("vivid", "dolby")) {
             enqueue(current.copy(resolvedStream = stream, position = currentPlaybackPositionMs(),
@@ -1300,7 +1345,7 @@ internal class EngineRuntime(
         _now.update {
             it.copy(playing = media.isPlaying, wantsPlay = media.playWhenReady, loading = media.playbackState == Player.STATE_BUFFERING,
                 ready = media.playbackState == Player.STATE_READY && audio != null &&
-                    (it.stream?.tier != "dolby" || audio.sampleMimeType == MimeTypes.AUDIO_E_AC3_JOC),
+                    (it.stream?.tier != "dolby" || audio.matchesDolbyTier()),
                 position = media.currentPosition.coerceAtLeast(0),
                 buffered = media.bufferedPosition.coerceAtLeast(0),
                 duration = media.duration.takeUnless { value -> value == C.TIME_UNSET }?.coerceAtLeast(0) ?: 0)
@@ -1411,7 +1456,8 @@ internal class EngineRuntime(
             enqueue(current.copy(position = position, compatible = true, requested = "auto", resolvedStream = null,
                 dash = false, fallback = "臻音解码中断，已切换兼容音质"), current.autoplay)
         } else if (stream.tier == "dolby") {
-            recoverSpatial(current, "当前设备未能播放杜比全景声")
+            val ac4 = _now.value.codec == MimeTypes.AUDIO_AC4 || player?.currentTracks?.hasAc4() == true
+            recoverSpatial(current, if (ac4) "当前设备未能解码杜比 AC-4" else "当前设备未能播放杜比全景声")
         } else if (current.requested == "auto" && !current.compatible && stream.tier != "standard") {
             enqueue(current.copy(position = position, compatible = true, resolvedStream = null, dash = false,
                 fallback = "当前音轨无法解码，正在切换兼容音质"), current.autoplay)
@@ -1443,24 +1489,26 @@ internal class EngineRuntime(
 
     private fun recoverSpatial(current: PlayRequest, reason: String, tryDash: Boolean = true) {
         val stream = _now.value.stream ?: return
-        val position = player?.currentPosition?.coerceAtLeast(0) ?: current.position
+        val position = currentPlaybackPositionMs()
         val wasPlaying = current.autoplay
         val next = when {
-            tryDash && _now.value.dolby && stream.tier == "dolby" &&
+            tryDash && _now.value.dolby.joc && stream.tier == "dolby" &&
                 current.track.provider == Provider.BILIBILI && !stream.dash && !current.dash ->
                 current.copy(dash = true, resolvedStream = null, fallback = "正在尝试 DASH 音轨")
-            _now.value.dolby && NativeSpatial.AVAILABLE && !current.softwareRetry &&
+            _now.value.dolby.joc && NativeSpatial.AVAILABLE && !current.softwareRetry &&
                 !NativeSpatial.softwareJoc && _now.value.codec == MimeTypes.AUDIO_E_AC3_JOC ->
                 current.copy(softwareRetry = true, resolvedStream = stream, fallback = "正在尝试软件空间解码")
             restoreAudio(current, reason) -> return
-            current.requested != "auto" -> current.copy(requested = "auto", compatible = true, skipDolby = true,
-                skipVivid = true, resolvedStream = null, dash = false, fallback = "$reason，已切换兼容音质")
+            current.requested != "auto" -> current.copy(requested = "auto", skipDolby = true,
+                resolvedStream = null, dash = false, fallback = "$reason，已切换自动音质")
             current.skipDolby -> null
             else -> current.copy(skipDolby = true, resolvedStream = null, dash = false,
                 refreshed = false, fallback = reason)
         }
-        if (next != null) enqueue(next.copy(position = position), wasPlaying)
-        else {
+        if (next != null) {
+            if (next.skipDolby) setQueueNotice("$reason，已切换自动音质")
+            enqueue(next.copy(position = position), wasPlaying)
+        } else {
             player?.stop()
             player?.clearMediaItems()
             failPlayback("$reason，可选择自动或其他音质")

@@ -25,20 +25,43 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import java.nio.ByteBuffer
 
-internal fun supportsJoc(context: Context): Boolean {
-    val decoder = runCatching {
-        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { codec ->
-            !codec.isEncoder && codec.supportedTypes.any { it.equals(MimeTypes.AUDIO_E_AC3_JOC, ignoreCase = true) }
-        }
-    }.getOrDefault(false)
-    if (decoder) return true
-    return runCatching {
-        val candidate = Format.Builder().setSampleMimeType(MimeTypes.AUDIO_E_AC3_JOC)
-            .setChannelCount(6).setSampleRate(48_000).build()
-        val route = AudioCapabilities.getCapabilities(context, AudioAttributes.DEFAULT, null)
-            .getEncodingAndChannelConfigForPassthrough(candidate, AudioAttributes.DEFAULT)
-        route?.first == C.ENCODING_E_AC3_JOC
-    }.getOrDefault(false)
+internal data class DolbyCapabilities(val joc: Boolean = false, val ac4: Boolean = false) {
+    // OpenJOC can render E-AC-3 JOC only. Bilibili's Dolby stream is JOC.
+    fun canRequest(provider: Provider): Boolean =
+        joc || NativeSpatial.AVAILABLE || (ac4 && provider != Provider.BILIBILI)
+}
+
+internal fun dolbyCapabilities(context: Context): DolbyCapabilities {
+    val decoders = runCatching {
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+            .filterNot { it.isEncoder }.flatMap { it.supportedTypes.asList() }
+    }.getOrDefault(emptyList())
+    val route = runCatching {
+        AudioCapabilities.getCapabilities(context, AudioAttributes.DEFAULT, null)
+    }.getOrNull()
+    fun supports(mime: String, encoding: Int, channels: Int): Boolean {
+        if (decoders.any { it.equals(mime, ignoreCase = true) }) return true
+        return runCatching {
+            val format = Format.Builder().setSampleMimeType(mime)
+                .setChannelCount(channels).setSampleRate(48_000).build()
+            route?.getEncodingAndChannelConfigForPassthrough(format, AudioAttributes.DEFAULT)?.first == encoding
+        }.getOrDefault(false)
+    }
+    return DolbyCapabilities(
+        joc = supports(MimeTypes.AUDIO_E_AC3_JOC, C.ENCODING_E_AC3_JOC, 6),
+        ac4 = supports(MimeTypes.AUDIO_AC4, C.ENCODING_AC4, 2)
+    )
+}
+
+// Only used for a stream for which the provider actually returned the Dolby tier.
+// A generic AC-4 track alone does not establish Atmos playback.
+internal fun Format.matchesDolbyTier(): Boolean =
+    sampleMimeType == MimeTypes.AUDIO_E_AC3_JOC || sampleMimeType == MimeTypes.AUDIO_AC4
+
+internal fun Tracks.hasAc4(): Boolean = groups.any { group ->
+    group.type == C.TRACK_TYPE_AUDIO && (0 until group.length).any {
+        group.getTrackFormat(it).sampleMimeType == MimeTypes.AUDIO_AC4
+    }
 }
 
 internal fun Tracks.selectedAudio(): Format? {
@@ -133,6 +156,7 @@ class PlaybackService : MediaSessionService() {
                 analyzer = runtime.spectrumProcessor
             )
         }
+        renderersFactory.setEnableDecoderFallback(true)
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent("CurrentMusicEngineAndroid/1")
             .setConnectTimeoutMs(12_000)
