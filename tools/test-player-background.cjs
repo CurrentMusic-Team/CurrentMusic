@@ -19,7 +19,12 @@ async function play(page, id, pic) {
   const browser = await chromium.launch({ ...(process.env.CM_CHROMIUM_EXECUTABLE ?
     { executablePath: process.env.CM_CHROMIUM_EXECUTABLE } : {}), args: ['--no-sandbox'] });
   try {
-    const { page, context, errors } = await fixture(browser, 390);
+    const { page, context, errors } = await fixture(browser, 390, { initScript: () => {
+      if (!localStorage.getItem('cm.playerBg.frosted.v1')) {
+        localStorage.setItem('cm.playerBgMode', 'flow');
+        localStorage.setItem('cm.playerBgBlur', '0');
+      }
+    } });
     let releaseOld;
     const holdOld = new Promise(resolve => { releaseOld = resolve; });
     let redSamples = 0, proxySamples = 0;
@@ -43,7 +48,11 @@ async function play(page, id, pic) {
       return route.fulfill({ contentType: 'image/svg+xml', body: svg(green) });
     });
     await page.evaluate(() => {
+      const meta = MiniTest.player.meta;
       MiniTest.auth.saveLogin('background-fixture', { username: 'background-fixture' });
+      // Login switches the playback account and may discard the fixture track.
+      MiniTest.player.meta = meta;
+      MiniTest.notifyState();
       MiniTest.setUiPreset('cmx');
     });
     await page.locator('.cm-mini-inner').click();
@@ -53,10 +62,16 @@ async function play(page, id, pic) {
       .map(pseudo => getComputedStyle(el, pseudo).animationDuration));
     const paletteIs = color => page.waitForFunction(color =>
       document.getElementById('plBg').style.getPropertyValue('--pl-bg-main') === color, color);
+    assert.equal(await bg.getAttribute('data-background'), 'frosted');
+    assert.equal(await bg.evaluate(el => el.style.getPropertyValue('--pl-bg-blur')), '22.75px');
+    await page.locator('#plMore').click();
+    await page.locator('#mBackground').click();
+    await page.getByRole('button', { name: '流动背景', exact: true }).click();
+    await page.getByText('完成', { exact: true }).click();
     await play(page, 2, covers + 'red.svg');
     await paletteIs(red);
     assert.equal(redSamples, 1, 'theme and player must share the cover request');
-    assert(await ambient.isVisible(), 'dynamic background must be visible by default');
+    assert(await ambient.isVisible(), 'dynamic background must be selectable');
     assert.deepEqual(await durations(), ['24s', '33s']);
     assert(await ambient.evaluate(el => {
       const read = () => getComputedStyle(el, '::before').transform;
@@ -80,6 +95,8 @@ async function play(page, id, pic) {
     await page.locator('#mBackground').click();
     const speed = page.getByRole('slider', { name: '背景速度' });
     assert.equal(await speed.inputValue(), '1');
+    await page.waitForFunction(() => !!document.getElementById('mBgSpeed')?.oninput);
+    await speed.focus();
     await speed.press('Home');
     assert.deepEqual(await durations(), ['48s', '66s']);
     const phase = await ambient.evaluate(async el => {
@@ -143,6 +160,7 @@ async function play(page, id, pic) {
     assert.equal(await ambient.isVisible(), false);
     assert.equal(await speed.isVisible(), false);
     assert.equal(await blur.inputValue(), '35');
+    await blur.focus();
     await blur.press('End');
     await play(page, 7, covers + 'red.svg');
     assert((await bg.evaluate(el => getComputedStyle(el, '::before').backgroundImage)).includes(covers + 'red.svg'));
@@ -162,6 +180,8 @@ async function play(page, id, pic) {
     assert.equal(await blur.inputValue(), '100', 'saved blur must survive reload');
     await page.locator('#plBgClear').click();
     assert.equal(await page.evaluate(() => localStorage.getItem('cm.playerBgImage')), null);
+    assert.equal(await bg.getAttribute('data-background'), 'frosted');
+    await flow.click();
     assert.equal(await speed.inputValue(), '2', 'saved speed must survive reload');
     assert(await speed.isVisible());
     await page.emulateMedia({ reducedMotion: 'no-preference' });

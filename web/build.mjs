@@ -42,6 +42,11 @@ await cp('../assets/brand/apple-touch-icon.png', `${OUT}/apple-touch-icon.png`);
 await cp('vendor/dashjs-5.3.0.min.js', `${OUT}/dashjs-5.3.0.min.js`);
 await cp('vendor/dashjs-LICENSE.md', `${OUT}/dashjs-LICENSE.txt`);
 
+// Distribute both upstream licenses alongside the browser and WebView bundles.
+for (const name of ['mimikyu-MIT.txt', 'accompanist-lyrics-ui-Apache-2.0.txt']) {
+  await cp('../licenses/' + name, OUT + '/' + name);
+}
+
 await build({
   entryPoints: ['src/main.js'],
   bundle: true,

@@ -17,10 +17,6 @@
 // 上游 hyalite 的推荐值（透镜霜化 1px、玻璃着色 13%）。之后用户再调即照常保留。
 
 
-// 播放页波形样式（纯指示，不表达进度）：bars（默认）| wave | capsule
-const WAVE_KEY = 'cm.waveStyle';
-const WAVE_KEYS = ['bars', 'wave', 'capsule'];
-
 const COVER_KEY = 'cm.coverShape';
 export function coverShape() {
   return localStorage.getItem(COVER_KEY) === 'circle' ? 'circle' : 'rounded';
@@ -30,37 +26,6 @@ export function setCoverShape(shape) {
   applyCustomize();
 }
 
-/** 当前波形样式（非法值/未设置 → 默认 bars）。 */
-// 频谱倾斜补偿（dB/倍频程）：0 = 关闭（原始频谱，左高右低），4.5 ≈ 标准补偿
-const TILT_KEY = 'cm.waveTilt';
-export const TILT_DEFAULT = 4.5;
-
-/** 当前倾斜值（未设置 → 默认 4.5）。 */
-export function waveTilt() {
-  const raw = localStorage.getItem(TILT_KEY);
-  if (raw == null || raw === '') return TILT_DEFAULT;
-  const v = parseFloat(raw);
-  return Number.isFinite(v) ? Math.max(0, Math.min(12, v)) : TILT_DEFAULT;
-}
-
-/** 设置倾斜补偿并即时通知播放页重建波形。 */
-export function setWaveTilt(v) {
-  const n = Math.max(0, Math.min(12, Number(v) || 0));
-  localStorage.setItem(TILT_KEY, String(n));
-  try { document.dispatchEvent(new Event('cm-wavecfg')); } catch (e) { /* 忽略 */ }
-}
-
-export function waveStyle() {
-  const v = localStorage.getItem(WAVE_KEY);
-  return WAVE_KEYS.indexOf(v) >= 0 ? v : 'bars';
-}
-
-/** 设置波形样式并即时通知播放页（若正开着播放页，会立刻换成新样式）。 */
-export function setWaveStyle(k) {
-  const v = WAVE_KEYS.indexOf(k) >= 0 ? k : 'bars';
-  localStorage.setItem(WAVE_KEY, v);
-  try { document.dispatchEvent(new Event('cm-wavestyle')); } catch (e) { /* 忽略 */ }
-}
 const BG_KEY = 'cm.bgImage';
 const BLUR_KEY = 'cm.glassBlur';
 const TINT_KEY = 'cm.glassTint';

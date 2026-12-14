@@ -7,18 +7,29 @@ const IMAGE_KEY = 'cm.playerBgImage';
 const BLUR_KEY = 'cm.playerBgBlur';
 const SPEED_KEY = 'cm.bgSpeed';
 const MODES = [
-  ['flow', '流动背景'],
   ['frosted', '封面毛玻璃'],
+  ['flow', '流动背景'],
   ['custom', '自定义图片'],
 ];
 const SPEED_MIN = 0.5, SPEED_MAX = 2;
 const savedSpeed = Number(localStorage.getItem(SPEED_KEY));
 let speed = savedSpeed >= SPEED_MIN && savedSpeed <= SPEED_MAX ? savedSpeed : 1;
+// Switch existing profiles once, including old flow/zero-blur defaults.
+// Keep uploaded images and honour all later user choices, including zero blur.
+const migration = 'cm.playerBg.frosted.v1';
+if (!localStorage.getItem(migration)) {
+  try {
+    localStorage.setItem(MODE_KEY, 'frosted');
+    if (!(Number(localStorage.getItem(BLUR_KEY)) > 0)) localStorage.setItem(BLUR_KEY, '35');
+    localStorage.setItem(migration, '1');
+  } catch { /* A full storage quota must not block startup. */ }
+}
 let blur = Math.max(0, Math.min(100, Number(localStorage.getItem(BLUR_KEY) ?? 35) || 0));
 let image = localStorage.getItem(IMAGE_KEY) || '';
 const savedMode = localStorage.getItem(MODE_KEY);
 let mode = savedMode === 'custom' && image ? 'custom'
-  : savedMode === 'frosted' || (!savedMode && localStorage.getItem('cm.bgGrad') === '0') ? 'frosted' : 'flow';
+  : savedMode === 'flow' ? 'flow'
+  : 'frosted';
 let preview;
 const requestedCover = new WeakMap();
 
@@ -49,28 +60,6 @@ function renderBackground(el, cover) {
 export function applyPlayerBackground(cover) {
   renderBackground(document.getElementById('plBg'), cover);
   renderBackground(preview, cover);
-}
-
-let bins, previousBeat = 0;
-export function updateBackgroundMotion(wave, playing) {
-  const el = document.getElementById('plBg');
-  if (!el || mode !== 'flow') return;
-  let energy = 0;
-  if (playing && wave.ready) {
-    if (bins?.length !== wave.bins) bins = new Uint8Array(wave.bins);
-    if (wave.read(bins)) {
-      const upper = Math.min(bins.length, Math.max(2, Math.round(240 * bins.length * 2 / wave.sampleRate)));
-      for (let i = 1; i < upper; i++) energy += bins[i];
-      energy /= (upper - 1) * 255;
-    }
-  }
-  const beat = Math.round(energy * 15);
-  if (beat !== previousBeat || !el.style.getPropertyValue('--pl-bg-pulse')) {
-    previousBeat = beat;
-    const scale = String(1 + beat / 250);
-    el.style.setProperty('--pl-bg-pulse', scale);
-    preview?.style.setProperty('--pl-bg-pulse', scale);
-  }
 }
 
 function changeSpeed(value) {
@@ -155,7 +144,7 @@ export function openPlayerBackground(getCover) {
     }
     choose.onclick = () => fileInput.click();
     clear.onclick = () => {
-      setMode('flow');
+      setMode('frosted');
       localStorage.removeItem(IMAGE_KEY);
       image = '';
     };
