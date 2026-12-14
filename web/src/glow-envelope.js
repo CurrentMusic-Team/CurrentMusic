@@ -90,6 +90,7 @@ export class GlowEnvelope {
     this.rate = rate;
     this.bytes = new Uint8Array(bins);
     this.mag = new Float32Array(bins);
+    this.amplitudes = new Float32Array(256);
     const hz = rate / (2 * bins);
     this.edges = EDGES.map(k => Math.min(bins - 1, Math.max(1, Math.round(k * 48000 / 1024 / hz))));
     this.foreground = new VocalForeground(hz, bins);
@@ -107,12 +108,17 @@ export class GlowEnvelope {
 
   spectrum(wave, dt) {
     const { bytes, mag, edges, filtered, baseline, bands, fall, polar } = this;
-    const min = wave.minDb, dbStep = (wave.maxDb - min) / 255;
+    if (this.minDb !== wave.minDb || this.maxDb !== wave.maxDb) {
+      this.minDb = wave.minDb;
+      this.maxDb = wave.maxDb;
+      const step = (this.maxDb - this.minDb) / 255;
+      for (let i = 1; i < 256; i++) this.amplitudes[i] = (2 / .42) * 10 ** ((this.minDb + i * step) / 20);
+    }
     let power = 0;
     // Blackman coherent gain .42, one-sided amplitude. Integrate the
     // windowed spectrum for RMS, using the actual analyser's dB range.
     for (let k = 1; k < bytes.length; k++) {
-      const m = bytes[k] ? (2 / .42) * 10 ** ((min + dbStep * bytes[k]) / 20) : 0;
+      const m = this.amplitudes[bytes[k]];
       mag[k] = m;
       power += m * m;
     }

@@ -13,7 +13,7 @@ export class LyricsClock {
     const elapsed = fresh ? 0 : frame - this.frame;
     this.frame = frame;
     this.rate = rate;
-    const predicted = this.time + elapsed * rate;
+    const predicted = fresh ? 0 : this.time + elapsed * rate;
     if (fresh || frame - this.sample >= 48) {
       const source = position();
       this.sample = frame;
@@ -59,8 +59,7 @@ export class SweepCursor {
     this.index = 0;
     this.previous = -Infinity;
     const direction = segments[0].to < segments[0].from ? -1 : 1;
-    segments[0].from -= direction * fade;
-    segments[segments.length - 1].to += direction * fade;
+    this.extension = direction * fade;
   }
 
   center(time) {
@@ -77,7 +76,9 @@ export class SweepCursor {
     while (this.index + 1 < s.length && s[this.index + 1].start <= time) this.index++;
     this.previous = time;
     const { start, end, from, to } = s[this.index];
-    return from + (to - from) * clamp((time - start) / (end - start));
+    const first = this.index === 0 ? from - this.extension : from;
+    const last = this.index === s.length - 1 ? to + this.extension : to;
+    return first + (last - first) * clamp((time - start) / (end - start));
   }
 }
 
@@ -89,12 +90,13 @@ export function groupSweeps(words, measure) {
   for (const word of words) {
     const parts = measure(offset, offset + word.text.length);
     offset += word.text.length;
-    const width = parts.reduce((sum, r) => sum + r.right - r.left, 0);
+    const width = parts.reduce((sum, r) => sum + (r.right - r.left), 0);
     let start = word.start, advance = 0;
     for (const part of parts) {
       const { left, right, top, bottom, rtl } = part;
       advance += right - left;
-      const end = word.start + (word.end - word.start) * (advance / width);
+      const end = part === parts[parts.length - 1] ? word.end
+        : word.start + (word.end - word.start) * (advance / width);
       const from = rtl ? right : left;
       const to = rtl ? left : right;
       if (!group || group.rtl !== rtl || group.end > start || Math.abs(group.to - from) > 1 ||

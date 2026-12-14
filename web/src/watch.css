@@ -75,7 +75,10 @@
 
   /* 六个次级操作：单行放下（图标收小），不再换行挤两行 */
   #playerOverlay .pl-ctrl { grid-area: ctrl; justify-content: center; gap: 0; margin: 1px 0 0; }
-  .pl-ctrl .pl-btn { padding: 4px; }
+  #playerOverlay .pl-ctrl .pl-btn { min-height: 30px; padding: 0; }
+  #playerOverlay .pl-ctrl .pl-caption { font-size: 9px; margin-top: 1px; }
+  #playerOverlay .pl-ctrl #plMode { flex-grow: 1.5; }
+  #playerOverlay .pl-ctrl .cm-pl-ic { font-size: 15px; }
   .pl-ctrl .pl-btn .material-icons-outlined { font-size: 15px; }
 
   .pl-progress-stack { grid-area: prog; margin: 0; }

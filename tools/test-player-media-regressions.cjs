@@ -108,7 +108,9 @@ for (let i = 0; i < sampleRate * seconds; i++) pcm.writeInt16LE(Math.round(32767
         saved: localStorage.getItem('cm.volume'),
       })), { volume: .35, sameMedia: true, playing: true, saved: '0' });
     }
-    assert(await page.evaluate(async () => Math.abs(await rms() / beforeRms - 1) < .05), 'leaving the theme must restore audible PCM');
+    // AudioContext can be rendering the previous volume for a few quanta.
+    await page.waitForFunction(async () => Math.abs(await rms() / beforeRms - 1) < .05,
+      null, { polling: 100, timeout: 3000 });
     await page.evaluate(() => MiniTest.player.pause());
     assert.deepEqual(errors, []);
     console.log('PASS real PCM: stable source/quality/volume/EQ/RMS, reactive glow and reduced motion, suspended covered animations, resumed glow' + (process.env.CM_HEADFUL ? ', actual background tab retains playback' : ''));
