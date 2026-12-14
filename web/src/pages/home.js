@@ -208,7 +208,7 @@ export async function render(el) {
         <button type="button" class="cm-quick" id="quickCreateRoom"><span class="material-icons-outlined" aria-hidden="true">add_circle</span><b>创建房间</b></button>
       </div>
     </section>` : ''}
-    <div class="cm-home-footer">${bannerHTML}${cmxBannerHTML()}</div>`;
+    <div class="cm-home-footer">${bannerHTML}${cmxBannerHTML()}${!window.NativeApi ? '<a class="cm-sec-more" href="#/qqmusic">切换到 QQ 音乐</a>' : ''}</div>`;
   el.innerHTML = `<div class="cm-home-layout">${intro}${homeDaily(daily, { compact })}${sections}${login}</div>`;
   bindSelector();
   if (keepFocus) el.querySelector('.cm-platform-select')?.focus({ preventScroll: true });

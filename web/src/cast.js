@@ -10,6 +10,7 @@ import { settings, call, auth } from './api.js';
 import { esc, toast } from './ui.js';
 import { mdui } from './md.js';
 import { player, setClockSource, tick, notifyState, promptLogin } from './player.js';
+import { playerIcon } from './player-icons.js';
 
 const S = {
   casting: false,
@@ -516,7 +517,7 @@ export function stopCast() {
 export function castIconHTML() {
   if (!castSupported()) return '';
   return `<span class="pl-btn${S.casting ? ' on casting' : ''}" id="plCast" title="DLNA 投屏（电视/音箱）">
-            <span class="material-icons-outlined">${S.casting ? 'cast_connected' : 'cast'}</span></span>`;
+            ${playerIcon(S.casting ? 'castConnected' : 'cast')}</span>`;
 }
 
 export function paintIcon() {
@@ -524,7 +525,7 @@ export function paintIcon() {
   if (!el) return;
   el.classList.toggle('on', S.casting);
   el.classList.toggle('casting', S.casting);
-  el.innerHTML = `<span class="material-icons-outlined">${S.casting ? 'cast_connected' : 'cast'}</span>`;
+  el.innerHTML = playerIcon(S.casting ? 'castConnected' : 'cast');
   el.title = S.casting ? `投屏中：${S.name}` : 'DLNA 投屏（电视/音箱）';
 }
 

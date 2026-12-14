@@ -135,7 +135,8 @@ export async function render(el, params) {
       deferStatus: true,
       likeSource: id === 'likes' ? 'local' : undefined,
       onLikeChange: favorites ? () => render(el, params) : undefined,
-      onPlay: i => player.playList(tracks, i),
+      onPlay: i => player.playList(tracks, i, { shuffleStart: false, playlist }),
+      onQueue: i => player.enqueue(tracks[i], playlist),
       onRemove: removable ? async i => {
         const s = tracks[i];
         try {
@@ -202,7 +203,17 @@ export async function render(el, params) {
       .catch(e => toast('编辑器加载失败：' + e.message));
   };
 
-  await attachSongList(songs);
+  const rows = await attachSongList(songs);
+  const located = params.query?.track && rows.find(row => row.dataset.songId === params.query.track);
+  if (located) {
+    located.classList.add('cm-song-located');
+    located.tabIndex = -1;
+    requestAnimationFrame(() => {
+      if (!located.isConnected) return;
+      located.focus({ preventScroll: true });
+      located.scrollIntoView({ block: 'center' });
+    });
+  }
 
   const more = el.querySelector('#kgLoadMore');
   if (more) more.onclick = async () => {
@@ -222,7 +233,7 @@ export async function render(el, params) {
       more.disabled = false;
     }
   };
-  el.querySelector('#playAll').onclick = () => songs.length ? player.playList(songs, 0) : toast('列表为空');
+  el.querySelector('#playAll').onclick = () => songs.length ? player.playList(songs, 0, { playlist }) : toast('列表为空');
   const sharePl = el.querySelector('#sharePl');
   if (sharePl) sharePl.onclick = () => openShare({
     provider: catalogKind ? 'kugou' : 'netease', type: shareKind, id, name: title, pic: cover, sub: shareSub,

@@ -2105,47 +2105,13 @@ html[data-ui-preset="aimo"] .pl-lyric {
 html[data-ui-preset="aimo"] .pl-lyric-line {
   color: var(--aimo-text-secondary) !important;
   opacity: 0.65;
-  font-size: calc(18px * var(--cm-fs, 1));
-  line-height: 2.2;
-  transition: color var(--aimo-motion) var(--aimo-ease),
-              opacity var(--aimo-motion) var(--aimo-ease),
-              font-size var(--aimo-motion) var(--aimo-ease);
+  font-size: var(--pl-fs); line-height: 1.65;
+  font-family: var(--aimo-font-serif); font-weight: 600;
+  transition: color var(--aimo-motion) var(--aimo-ease), opacity var(--aimo-motion) var(--aimo-ease);
 }
-
 html[data-ui-preset="aimo"] .pl-lyric-line.cur {
   color: var(--aimo-text-primary) !important;
-  font-family: var(--aimo-font-serif);
-  font-weight: 600;
-  opacity: 1;
-  font-size: calc(24px * var(--cm-fs, 1));
-  animation: none !important;
-}
-
-/* 逐字歌词（K歌滚动渐变）浅色/深色自适应：使用语义文字颜色代币，彻底解决浅色模式下纯白渐变不可读问题 */
-html[data-ui-preset="aimo"] .pl-lyric-line.cur .lyr .ch {
-  background-image: linear-gradient(90deg,
-    var(--aimo-text-primary) 0%,
-    var(--aimo-text-primary) calc(var(--p, 0) * 100%),
-    color-mix(in srgb, var(--aimo-text-primary) 35%, transparent) calc(var(--p, 0) * 100%)) !important;
-  -webkit-background-clip: text !important;
-  background-clip: text !important;
-  -webkit-text-fill-color: transparent !important;
-  color: transparent !important;
-}
-
-html[data-ui-preset="aimo"] .pl-lyric-line.cur .lyr .ch.sweep {
-  text-shadow: 0 0 6px color-mix(in srgb, var(--aimo-text-primary) 28%, transparent) !important;
-}
-
-@supports not ((-webkit-background-clip: text) or (background-clip: text)) {
-  html[data-ui-preset="aimo"] .pl-lyric-line.cur .lyr .ch {
-    color: var(--aimo-text-secondary) !important;
-    -webkit-text-fill-color: currentColor !important;
-  }
-  html[data-ui-preset="aimo"] .pl-lyric-line.cur .lyr .ch.on {
-    color: var(--aimo-text-primary) !important;
-    text-shadow: none !important;
-  }
+  opacity: 1; animation: none !important;
 }
 
 /* 歌词翻译：高对比度衬底与层级 */
@@ -2943,7 +2909,8 @@ html[data-ui-preset="aimo"] [data-aimo-icon-ready="1"] {
   line-height: 0 !important;
 }
 
-html[data-ui-preset="aimo"] [data-aimo-icon-ready="1"] > *:not(.aimo-icon-slot):not(.cm-ncmdot) {
+html[data-ui-preset="aimo"] [data-aimo-icon-ready="1"] > *:not(.aimo-icon-slot):not(.cm-ncmdot),
+html[data-ui-preset="aimo"] [data-aimo-icon-ready="1"] > .cm-pl-ic {
   display: none !important;
 }
 

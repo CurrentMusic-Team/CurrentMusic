@@ -34,6 +34,7 @@ import { initTopAccount } from './top-account.js';
 import { autoEnhanceAimoSegmented } from './aimo-segmented.js';
 import { initAimoDialogMotion } from './aimo-dialog.js';
 import { initAimoIcons } from './aimo-icons.js';
+import { initGlobalIcons } from './global-icons.js';
 
 initAimoDialogMotion();
 
@@ -59,7 +60,9 @@ import * as levels from './pages/levels.js';
 import * as search from './pages/search.js';
 import * as kugouMusic from './pages/kugou.js';
 import * as kugouPodcast from './pages/kugou-podcast.js';
+import * as qqMusic from './pages/qqmusic.js';
 import * as libraryPlaylist from './pages/library-playlist.js';
+import * as libraryImport from './pages/library-import.js';
 import * as library from './pages/library.js';
 import * as playlist from './pages/playlist.js';
 import * as plazaPage from './pages/plaza.js';
@@ -151,7 +154,8 @@ const ROUTES = [
   { re: /^#\/library\/playlist\/((?:aggregate|netease|kugou):[1-9][0-9]*)$/, page: libraryPlaylist, title: '歌单', fixed: m => ['playlist', m[1]] },
   { re: /^#\/library\/shared\/([1-9][0-9]*)$/, page: libraryPlaylist, title: '分享歌单', fixed: m => ['shared', m[1]] },
   { re: /^#\/library\/favorites$/, page: libraryPlaylist, title: '我喜欢', fixed: ['favorites'] },
-  { re: /^#\/library$/,  page: library, title: '歌单' },
+  { re: /^#\/library\/import$/, page: libraryImport, title: '导入歌单' },
+  { re: /^#\/library(?:\/(aggregate))?$/, page: library, title: '歌单', fixed: m => [m[1]] },
   { re: /^#\/plaza$/, page: plazaPage, title: '歌单广场' },
   { re: /^#\/user$/, page: user, title: '我的' },
   { re: /^#\/security-question$/, page: securityQuestionPage, title: '登录密保问题' },
@@ -169,6 +173,7 @@ const ROUTES = [
   { re: /^#\/song\/(\d+)$/, page: songPage, title: '歌曲', fixed: m => [m[1]] },
   { re: /^#\/announce\/new$/, page: announceEditPage, title: '发布公告' },
   { re: /^#\/announce\/(\d+)$/, page: announceEditPage, title: '编辑公告', fixed: m => [m[1]] },
+  { re: /^#\/qqmusic(?:\/(album|artist|playlist)\/([a-zA-Z0-9]{1,64}))?$/, page: qqMusic, title: 'QQ 音乐' },
   { re: /^#\/rooms$/, page: roomsPage, title: '一起听' },
   { re: /^#\/room\/(\d+)$/, page: roomPage, title: '听歌房', fixed: m => [m[1]] },
   { re: /^#\/pl\/likes$/, page: libraryPlaylist, title: '我喜欢', fixed: ['favorites'] },
@@ -294,6 +299,7 @@ function boot() {
   }
   initRipple();
   initImageFade();   // 全局图片加载动画（骨架微光 → 渐显）
+  initGlobalIcons(); // 全站统一 Lucide / Feather 矢量图标水合（早于首屏与路由渲染）
   warmDecorScales(); // 预热头像挂件比例表（本地缓存即时可用，后台校验版本号）
   window.__cmBooted = true;   // 供 index.html 的启动诊断判定
   initExpressiveLoading();
@@ -317,8 +323,10 @@ function boot() {
     document.getElementById('topbar').classList.toggle('scrolled', outEl.scrollTop > 8);
   }, { passive: true });
   window.addEventListener('hashchange', router);
+  // 无 hash 时赋值的 hashchange 会异步触发一次渲染；不要再同步 router()，
+  // 否则首次进入首页会跑两遍 render 和两遍 /bootstrap。
   if (!location.hash) location.hash = '#/home';
-  router();
+  else router();
 
   // 全局下拉刷新：重跑当前路由（页面 render 自带骨架屏与数据重取）
   initPullToRefresh(() => router({ refresh: true }));

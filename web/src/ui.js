@@ -1,7 +1,8 @@
+import { musicPlatform } from './music-platform.js';
 // UI 工具：转义、toast、时长格式、歌曲行渲染（含点赞/收藏状态）、对话框封装。
 import { isKugouSong } from './kugou.js';
-import { musicPlatform } from './music-platform.js';
-import { favoriteKey, favoriteStates, libraryCall, libraryPreferences, trackRef } from './library-v2.js';
+import { isQqSong } from './qqmusic.js';
+import { favoriteKey, favoriteStates, libraryCall, libraryPreferences, trackProviderLabels, trackRef } from './library-v2.js';
 import { mdui } from './md.js';
 import { api, auth, decorScale, settings } from './api.js';
 import { levelBadge } from './level-badges.js';
@@ -49,6 +50,7 @@ export const QUALITY_TIERS = [
 ];
 export function tierLabel(k) {
   if (k === 'matched') return '匹配音源';
+  if (k === 'ytmusic') return 'YouTube Music';
   if (k === 'dolby') return '杜比全景声';
   if (k === 'vivid') return '臻音全景声';
   return QUALITY_TIERS.find(t => t.key === k)?.label || k;
@@ -423,7 +425,7 @@ async function fetchKugouStatus(ids) {
 
 async function fetchStatus(ids) {
   const missing = ids.filter(i => !statusCache.has(i));
-  const need = missing.filter(i => !hasKugouId(i));
+  const need = missing.filter(i => !hasKugouId(i) && !String(i).startsWith('qq:'));
   const kgStatus = fetchKugouStatus(missing.filter(hasKugouId));
   const token = auth.token;
   if (need.length) {
@@ -514,7 +516,7 @@ export function setNcmLiked(id, on) {
   if (!_ncmLikedSet) _ncmLikedSet = new Set();
   on ? _ncmLikedSet.add(id) : _ncmLikedSet.delete(id);
   _ncmLikeIntents.set(id, { on, at: Date.now() });
-  window.dispatchEvent(new CustomEvent('cm-likechange', { detail: { id, source: 'ncm' } }));
+  window.dispatchEvent(new CustomEvent('cm-likechange', { detail: { id, source: 'ncm', liked: !!on } }));
 }
 export function resetNcmLiked() {
   _ncmLikedSet = _ncmLikedPromise = null;
@@ -589,7 +591,7 @@ export async function toggleLikeDefault(song, onChange, sourceOverride) {
     if (token !== auth.token) return;
     if (platform === 'netease' && source === 'native') setNcmLiked(song.ncm_id, result.selected);
     setStatus(song.ncm_id, { liked: result.selected });
-    window.dispatchEvent(new CustomEvent('cm-likechange', { detail: { id: song.ncm_id, source } }));
+    window.dispatchEvent(new CustomEvent('cm-likechange', { detail: { id: song.ncm_id, source, liked: result.selected } }));
     toast(result.selected ? '已加入我喜欢' : '已移出我喜欢');
     onChange?.();
   } catch (error) { if (token === auth.token) toast(error.message); }
@@ -670,7 +672,7 @@ export function openLikeMenu(song, onChange) {
  * @param offset data-i 的起始下标——追加渲染时传已有条数，保证 data-i 始终是
  *               在**完整数组**里的绝对下标（点击行为依赖它）
  */
-export async function songListHTML(songs, { removable = false, offset = 0, likeSource: sourceOverride, cached = false, showLyric = false, readOnly = false, enqueue = false } = {}) {
+export async function songListHTML(songs, { removable = false, enqueue = false, offset = 0, likeSource: sourceOverride, cached = false, showLyric = false, showProvider = false, addQq = false, readOnly = false } = {}) {
   const st = readOnly ? [] : cached ? songs.map(s => getStatus(s.ncm_id)) : await fetchStatus(songs.map(s => s.ncm_id));
   const override = sourceOverride === 'ncm' ? 'native' : sourceOverride === 'local' ? 'aggregate' : undefined;
   const selected = auth.token && !cached && !readOnly ? await favoriteStates(songs,
@@ -687,6 +689,7 @@ export async function songListHTML(songs, { removable = false, offset = 0, likeS
         <div class="cm-song-name">${esc(s.name)}</div>
         <div class="cm-song-sub">
           <span>${esc(s.artists || '未知歌手')}${s.album ? ' · ' + esc(s.album) : ''}</span>
+          ${showProvider ? `<span class="cm-song-provider">${esc(trackProviderLabels[s.provider] || trackProviderLabels.netease)}</span>` : ''}
           ${s.pop ? `<span class="cm-pop" title="网易云热度"><span class="mi">local_fire_department</span>${s.pop}</span>` : ''}
           ${st[i]?.count ? `<span class="cm-like-n" title="网易云红心数"><span class="mi">favorite</span>${fmtCount(st[i].count)}</span>` : ''}
         </div>
@@ -694,12 +697,13 @@ export async function songListHTML(songs, { removable = false, offset = 0, likeS
           ? s.lyricContext.map(line => line.matched ? `<mark>${esc(line.txt)}</mark>` : `<span>${esc(line.txt)}</span>`).join('')
           : `<span>${esc(s.lyric || s.lyricMatch || '')}</span>`}</div>` : ''}
       </div>
-      ${s.mv || musicPlatform() === 'bilibili' ? `<button type="button" class="cm-song-mv" data-act="mv" data-i="${offset + i}" title="播放 MV" aria-label="播放 MV"><span class="material-icons-outlined" aria-hidden="true">smart_display</span></button>` : ''}
+      ${s.mv || (musicPlatform() === 'bilibili' && !isQqSong(s)) ? `<button type="button" class="cm-song-mv" data-act="mv" data-i="${offset + i}" title="播放 MV" aria-label="播放 MV"><span class="material-icons-outlined" aria-hidden="true">smart_display</span></button>` : ''}
       <span class="cm-song-dur">${fmtDur(s.duration)}</span>
       ${enqueue ? `<button type="button" class="cm-song-mv" data-act="queue" title="加入播放队列" aria-label="加入播放队列"><span class="material-icons-outlined" aria-hidden="true">queue</span></button>` : ''}
-      ${readOnly ? '' : `<span class="cm-song-like ${liked ? 'on' : ''}" data-act="like" data-i="${offset + i}" title="加入我喜欢">
-        <span class="material-icons-outlined">${liked ? 'favorite' : 'favorite_border'}</span>
-      </span>`}
+      ${readOnly ? '' : isQqSong(s) ? (addQq ? '<button type="button" class="cm-song-mv" data-act="add" title="加入流声歌单" aria-label="加入流声歌单"><span class="material-icons-outlined" aria-hidden="true">playlist_add</span></button>' : '') : `
+        <span class="cm-song-like ${liked ? 'on' : ''}" data-act="like" data-i="${offset + i}" title="加入我喜欢">
+          <span class="material-icons-outlined">${liked ? 'favorite' : 'favorite_border'}</span>
+        </span>`}
       ${removable ? `<span class="cm-song-more" data-act="remove" data-i="${offset + i}"><span class="material-icons-outlined">remove_circle_outline</span></span>` : ''}
     </div>`;
   }).join('') + `</div>`;
@@ -724,7 +728,8 @@ export async function renderSongList(el, songs, opts = {}) {
   }
   const slice = songs.slice(from);
   if (!slice.length) return [];
-  const htmlOptions = { removable: !!opts.onRemove, offset: from, likeSource: opts.likeSource, showLyric: !!opts.showLyric, readOnly: !!opts.readOnly, enqueue: !!opts.onQueue };
+  const htmlOptions = { removable: !!opts.onRemove, enqueue: !!opts.onQueue, offset: from, likeSource: opts.likeSource, showLyric: !!opts.showLyric,
+    showProvider: !!opts.showProvider, addQq: !!opts.onAddQq, readOnly: !!opts.readOnly };
   const token = auth.token, mode = settings.likeMode;
   const html = await songListHTML(slice, { ...htmlOptions, cached: !!opts.deferStatus });
 
@@ -757,6 +762,11 @@ export async function renderSongList(el, songs, opts = {}) {
         toggleLikeDefault(songs[i], opts.onLikeChange || (() => renderSongList(el, songs, opts)), opts.likeSource);
         return;
       }
+      if (act && act.dataset.act === 'add') {
+        e.stopPropagation();
+        opts.onAddQq?.(i);
+        return;
+      }
       if (act && act.dataset.act === 'remove') {
         e.stopPropagation();
         opts.onRemove && opts.onRemove(i);
@@ -782,7 +792,8 @@ export async function renderSongList(el, songs, opts = {}) {
       const updated = tmp.querySelectorAll('.cm-song');
       rows.forEach((row, i) => {
         if (!mounted.contains(row)) return;
-        row.querySelector('.cm-song-like').replaceWith(updated[i].querySelector('.cm-song-like'));
+        const like = updated[i].querySelector('.cm-song-like');
+        if (like) row.querySelector('.cm-song-like')?.replaceWith(like);
         row.querySelector('.cm-like-n')?.remove();
         const count = updated[i].querySelector('.cm-like-n');
         if (count) row.querySelector('.cm-song-sub').appendChild(count);
@@ -843,9 +854,13 @@ export function confirmDialog({ title, body = '', onOk }) {
 // transform 只是视觉溢出仍会被裁，改尺寸则不存在越界。
 export function decorHTML(user, size) {
   const id = user && user.avatarDecoration;
-  const url = id && api.decorUrl(id);
-  if (!url) return '';
+  if (!id) return '';
   const s = Math.round(size * decorScale(id) * 100) / 100;
+  // 按实际显示像素向上取固定档位：同一挂件在不同位置只生成少量缓存文件。
+  const bucket = s <= 32 ? 32 : s <= 48 ? 48 : s <= 64 ? 64
+    : s <= 96 ? 96 : s <= 128 ? 128 : s <= 192 ? 192 : 256;
+  const url = api.decorUrl(id, bucket);
+  if (!url) return '';
   return `<span class="cm-decor" style="width:${size}px;height:${size}px">`
     + `<img src="${esc(url)}" width="${s}" height="${s}" alt="" aria-hidden="true"></span>`;
 }

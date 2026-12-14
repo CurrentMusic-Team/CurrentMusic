@@ -1,45 +1,47 @@
-import { isKugouSong, kugouQuality, kugouRequest, KUGOU_QUALITIES } from './kugou.js';
-import { hasAndroidAtmos } from './android-atmos.js';
-import { supportsBinauralAudio } from './binaural-audio.js';
-import { BILI_BINAURAL, bilibiliQuality, bilibiliRequest, BILIBILI_QUALITIES, isBilibiliSong, supportsBilibiliDolby } from './bilibili.js';
 // 播放器 UI：底部迷你条 + 全屏播放页（封面/歌词/进度/音质/点赞/收藏/加入歌单）。
 import { allLibraryItems, libraryCall, libraryPreferences, platformLabels, trackRef, writePlaylist } from './library-v2.js';
 import { mdui } from './md.js';
-import { createWaveform, WAVE_STYLE } from './waveform.js';
-import { waveStyle, waveTilt } from './customize.js';
+import { LyricsClock, lyricWords } from './lyric-timeline.js';
+import { createLyricSweep } from './lyric-sweep.js';
+import { createPlayerGlow } from './player-glow.js';
 import { api, auth, settings } from './api.js';
 import { esc, toast, fmtDur, fmtCount, tierLabel, QUALITY_TIERS, getStatus, ensureStatus, isNcmLiked, ensureLikeState, toggleLikeDefault, dismissToasts, avatarHTML, skelComments, coverColors, defaultLyricSizeKey, getColorSchemeKey, applyColorScheme, setSongLoading } from './ui.js';
-import { player, wave, on } from './player.js';
+import { player, wave, on, sleepTimer } from './player.js';
 import { openShare } from './share.js';
 import { castIconHTML, openCastDialog } from './cast.js';
 import { openAskAI, ensureAiBot } from './ask-ai.js';
 import { createMiniProgress, createPlayerProgress } from './playback-progress.js';
-import { applyPlayerBackground, backgroundLabel, openPlayerBackground, updateBackgroundMotion } from './player-background.js';
+import { applyPlayerBackground, backgroundLabel, openPlayerBackground } from './player-background.js';
 import { layoutRect, layoutScale } from './tablet-scale.js';
 import { AIMO_ICONS, injectSlot, isAimo } from './aimo-icons.js';
+import { PLAYER_ICONS, playerIcon } from './player-icons.js';
+import { lyricOwner, lyricPreference, openLyricManager } from './lyric-manager.js';
+import { lyricOffset, shiftLyricRows } from './local-lyrics.js';
+import { isQqSong, qqQuality, QQ_QUALITIES, qqRequest } from './qqmusic.js';
+import { isKugouSong, kugouQuality, kugouRequest, KUGOU_QUALITIES } from './kugou.js';
+import { hasAndroidAtmos } from './android-atmos.js';
+import { supportsBinauralAudio } from './binaural-audio.js';
+import { BILI_BINAURAL, bilibiliQuality, bilibiliRequest, BILIBILI_QUALITIES, isBilibiliSong, supportsBilibiliDolby } from './bilibili.js';
+import { openQqComments } from './qq-comments.js';
 
-// Apple 风媒体图标（仿 SF Symbols：play.fill / pause.fill / backward.end.fill / forward.end.fill）。
-// 特征是**实心 + 圆角、无外圈**；Material 的 play_circle/pause_circle 自带圆圈，
-// 换成 play_arrow/pause 虽无圈但棱角生硬，故直接用 SVG 画出圆角。
-// stroke+linejoin:round 把三角形的角变圆（Apple 的标志性细节），fill=currentColor 随文字色。
-const AM_ICON = {
-  play: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M8 5.1v13.8L19.2 12z"/></svg>',
-  pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.4" y="5" width="3.7" height="14" rx="1.5"/><rect x="13.9" y="5" width="3.7" height="14" rx="1.5"/></svg>',
-  prev: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="5" y="5" width="2.1" height="14" rx="1.05" stroke="none"/><path d="M19 5.6v12.8L9.6 12z"/></svg>',
-  next: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="16.9" y="5" width="2.1" height="14" rx="1.05" stroke="none"/><path d="M5 5.6v12.8L14.4 12z"/></svg>',
-};
 const playSpinner = '<span class="cm-play-spinner" role="status" aria-label="正在准备播放"></span>';
 
 function amPlayIcon() {
   if (player.playPending) return playSpinner;
-  const icons = isAimo() ? AIMO_ICONS : AM_ICON;
+  const icons = isAimo() ? AIMO_ICONS : PLAYER_ICONS;
   return player.isPlaying() ? icons.pause : icons.play;
 }
 
 function miniPlayIcon() {
   if (isAimo()) return amPlayIcon();
   return player.playPending ? playSpinner
-    : `<span class="material-icons-outlined">${player.isPlaying() ? 'pause_circle' : 'play_circle'}</span>`;
+    : playerIcon(player.isPlaying() ? 'pauseCircle' : 'playCircle');
+}
+
+function setPlayerIcon(container, iconName) {
+  if (!container) return;
+  const slot = container.querySelector('[data-pl-ic]');
+  if (slot) slot.outerHTML = playerIcon(iconName);
 }
 
 // ---------- 网易云评论表情：方括号码 → emoji ----------
@@ -54,7 +56,6 @@ const isSoaringBirdTheme = () =>
   document.documentElement.getAttribute('data-ui-preset') === 'soaringbird';
 // 翱翔鸟Music 用 lp-* 结构，其余皮肤沿用 pl-*；查询时统一走这两个选择器。
 const lyricLineSel = () => (isSoaringBirdTheme() ? '.lp-lyric' : '.pl-lyric-line');
-const lyricTokenSel = () => (isSoaringBirdTheme() ? '.lp-tk' : '.ch');
 let closeTimer = 0;
 let lpScrollRaf = 0;
 let soarScrollRaf = 0;
@@ -65,13 +66,13 @@ let soarManualTimer = 0;     // 手动滑动后取消模糊的计时器
 
 // Apple 风格的小图标（shuffle / repeat / translate / 汉堡菜单）
 const SB_ICON = {
-  shuffle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3.4l3.4 4.4M13.4 7H17M3 17h3.4l7.2-9.4M17 7l2.6 0M17 17h3M20 5.6 22.6 8l-2.6 2.4M20 15.6 22.6 18l-2.6 2.4"/></svg>',
-  repeat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10V8.5A3.5 3.5 0 0 1 7.5 5H18"/><path d="m15.6 2.6 2.8 2.4-2.8 2.4"/><path d="M20 14v1.5A3.5 3.5 0 0 1 16.5 19H6"/><path d="m8.4 21.4-2.8-2.4 2.8-2.4"/></svg>',
-  translate: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 5.5h7M8 4v1.5M10.4 5.5c-.6 3-2.6 6-5.9 8"/><path d="M5 9.6c1.6 2.6 3.6 4.1 6 4.9"/><path d="M13.4 20l3-8 3 8M14.4 17.4h4"/></svg>',
-  more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
-  star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m12 3.6 2.55 5.17 5.7.83-4.12 4.02.97 5.68L12 16.6l-5.1 2.7.97-5.68L3.75 9.6l5.7-.83z"/></svg>',
-  starFill: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="m12 3.6 2.55 5.17 5.7.83-4.12 4.02.97 5.68L12 16.6l-5.1 2.7.97-5.68L3.75 9.6l5.7-.83z"/></svg>',
-  speaker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3l4-3.2v11.4l-4-3.2H4z"/><path d="M14.4 9.2a4 4 0 0 1 0 5.6M16.8 7a7.2 7.2 0 0 1 0 10"/></svg>',
+  shuffle: PLAYER_ICONS.shuffle,
+  repeat: PLAYER_ICONS.repeat,
+  translate: PLAYER_ICONS.translate,
+  more: PLAYER_ICONS.moreHorizontal,
+  star: PLAYER_ICONS.star,
+  starFill: PLAYER_ICONS.starFill,
+  speaker: PLAYER_ICONS.speaker,
 };
 
 // 滑块属于翱翔鸟主题。离开时恢复进入主题前的媒体音量。
@@ -97,10 +98,6 @@ function syncThemeVolume() {
 }
 on('song', syncThemeVolume);
 
-// 播放页波形：由**真实音频频谱**驱动（见 waveform.js），占位只有一张 canvas。
-// 之前这里是一组固定高度的柱子 + CSS 呼吸动画 —— 那与音乐无关，只是看起来在动；
-// 现在只有拿到真实频谱才画起伏，拿不到就画静默基线（不假装有律动）。
-let waveCtl = null;          // 当前播放页的波形控制器（关闭时销毁）
 function playerVisualsVisible() {
   const ov = overlay();
   return !document.hidden && !document.getElementById('commentOverlay') && ov && !ov.hidden && !ov.classList.contains('closing');
@@ -108,23 +105,19 @@ function playerVisualsVisible() {
 function syncPlayerVisuals() {
   const visible = playerVisualsVisible();
   overlay()?.classList.toggle('pl-background-paused', !visible);
-  if (waveCtl) waveCtl.setVisible(visible);
   if (!visible) {
-    stopKaraoke();
+    stopVisuals();
     if (springRaf) { cancelAnimationFrame(springRaf); springRaf = 0; }
   } else {
     curLyricIdx = -1;
     syncLyric();
     miniProgress?.update();
     fullProgress?.update();
+    startVisuals();
   }
 }
 document.addEventListener('cm-comments-visibility', syncPlayerVisuals);
 document.addEventListener('visibilitychange', syncPlayerVisuals);
-function waveformHTML() {
-  return `<div class="pl-waveform" id="plWaveform" aria-hidden="true"><canvas id="plWaveCanvas"></canvas></div>`;
-}
-
 // ---------- 迷你条 ----------
 
 let miniProgress = null, miniMeta = null, fullProgress = null;
@@ -142,17 +135,17 @@ function renderMini() {
         <div class="cm-mini-inner sb-pb is-empty">
           <div class="sb-pb__controls">
             <button type="button" class="sb-pb__ctrl sb-pb__ctrl--side" disabled aria-label="随机播放">${SB_ICON.shuffle}</button>
-            <button type="button" class="sb-pb__ctrl" disabled aria-label="上一首">${AM_ICON.prev}</button>
-            <button type="button" class="sb-pb__ctrl sb-pb__ctrl--play" disabled aria-label="播放">${AM_ICON.play}</button>
-            <button type="button" class="sb-pb__ctrl" disabled aria-label="下一首">${AM_ICON.next}</button>
+            <button type="button" class="sb-pb__ctrl" disabled aria-label="上一首">${PLAYER_ICONS.prev}</button>
+            <button type="button" class="sb-pb__ctrl sb-pb__ctrl--play" disabled aria-label="播放">${PLAYER_ICONS.play}</button>
+            <button type="button" class="sb-pb__ctrl" disabled aria-label="下一首">${PLAYER_ICONS.next}</button>
             <button type="button" class="sb-pb__ctrl sb-pb__ctrl--side" disabled aria-label="单曲循环">${SB_ICON.repeat}</button>
           </div>
           <div class="sb-pb__lcd sb-pb__lcd--empty">
             <img class="sb-pb__logo" src="brand-icon.png?v=sage1" alt="">
           </div>
           <div class="sb-pb__actions">
-            <button type="button" class="sb-pb__act" disabled aria-label="歌词"><span class="material-icons-outlined">lyrics</span></button>
-            <button type="button" class="sb-pb__act" disabled aria-label="展开全屏"><span class="material-icons-outlined">keyboard_arrow_up</span></button>
+            <button type="button" class="sb-pb__act" disabled aria-label="歌词">${playerIcon('lyrics')}</button>
+            <button type="button" class="sb-pb__act" disabled aria-label="展开全屏">${playerIcon('chevronUp')}</button>
             <div class="sb-pb__volume">${SB_ICON.speaker}<input type="range" min="0" max="1" step="0.01" value="${savedVolume() ?? player.audio.volume}" disabled aria-label="音量"></div>
           </div>
         </div>`;
@@ -162,7 +155,7 @@ function renderMini() {
   }
   el.style.display = '';
   const m = player.meta;
-  const status = player.loading ? '正在查找音源…' : player.starting ? '正在缓冲…'
+  const status = player.loading ? (player.fallbackNotice || '正在查找音源…') : player.starting ? '正在缓冲…'
     : player.urlInfo ? tierLabel(player.urlInfo.level) : '';
   const sub = [m.artists, status].filter(Boolean).join(' · ');
   // 播放/暂停和音质变化只更新内容，保留进度及正在操作的原生滑块。
@@ -189,14 +182,14 @@ function renderMini() {
       <div class="cm-mini-inner sb-pb">
         <div class="sb-pb__controls">
           <button type="button" class="sb-pb__ctrl sb-pb__ctrl--side${player.playMode === 'shuffle' ? ' is-on' : ''}" id="miniShuffle" aria-label="随机播放">${SB_ICON.shuffle}</button>
-          <button type="button" class="sb-pb__ctrl" id="miniPrev" aria-label="上一首">${AM_ICON.prev}</button>
+          <button type="button" class="sb-pb__ctrl" id="miniPrev" aria-label="上一首">${PLAYER_ICONS.prev}</button>
           <button type="button" class="sb-pb__ctrl sb-pb__ctrl--play" id="miniPlay" aria-label="播放/暂停">${amPlayIcon()}</button>
-          <button type="button" class="sb-pb__ctrl" id="miniNext" aria-label="下一首">${AM_ICON.next}</button>
+          <button type="button" class="sb-pb__ctrl" id="miniNext" aria-label="下一首">${PLAYER_ICONS.next}</button>
           <button type="button" class="sb-pb__ctrl sb-pb__ctrl--side${player.playMode === 'one' ? ' is-on' : ''}" id="miniRepeat" aria-label="单曲循环">${SB_ICON.repeat}</button>
         </div>
         <div class="sb-pb__lcd">
           <button type="button" class="sb-pb__art" id="miniArt" aria-label="展开全屏播放">
-            ${m.pic ? `<img src="${esc(m.pic)}" alt="">` : '<span class="material-icons-outlined">music_note</span>'}
+            ${m.pic ? `<img src="${esc(m.pic)}" alt="">` : playerIcon('musicNote')}
           </button>
           <button type="button" class="sb-pb__meta" id="miniMetaBtn">
             <span class="cm-mini-name">${esc(m.name)}</span>
@@ -205,8 +198,8 @@ function renderMini() {
           <div class="cm-mini-prog"></div>
         </div>
         <div class="sb-pb__actions">
-          <button type="button" class="sb-pb__act" id="miniLyrics" aria-label="歌词"><span class="material-icons-outlined">lyrics</span></button>
-          <button type="button" class="sb-pb__act" id="miniExpand" aria-label="展开全屏"><span class="material-icons-outlined">keyboard_arrow_up</span></button>
+          <button type="button" class="sb-pb__act" id="miniLyrics" aria-label="歌词">${playerIcon('lyrics')}</button>
+          <button type="button" class="sb-pb__act" id="miniExpand" aria-label="展开全屏">${playerIcon('chevronUp')}</button>
           <div class="sb-pb__volume">${SB_ICON.speaker}<input type="range" id="miniVolume" min="0" max="1" step="0.01" value="${savedVolume() ?? player.audio.volume}" aria-label="音量"></div>
         </div>
       </div>`;
@@ -237,13 +230,13 @@ function renderMini() {
   el.innerHTML = `
     <div class="cm-mini-prog"></div>
     <div class="cm-mini-inner">
-      ${m.pic ? `<img src="${esc(m.pic)}">` : `<div class="cm-mini-ph"><span class="material-icons-outlined">music_note</span></div>`}
+      ${m.pic ? `<img src="${esc(m.pic)}">` : `<div class="cm-mini-ph">${playerIcon('musicNote')}</div>`}
       <div class="cm-mini-text">
         <div class="cm-mini-name">${esc(m.name)}</div>
         <div class="cm-mini-sub">${esc(sub)}</div>
       </div>
       <span class="cm-mini-btn" id="miniPlay">${miniPlayIcon()}</span>
-      <span class="cm-mini-btn" id="miniNext"><span class="material-icons-outlined">skip_next</span></span>
+      <span class="cm-mini-btn" id="miniNext">${playerIcon('skipNext')}</span>
     </div>`;
   miniProgress = createMiniProgress(el.querySelector('.cm-mini-prog'), player);
   el.querySelector('#miniPlay').onclick = e => { e.stopPropagation(); player.toggle(); };
@@ -258,10 +251,9 @@ on('time', () => {
     miniProgress?.update();
     if (playerVisualsVisible()) {
       fullProgress?.update();
-      updateBackgroundMotion(wave, player.isPlaying());
     }
   }
-  syncLyric();
+  if (!visualFrame) syncLyric();
 });
 
 // ---------- 全屏播放页 ----------
@@ -275,27 +267,38 @@ function paintLyricSource() {
   if (!status) return;
   const data = lyricRequest?.data;
   const sources = { 'lddc:qm': 'QQ 音乐', 'lddc:kg': '酷狗音乐', 'lddc:ne': '网易云音乐',
-    'lddc:lrclib': 'LRCLIB', 'ncm:yrc': '网易云音乐', 'ncm:lrc': '网易云音乐', 'kugou:krc': '酷狗概念版', 'kugou:lrc': '酷狗概念版' };
+    'lddc:lrclib': 'LRCLIB', 'ncm:yrc': '网易云音乐', 'ncm:lrc': '网易云音乐', 'qqmusic:lrc': 'QQ 音乐', 'kugou:krc': '酷狗概念版', 'kugou:lrc': '酷狗概念版' };
   const timing = data?.wordLevel ? '逐字' : lyricLines.some(line => line.wSynth) ? '估算逐字' : '逐行';
+  const source = data?.source?.startsWith('local:') ? '手动歌词' : sources[data?.source];
   status.textContent = lyricRequest?.failed ? '歌词加载失败' : !data ? '正在查找歌词…'
     : data.instrumental ? '纯音乐' : !lyricLines.length ? '暂无歌词'
-      : [sources[data.source], timing].filter(Boolean).join(' · ');
+      : [source, timing].filter(Boolean).join(' · ');
+}
+
+function updateLyricRows() {
+  const rows = (lyricRequest?.data?.lines || []).filter(row => row.txt);
+  lyricLines = shiftLyricRows(rows, lyricOffset(lyricPreference(player.meta?.ncm_id).offsetMs));
+  curLyricIdx = -1;
+  renderLyric();
+  paintLyricSource();
+  syncLyric(true);
 }
 
 async function loadLyric() {
-  const id = player.meta?.ncm_id;
+  const song = player.meta;
+  const id = song?.ncm_id;
   if (!id) return;
-  const key = JSON.stringify([settings.base, id, autoLyrics]);
+  const owner = lyricOwner();
+  const key = JSON.stringify([settings.base, owner, id, autoLyrics]);
   if (lyricRequest?.key === key && !lyricRequest.failed) {
     if (!document.getElementById('plLyric')?.hasChildNodes()) renderLyric();
     syncLyric(true);
     return;
   }
-  const request = { id, key, base: settings.base };
-  if (lyricRequest?.id !== id || lyricRequest?.base !== request.base) {
+  const request = { id, key, owner, base: settings.base };
+  if (lyricRequest?.id !== id || lyricRequest?.owner !== owner || lyricRequest?.base !== request.base) {
     lyricLines = [];
     curLyricIdx = -1;
-    karaokeSpans = null;
   }
   lyricRequest = request;
   renderLyric();
@@ -303,28 +306,25 @@ async function loadLyric() {
   pushDesktopLyric(-1, true);
   let data;
   try {
-    data = isBilibiliSong(player.meta) ? { lines: [] } : isKugouSong(player.meta) ? await kugouRequest('track.lyrics', { id: player.meta.kugou_id }) : await api.lyric(id, autoLyrics);
+    data = lyricPreference(id).data || await (isQqSong(song)
+      ? qqRequest('/lyric', { query: { id: song.qq_mid } })
+      : isBilibiliSong(song) ? Promise.resolve({ lines: [] })
+        : isKugouSong(song) ? kugouRequest('track.lyrics', { id: song.kugou_id }) : api.lyric(id, autoLyrics));
     if (!Array.isArray(data?.lines)) throw new Error('歌词格式无效');
   } catch {
     request.failed = true;
     data = undefined;
   }
-  if (request !== lyricRequest || request.base !== settings.base || player.meta?.ncm_id !== id) return;
+  if (request !== lyricRequest || request.base !== settings.base || lyricOwner() !== owner || player.meta?.ncm_id !== id) return;
   request.data = data;
-  lyricLines = (data?.lines || []).filter(l => l.txt);
-  curLyricIdx = -1;
-  karaokeSpans = null;
-  renderLyric();
-  paintLyricSource();
-  syncLyric();
-  fireKaraoke();
+  updateLyricRows();
 }
 
 const PLAY_MODES = [
-  { key: 'list', icon: 'repeat', aimoIcon: 'repeat', label: '列表循环' },
-  { key: 'one', icon: 'repeat_one', aimoIcon: 'repeatOne', label: '单曲循环' },
-  { key: 'order', icon: 'trending_flat', aimoIcon: 'order', label: '顺序播放' },
-  { key: 'shuffle', icon: 'shuffle', aimoIcon: 'shuffle', label: '随机播放' },
+  { key: 'list', icon: 'repeat', plIcon: 'repeat', aimoIcon: 'repeat', label: '列表循环' },
+  { key: 'one', icon: 'repeat_one', plIcon: 'repeatOne', aimoIcon: 'repeatOne', label: '单曲循环' },
+  { key: 'order', icon: 'trending_flat', plIcon: 'arrowRight', aimoIcon: 'order', label: '顺序播放' },
+  { key: 'shuffle', icon: 'shuffle', plIcon: 'shuffle', aimoIcon: 'shuffle', label: '随机播放' },
 ];
 
 // ---------- 歌词多语言模式 ----------
@@ -406,28 +406,68 @@ const LYRIC_SIZES = [
 ];
 let lyricSizeKey = localStorage.getItem('cm.lyricSize') || defaultLyricSizeKey();
 let lyricKaraoke = localStorage.getItem('cm.karaoke') !== '0';   // 逐字歌词（卡拉OK），默认开启
+let estimatedKaraoke = localStorage.getItem('cm.karaoke.estimated') !== '0';
+let lyricAutoHide = localStorage.getItem('cm.lyric.autoHide') === '1';
+let lyricIdleTimeout = 0;
 
-// 窄屏播放页视图：cover（封面+控制） ↔ lyric（整屏歌词），点击主区域切换
+function showLyricControls() {
+  clearTimeout(lyricIdleTimeout);
+  const ov = overlay();
+  if (!ov) return;
+  ov.classList.remove('cm-lyric-idle');
+  const reveal = ov.querySelector('#plShowControls');
+  if (!reveal || ov.hidden) return;
+  const lyricsView = ov.querySelector('.pl-body.view-lyric, .lp.lp-mobile-lyrics');
+  reveal.hidden = true;
+  if (!lyricAutoHide || !lyricsView || !matchMedia('(max-width: 599px)').matches) return;
+  lyricIdleTimeout = setTimeout(() => {
+    if (ov.contains(document.activeElement) && document.activeElement !== reveal) return;
+    ov.classList.add('cm-lyric-idle');
+    reveal.hidden = false;
+  }, 3000);
+}
+
+// 窄屏播放页视图：cover（封面+控制） ↔ lyric（整屏歌词），支持左右滑动或点击切换
 let playerView = sessionStorage.getItem('cm.playerView') || 'cover';
+let playerSwipeCleanup = null;
+let playerSettleTimer = 0;
+let playerSwipeSuppressClickUntil = 0;
 function setPlayerView(v) {
   playerView = v;
   try { sessionStorage.setItem('cm.playerView', v); } catch { /* 隐私模式 */ }
-  const bodyEl = document.querySelector('.pl-body');
+  const bodyEl = document.querySelector('#playerOverlay .pl-body');
   if (bodyEl) {
     // 保留主题自定义的附加类（如翱翔鸟Music 的 sb-grid），只替换视图类
     const extra = Array.from(bodyEl.classList).filter(c => c !== 'pl-body' && !c.startsWith('view-')).join(' ');
     bodyEl.className = ('pl-body ' + extra + ' view-' + v).replace(/\s+/g, ' ').trim();
+    bodyEl.style.setProperty('--pl-swipe-p', v === 'lyric' ? '1' : '0');
   }
-  if (!karaokeVisible()) stopKaraoke();
+  document.querySelectorAll('#plPagerDots .pl-pager-dot').forEach(dot => {
+    const active = dot.dataset.view === v;
+    dot.classList.toggle('is-active', active);
+    dot.setAttribute('aria-selected', String(active));
+  });
   if (v === 'lyric') {
     // 视图尺寸变化后：重算垫片并让当前行重新居中
     requestAnimationFrame(() => {
       layoutLyricPads();
       userScrollUntil = 0;
       curLyricIdx = -1;      // 强制 syncLyric 重新滚动到当前行
-      syncLyric();
+      syncLyric(true);
     });
   }
+  showLyricControls();
+}
+function animatePlayerView(target) {
+  const bodyEl = document.querySelector('#playerOverlay .pl-body');
+  if (bodyEl) {
+    clearTimeout(playerSettleTimer);
+    bodyEl.classList.add('is-settling');
+    playerSettleTimer = setTimeout(() => {
+      bodyEl.classList.remove('is-settling');
+    }, 260);
+  }
+  setPlayerView(target);
 }
 
 const boundLyricBoxes = new WeakSet();
@@ -436,9 +476,10 @@ function renderLyric() {
   if (!box) return;
   const soar = isSoaringBirdTheme();
   if (!lyricLines.length) {
+    selectSweep(null, -1);
     box.innerHTML = lyricRequest && !lyricRequest.data && !lyricRequest.failed
       ? '<div class="pl-lyric-empty">歌词加载中…</div>' : soar
-      ? `<div class="lp-nolyrics"><span class="lp-nolyrics__badge" aria-hidden="true"><span class="material-icons-outlined">music_note</span></span><p class="lp-nolyrics__title">暂无歌词</p><p class="lp-nolyrics__sub">这首歌是纯音乐，或歌词尚未收录</p></div>`
+      ? `<div class="lp-nolyrics"><span class="lp-nolyrics__badge" aria-hidden="true">${playerIcon('musicNote')}</span><p class="lp-nolyrics__title">暂无歌词</p><p class="lp-nolyrics__sub">这首歌是纯音乐，或歌词尚未收录</p></div>`
       : `<div class="pl-lyric-empty">暂无歌词</div>`;
     return;
   }
@@ -448,9 +489,7 @@ function renderLyric() {
   // 翱翔鸟Music：1:1 复刻参考项目的 lp-lyrics 结构（首垫片 + 尾垫片，均可停到中线）
   if (soar) {
     box.style.setProperty('--active-i', String(curLyricIdx >= 0 ? curLyricIdx : 0));
-    // 只按纯文本渲染全部行，当前行再在 syncLyric 里按词切分。
-    // 若全量切词，每行都变成一串 inline-block，行内不再有换行机会（长句横向溢出、错位），
-    // 而且每次重建都要为整首歌词做大量文本栅格化，播放时表现为明显卡顿。
+    // 保留完整文本节点，逐字遮罩按浏览器实际排版计算。
     // 首垫片 = 半个面板高：否则第一句永远只能贴在顶部，滚不到中线（Apple 同款居中）。
     // 整列包进 __track：滚动改用 transform 位移（合成层），不再逐帧写 scrollTop。
     // scrollTop 会让「overflow + mask」的容器每帧重新栅格化整列文字，这是换行必卡的根因。
@@ -475,12 +514,7 @@ function renderLyric() {
       `<div class="pl-lyric-pad" id="padTop"></div>` +
       lyricLines.map((l, i) => {
         const { main, sub } = lineParts(l);
-        // 逐字：仅当该行有逐字/逐词轴、且当前显示的是原文时启用（翻译/罗马音无逐字轴）
-        const karaokeOK = lyricKaraoke && l.w && l.w.length
-          && (lyricMode === 'bi' || lyricMode === 'orig' || lyricMode === 'orig-roma');
-        const body = karaokeOK
-          ? `<div class="lyr">${l.w.map(([wt, tx]) => `<span class="ch" data-t="${wt}">${esc(tx)}</span>`).join('')}</div>`
-          : `<div>${esc(main)}</div>`;
+        const body = `<div class="lyr">${esc(main)}</div>`;
         return `<div class="pl-lyric-line" data-i="${i}" style="--i:${i}">${body}${sub ? `<div class="pl-lyric-trans">${esc(sub)}</div>` : ''}</div>`;
       }).join('') +
       `<div class="pl-lyric-pad" id="padBot"></div>`;
@@ -515,10 +549,13 @@ function renderLyric() {
       el.classList.toggle('is-far', Math.abs(idx - curLyricIdx) >= 4);
       soarStagger(el, idx, curLyricIdx);
     });
-    soarTokenizeAround(box, curLyricIdx);
   }
   if (soar) layoutSoarPads();
   if (!soar) layoutLyricPads();
+  if (curLyricIdx >= 0) {
+    selectSweep(box.querySelector(`${lyricLineSel()}[data-i="${curLyricIdx}"]`), curLyricIdx);
+    paintSweep(player.posMs());
+  }
   if (boundLyricBoxes.has(box)) return;
   boundLyricBoxes.add(box);
   // 只在真实用户输入时暂停自动跟随 3 秒。
@@ -553,39 +590,6 @@ function renderLyric() {
   }, { passive: true });
 }
 
-/* 中英混排分词：中文按字、英文按词、空白与符号各自成段（逐字动画的最小单元） */
-const SOAR_TOKEN_RE = /[\u4e00-\u9fa5]|[a-zA-Z0-9'’]+|\s+|./gu;
-
-function soarKaraokeOK() {
-  return lyricKaraoke && (lyricMode === 'bi' || lyricMode === 'orig' || lyricMode === 'orig-roma');
-}
-
-function soarTokenizeLine(box, idx) {
-  const line = lyricLines[idx];
-  if (!line || !soarKaraokeOK()) return;
-  const el = box.querySelector(`.lp-lyric[data-i="${idx}"]`);
-  const txt = el && el.querySelector('.lp-lyric__text');
-  if (!txt || txt.querySelector('.lp-tk')) return;
-  const main = lineParts(line).main || '';
-  const words = line.w?.map(([, text]) => text);
-  const timed = words?.length && words.join('') === main;
-  const tokens = timed ? words
-    : autoLyrics ? [] : (main.match(SOAR_TOKEN_RE) || []);
-  if (!tokens.length) return;
-  txt.classList.toggle('is-word-timed', !!timed);
-  txt.innerHTML = tokens.map(tx => `<span class="lp-tk">${esc(tx)}</span>`).join('');
-  soarResetSweep();
-}
-
-/* 换行前就把上下若干行分好词：换行时无需再重建 DOM，
-   既不会在切行那一帧重排（卡顿），也不会出现「文字先消失再出现」。 */
-const SOAR_TOKEN_WINDOW = 6;
-function soarTokenizeAround(box, i) {
-  const from = Math.max(0, i - SOAR_TOKEN_WINDOW);
-  const to = Math.min(lyricLines.length - 1, i + SOAR_TOKEN_WINDOW);
-  for (let k = from; k <= to; k += 1) soarTokenizeLine(box, k);
-}
-
 // 翱翔鸟Music：首垫片 = 半个面板高，让第一句也能滚到中线（尾垫片由 CSS 的 42vh 负责）
 function layoutSoarPads() {
   const box = document.getElementById('plLyric');
@@ -606,192 +610,72 @@ function layoutLyricPads() {
   if (top) top.style.height = h + 'px';
   if (bot) bot.style.height = h + 'px';
 }
+// Fullscreen lyrics and glow share one display clock and one animation loop.
+// Background/desktop lyrics still use the player's native time events.
+const lyricClock = new LyricsClock();
+const sweep = createLyricSweep();
+const readPosition = () => player.posMs();
+let visualFrame = 0, glow, currentText, currentWords = [];
+
+function selectSweep(row, index) {
+  sweep.reset();
+  currentText = row?.querySelector('.lyr, .lp-lyric__text');
+  const line = lyricLines[index];
+  const original = lyricMode === 'bi' || lyricMode === 'orig' || lyricMode === 'orig-roma';
+  currentWords = lyricKaraoke && original && line && currentText?.textContent === line.txt &&
+    (estimatedKaraoke || !line.wSynth)
+    ? lyricWords(line, lyricLines[index + 1]?.t, estimatedKaraoke && !autoLyrics && isSoaringBirdTheme())
+    : [];
+}
+
+function paintSweep(time) {
+  if (!currentWords.length || !currentText?.isConnected) return;
+  if (isSoaringBirdTheme() || window.innerWidth >= 600 || playerView === 'lyric' ||
+      currentText.closest('.pl-body')?.classList.contains('is-swiping')) {
+    sweep.paint(currentText, currentWords, time);
+  }
+}
+
+function drawVisuals(frame) {
+  visualFrame = 0;
+  if (!playerVisualsVisible() || !player.isPlaying()) return;
+  const time = lyricClock.read(frame, readPosition, player.audio?.playbackRate || 1);
+  syncLyric(false, time);
+  paintSweep(time);
+  glow?.draw(frame);
+  visualFrame = requestAnimationFrame(drawVisuals);
+}
+
+function startVisuals() {
+  if (!visualFrame && playerVisualsVisible() && player.isPlaying()) {
+    visualFrame = requestAnimationFrame(drawVisuals);
+  }
+}
+
+function stopVisuals() {
+  cancelAnimationFrame(visualFrame);
+  visualFrame = 0;
+  lyricClock.reset();
+  glow?.clear();
+}
+
+function refreshSweep() {
+  sweep.reset();
+  if (playerVisualsVisible()) paintSweep(player.posMs());
+}
+
 window.addEventListener('resize', () => {
-  if (karaokeVisible()) startKaraoke();
-  else stopKaraoke();
   layoutLyricPads();
   layoutSoarPads();
-  // 旋转/分栏/改窗口大小后重新量取画布（控制器随播放页存在与否，安全空转）
-  if (waveCtl) waveCtl.resize();
+  refreshSweep();
 });
-if (window.addEventListener) window.addEventListener('orientationchange', () => { if (waveCtl) waveCtl.resize(); });
-
-// ---------- 逐字点亮（卡拉OK） ----------
-let karaokeRaf = 0, karaokeLine = -1, karaokeIdx = -1, karaokeTick = 0;
-
-// 支持连续填充（background-clip:text）时走 Apple 风格的「扫光」，
-// 否则退化为逐字跳色（老引擎兜底）
-const CAN_SWEEP = (() => {
-  try {
-    return CSS.supports('-webkit-background-clip', 'text') || CSS.supports('background-clip', 'text');
-  } catch (e) {
-    return false;
-  }
-})();
-
-let karaokeSpans = null;
-let karaokeVals = [];
-
-/* ---------- 翱翔鸟Music：无词级轴时的「行内匀速扫光」 ----------
-   数据源大多只有行级时间轴（l.w 为空），Apple Music 的观感是：
-   把整行按字符宽度均分到这一行的时间跨度里，羽化边界连续向右推进，
-   而不是「每个字各扫各的」。只有边界所在的那个字符需要写 --cp，
-   其余已唱/未唱分别固定 100 / 0，因此每帧只有一次样式写入。 */
-const SOAR_LEAD_MS = 90;          // 补偿音频输出与渲染延迟
-let soarLine = -1, soarSpans = [], soarIdx = -1, soarCp = -1, soarDone = false;
-
-function soarResetSweep() {
-  soarLine = -1; soarSpans = []; soarIdx = -1; soarCp = -1; soarDone = false;
-}
-
-function soarSweep(now, line, spans) {
-  if (soarLine !== curLyricIdx || !soarSpans.length || soarSpans.length !== spans.length) {
-    // 按字符「文本宽度」分配时间：中文/全角按 1，西文/半角按 0.55。
-    // 之前用 getBoundingClientRect 量真实像素，会在换行那一帧强制同步布局（整列文字重排），
-    // 正是「换行卡住/闪一下」的来源之一；字符权重足够接近，还完全不需要读布局。
-    const widths = Array.prototype.map.call(spans, s => {
-      const tx = s.textContent || '';
-      let w = 0;
-      for (let k = 0; k < tx.length; k += 1) w += tx.charCodeAt(k) > 255 ? 1 : 0.55;
-      return w || 1;
-    });
-    const total = widths.reduce((a, b) => a + b, 0) || 1;
-    let acc = 0;
-    soarSpans = widths.map(w => { const s0 = acc; acc += w; return [s0 / total, acc / total]; });
-    soarLine = curLyricIdx; soarIdx = -1; soarCp = -1; soarDone = false;
-  }
-  const next = lyricLines[curLyricIdx + 1];
-  const dur = Math.max(400, (next ? next.t : line.t + 4000) - line.t);
-  const p = Math.min(1, Math.max(0, (now + SOAR_LEAD_MS - line.t) / dur));
-
-  let ci = soarIdx >= 0 ? soarIdx : 0;
-  while (ci < soarSpans.length - 1 && p > soarSpans[ci][1]) ci += 1;
-  while (ci > 0 && p < soarSpans[ci][0]) ci -= 1;
-  const [s0, e0] = soarSpans[ci];
-  const frac = e0 > s0 ? Math.min(1, Math.max(0, (p - s0) / (e0 - s0))) : 0;
-
-  if (ci !== soarIdx) {
-    const prev = soarIdx;
-    const lo = Math.max(0, Math.min(prev, ci));
-    const hi = Math.min(spans.length - 1, Math.max(prev, ci));
-    for (let i = lo; i <= hi; i += 1) {
-      const el = spans[i];
-      if (!el) continue;
-      el.classList.toggle('is-sung', i < ci);
-      el.classList.toggle('is-current', i === ci);
-      el.style.setProperty('--cp', i < ci ? '100' : '0');
-    }
-    soarIdx = ci; soarCp = -1;
-  }
-
-  const cp = Math.round(frac * 200) / 2;      // 0.5% 步进，肉眼连续又不刷爆
-  if (cp !== soarCp) { spans[ci].style.setProperty('--cp', String(cp)); soarCp = cp; }
-
-  // 末字唱满：整行补满，避免切行瞬间最后一个字停在 99.5%
-  if (ci === spans.length - 1 && cp >= 100 && !soarDone) {
-    for (let i = 0; i < spans.length; i += 1) {
-      spans[i].style.setProperty('--cp', '100');
-      spans[i].classList.add('is-sung');
-    }
-    spans[spans.length - 1].classList.remove('is-current');
-    soarDone = true;
-  }
-}
-
-function karaokeVisible() {
-  return lyricKaraoke && playerVisualsVisible()
-    && (isSoaringBirdTheme() || window.innerWidth >= 600 || playerView === 'lyric');
-}
-
-function fireKaraoke() {
-  if (!karaokeVisible()) return;
-  const line = lyricLines[curLyricIdx];
-  if (!line) return;
-  const now = player.posMs();
-
-  // 获取或重建当前行的 DOM 缓存
-  if (karaokeLine !== curLyricIdx || !karaokeSpans) {
-    const box = document.getElementById('plLyric');
-    if (!box) return;
-    const el = box.querySelector(`${lyricLineSel()}[data-i="${curLyricIdx}"]`);
-    if (!el) return;
-    karaokeSpans = el.querySelectorAll(lyricTokenSel());
-    // 兜底：该行还没分词（跳转/首次载入落在预热窗口外）→ 立刻补分词
-    if (!karaokeSpans.length && isSoaringBirdTheme()) {
-      soarTokenizeLine(box, curLyricIdx);
-      karaokeSpans = el.querySelectorAll(lyricTokenSel());
-    }
-    karaokeVals = new Array(karaokeSpans.length).fill(-1);
-    karaokeLine = curLyricIdx;
-    karaokeTick = 0;                 // 换行后首帧立即绘制
-  }
-  const spans = karaokeSpans;
-  if (!spans.length) return;
-
-  const sbTheme = isSoaringBirdTheme();
-  const w = line.w;
-  if (sbTheme && !spans[0].parentElement.classList.contains('is-word-timed')) {
-    if (!autoLyrics) soarSweep(now, line, spans);
-    return;
-  }
-  if (!w) return;
-
-  if (!CAN_SWEEP && !sbTheme) {       // 老引擎兜底：逐字跳色
-    let idx = -1;
-    for (let k = 0; k < w.length; k++) { if (w[k][0] <= now) idx = k; else break; }
-    if (idx === karaokeIdx) return;
-    karaokeIdx = idx;
-    spans.forEach((sp, k) => sp.classList.toggle('on', k <= idx));
-    return;
-  }
-
-  for (let k = 0; k < spans.length && k < w.length; k++) {
-    const start = w[k][0];
-    const end = line.words?.[k]?.end ?? w[k + 1]?.[0] ?? start + 280;
-    let p = (now - start) / Math.max(60, end - start);
-    p = p < 0 ? 0 : (p > 1 ? 1 : p);
-    // 量化后比较（避免无变化时重写样式导致重栅格化闪烁）：
-    // 翱翔鸟用 1%（100 档，肉眼连续），其余皮肤 5%。
-    const step = sbTheme ? 100 : 20;
-    const q = Math.round(p * step) / step;
-    if (q === karaokeVals[k]) continue;
-    karaokeVals[k] = q;
-    spans[k].style.setProperty('--p', q.toFixed(2));
-    if (sbTheme) {
-      // 翱翔鸟Music：Apple Music 用 --cp（0-100）驱动羽化扫光，并标记已唱/正在唱
-      spans[k].style.setProperty('--cp', String(Math.round(q * 100)));
-      spans[k].classList.toggle('is-sung', q >= 1);
-      spans[k].classList.toggle('is-current', q > 0 && q < 1);
-    }
-    const sweeping = q > 0 && q < 1;
-    if (spans[k].classList.contains('sweep') !== sweeping) spans[k].classList.toggle('sweep', sweeping);
-  }
-}
-
-function startKaraoke() {
-  const line = lyricLines[curLyricIdx];
-  if (karaokeRaf || !line || (!line.w?.length && (autoLyrics || !isSoaringBirdTheme()))
-      || !karaokeVisible() || !player.isPlaying()) return;
-  const step = now => {
-    karaokeRaf = 0;
-    if (!karaokeVisible() || !player.isPlaying()) return;
-    if (now - karaokeTick >= 32) {
-      karaokeTick = now;
-      fireKaraoke();
-    }
-    karaokeRaf = requestAnimationFrame(step);
-  };
-  karaokeRaf = requestAnimationFrame(step);
-}
-function stopKaraoke() {
-  if (karaokeRaf) cancelAnimationFrame(karaokeRaf);
-  karaokeRaf = 0;
-  karaokeLine = -1;
-  karaokeIdx = -1;
-  karaokeSpans = null;
-  karaokeVals = [];
-  karaokeTick = 0;
-}
+document.fonts?.addEventListener?.('loadingdone', refreshSweep);
+on('seeked', () => {
+  lyricClock.reset();
+  glow?.reset();
+  syncLyric();
+  paintSweep(player.posMs());
+});
 
 let curLyricIdx = -1;
 let userScrollUntil = 0;
@@ -837,15 +721,23 @@ function updateLyricDepth(box) {
     depthRaf = 0;
     const centerY = box.scrollTop + box.clientHeight / 2;
     const maxDist = box.clientHeight * 0.55;
+    if (!maxDist) return;
     const lines = box.querySelectorAll('.pl-lyric-line');
-    for (let j = 0; j < lines.length; j++) {
-      const el = lines[j];
-      const lineCenter = el.offsetTop + el.offsetHeight / 2;
-      const d = Math.abs(lineCenter - centerY);
-      // 近处 0.68 → 远处 0.30（.cur 行的 opacity 由 CSS 覆盖为 1）
-      const fade = Math.max(0.30, 0.68 - (d / maxDist) * 0.38);
-      el.style.setProperty('--depth', fade.toFixed(2));
+    // Locate the visible window first. Batch layout reads before writing styles.
+    let lo = 0, hi = lines.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (lines[mid].offsetTop + lines[mid].offsetHeight < centerY - maxDist) lo = mid + 1;
+      else hi = mid;
     }
+    const depths = [];
+    for (let j = lo; j < lines.length; j++) {
+      const top = lines[j].offsetTop;
+      if (top > centerY + maxDist) break;
+      const distance = Math.abs(top + lines[j].offsetHeight / 2 - centerY);
+      depths.push(Math.max(.30, .68 - distance / maxDist * .38).toFixed(2));
+    }
+    depths.forEach((value, index) => lines[lo + index].style.setProperty('--depth', value));
   });
 }
 
@@ -857,12 +749,11 @@ function soarStagger(el, idx, active) {
   el.style.setProperty('--sd', `${d}ms`);
 }
 
-function syncLyric(force = false) {
+function syncLyric(force = false, t = player.posMs()) {
   if (!lyricLines.length) {
     pushDesktopLyric(-1);
     return;
   }
-  const t = player.posMs();
   let start = 0, end = lyricLines.length;
   while (start < end) {
     const middle = (start + end) >>> 1;
@@ -894,18 +785,12 @@ function syncLyric(force = false) {
       : box.querySelector(`.pl-lyric-line[data-i="${previous}"]`))?.classList.remove('cur');
     box.querySelector(`.pl-lyric-line[data-i="${i}"]`)?.classList.add('cur');
   }
-  stopKaraoke();
-  karaokeSpans = null;
-  startKaraoke();
-  soarResetSweep();
-  // 预分词：当前行 ±6 行都切好，换行时不再动 DOM
-  if (soar) soarTokenizeAround(box, i);
   const cur = box.querySelector(`${lyricLineSel()}[data-i="${i}"]`);
+  selectSweep(cur, i);
+  paintSweep(t);
   if (!cur) return;
   if (Date.now() < userScrollUntil) return;
   if (soar) {
-    // 换行这一帧刚把新行改成逐字 span，行高可能刚变过；等布局落定再测量，
-    // 否则滚动目标基于旧高度，上一行会被顶出遮罩（表现为「上方少一行」）。
     if (soarScrollRaf) cancelAnimationFrame(soarScrollRaf);
     soarScrollRaf = requestAnimationFrame(() => {
       soarScrollRaf = 0;
@@ -982,6 +867,161 @@ function soarManualScroll(box, dy) {
   soarManualTimer = setTimeout(() => box.classList.remove('is-manual'), 3200);
 }
 
+function bindMobileSwipePager(ov, bodyEl) {
+  const leftEl = bodyEl.querySelector('.pl-left');
+  const dotsEl = bodyEl.querySelector('#plPagerDots');
+  const ctrlEl = bodyEl.querySelector('.pl-ctrl');
+  const syncDockHeight = () => {
+    if (!bodyEl.isConnected || !leftEl) return;
+    if (window.innerWidth >= 600 || getComputedStyle(leftEl).display === 'contents') {
+      bodyEl.style.removeProperty('--pl-dock-h');
+      return;
+    }
+    const anchor = dotsEl && getComputedStyle(dotsEl).display !== 'none' ? dotsEl : ctrlEl;
+    if (!anchor) return;
+    const dockH = Math.max(0, Math.round(layoutRect(bodyEl).bottom - layoutRect(anchor).top));
+    if (dockH > 0) bodyEl.style.setProperty('--pl-dock-h', dockH + 'px');
+  };
+  requestAnimationFrame(syncDockHeight);
+  let ro = null;
+  if (typeof ResizeObserver !== 'undefined' && leftEl) {
+    ro = new ResizeObserver(syncDockHeight);
+    ro.observe(bodyEl);
+    if (ctrlEl) ro.observe(ctrlEl);
+  }
+  window.addEventListener('resize', syncDockHeight);
+
+  let active = false, locked = '', startX = 0, startY = 0, lastX = 0, lastT = 0, vx = 0, base = 0, stageW = 320;
+  const reset = () => { active = false; locked = ''; vx = 0; };
+  const onTouchStart = e => {
+    if (window.innerWidth >= 600 || !e.touches || e.touches.length !== 1) return reset();
+    if (e.target.closest('.pl-seekbar, input, .pl-ctrl, .pl-transport, .pl-top, .pl-lyric-tools, .pl-pager-dots, button, a')) return reset();
+    const t = e.touches[0];
+    active = true; locked = '';
+    startX = lastX = t.clientX; startY = t.clientY;
+    lastT = Date.now(); vx = 0;
+    base = playerView === 'lyric' ? 1 : 0;
+    stageW = Math.max(180, layoutRect(bodyEl).width || window.innerWidth);
+  };
+  const onTouchMove = e => {
+    if (!active || !e.touches || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - startX;
+    const dy = t.clientY - startY;
+    if (!locked) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      if (Math.abs(dy) > Math.abs(dx) * 1.1) { locked = 'vertical'; reset(); return; }
+      locked = 'horizontal';
+      syncDockHeight();
+      clearTimeout(playerSettleTimer);
+      bodyEl.classList.remove('is-settling');
+      bodyEl.classList.add('is-swiping');
+      if (base === 0) {
+        requestAnimationFrame(() => {
+          layoutLyricPads();
+          userScrollUntil = 0;
+          curLyricIdx = -1;
+          syncLyric(true);
+        });
+      }
+    }
+    if (locked === 'horizontal') {
+      e.preventDefault();
+      const now = Date.now();
+      const dt = now - lastT;
+      if (dt > 0) vx = (t.clientX - lastX) / dt;
+      lastX = t.clientX; lastT = now;
+      const raw = base - dx / stageW;
+      const p = raw < 0 ? raw * 0.25 : raw > 1 ? 1 + (raw - 1) * 0.25 : raw;
+      bodyEl.style.setProperty('--pl-swipe-p', String(p));
+    }
+  };
+  const onTouchEnd = e => {
+    if (!active) return;
+    const wasHorizontal = locked === 'horizontal';
+    const endX = (e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].clientX : lastX);
+    const dx = endX - startX;
+    const endV = vx;
+    reset();
+    if (!wasHorizontal) return;
+    bodyEl.classList.remove('is-swiping');
+    playerSwipeSuppressClickUntil = Date.now() + 320;
+    const target = base === 0
+      ? (dx < -stageW * 0.22 || endV < -0.35 ? 'lyric' : 'cover')
+      : (dx > stageW * 0.22 || endV > 0.35 ? 'cover' : 'lyric');
+    animatePlayerView(target);
+  };
+
+  bodyEl.addEventListener('touchstart', onTouchStart, { passive: true });
+  bodyEl.addEventListener('touchmove', onTouchMove, { passive: false });
+  bodyEl.addEventListener('touchend', onTouchEnd, { passive: true });
+  bodyEl.addEventListener('touchcancel', onTouchEnd, { passive: true });
+  return () => {
+    window.removeEventListener('resize', syncDockHeight);
+    ro?.disconnect();
+    bodyEl.removeEventListener('touchstart', onTouchStart);
+    bodyEl.removeEventListener('touchmove', onTouchMove);
+    bodyEl.removeEventListener('touchend', onTouchEnd);
+    bodyEl.removeEventListener('touchcancel', onTouchEnd);
+  };
+}
+
+function bindSoaringBirdSwipe(ov) {
+  const lp = ov.querySelector('.lp');
+  if (!lp) return null;
+  let active = false, locked = '', startX = 0, startY = 0, lastX = 0, lastT = 0, vx = 0;
+  const reset = () => { active = false; locked = ''; vx = 0; };
+  const onTouchStart = e => {
+    if (window.innerWidth > 680 || !e.touches || e.touches.length !== 1) return reset();
+    if (e.target.closest('.lp-scrubber, .lp-volume, .lp-controls, .lp-menu, input, button')) return reset();
+    const t = e.touches[0];
+    active = true; locked = ''; startX = lastX = t.clientX; startY = t.clientY; lastT = Date.now(); vx = 0;
+  };
+  const onTouchMove = e => {
+    if (!active || !e.touches || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - startX, dy = t.clientY - startY;
+    if (!locked) {
+      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+      if (Math.abs(dy) > Math.abs(dx) * 1.1) { reset(); return; }
+      locked = 'horizontal';
+    }
+    const now = Date.now();
+    if (now > lastT) vx = (t.clientX - lastX) / (now - lastT);
+    lastX = t.clientX; lastT = now;
+  };
+  const onTouchEnd = e => {
+    if (!active) return;
+    const wasH = locked === 'horizontal';
+    const endX = (e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].clientX : lastX);
+    const dx = endX - startX, endV = vx;
+    reset();
+    if (!wasH) return;
+    const inLyrics = lp.classList.contains('lp-mobile-lyrics');
+    if (!inLyrics && (dx < -56 || endV < -0.35)) ov.querySelector('#plLyricView')?.click();
+    else if (inLyrics && (dx > 56 || endV > 0.35)) ov.querySelector('#plLyricView')?.click();
+  };
+  lp.addEventListener('touchstart', onTouchStart, { passive: true });
+  lp.addEventListener('touchmove', onTouchMove, { passive: true });
+  lp.addEventListener('touchend', onTouchEnd, { passive: true });
+  lp.addEventListener('touchcancel', onTouchEnd, { passive: true });
+  return () => {
+    lp.removeEventListener('touchstart', onTouchStart);
+    lp.removeEventListener('touchmove', onTouchMove);
+    lp.removeEventListener('touchend', onTouchEnd);
+    lp.removeEventListener('touchcancel', onTouchEnd);
+  };
+}
+
+function setPlayerBackdrop(pic) {
+  applyPlayerBackground(pic);
+  const target = glow;
+  target?.palette(null);
+  coverColors(pic, { fallback: false }).then(colors => {
+    if (target === glow && pic === (player.meta?.pic || '')) target?.palette(colors);
+  });
+}
+
 async function openFull() {
   const ov = overlay();
   const m = player.meta;
@@ -994,19 +1034,19 @@ async function openFull() {
   document.body.classList.add('player-open');
   // 翱翔鸟Music 使用独立的 Apple Music 歌词页布局。
   const sb = isSoaringBirdTheme();
-  const backdrop = `<div class="pl-background" id="plBg" aria-hidden="true"><div class="pl-ambient"></div></div>`;
+  const backdrop = `<div class="pl-background" id="plBg" aria-hidden="true"><div class="pl-ambient"></div><canvas class="pl-glow" id="plGlow"></canvas></div>`;
   ov.classList.toggle('pl-background-paused', !playerVisualsVisible());
-  const qualityNow = player.urlInfo ? tierLabel(player.urlInfo.level) : tierLabel(settings.quality);
+  const qualityNow = visibleQuality();
   const modeNow = PLAY_MODES.find(x => x.key === player.playMode);
-  const plAi = `<span class="pl-ai-btn" id="plAskAi" title="问 CurrentMusicAI"><span class="pl-ai-ava material-icons-outlined">auto_awesome</span><b>问AI</b></span>`;
-  const plActions = `${plAi}${castIconHTML()}<span class="pl-btn" id="plMore" title="更多（歌词/背景/下载）"><span class="material-icons-outlined">more_vert</span></span>`;
+  const plAi = `<span class="pl-ai-btn" id="plAskAi" title="问 CurrentMusicAI"><span class="pl-ai-ava">${playerIcon('sparkles')}</span><b>问AI</b></span>`;
+  const plActions = `${plAi}${castIconHTML()}<span class="pl-btn" id="plMore" title="更多（歌词/背景/下载）">${playerIcon('moreVertical')}</span>`;
   const plCtrlIcons = `
-            <span class="pl-btn ${st.liked ? 'on' : ''}" id="plLike" title="选择收录到哪个我喜欢"><span class="material-icons-outlined">${st.liked ? 'favorite' : 'favorite_border'}</span><i class="cm-ncmdot" id="plNcmBadge" hidden></i></span>
-            <span class="pl-btn" id="plAdd"><span class="material-icons-outlined">playlist_add</span></span>
-            <span class="pl-btn" id="plComments" title="评论区"><span class="material-icons-outlined">forum</span></span>
-            <span class="pl-btn ${player.playMode !== 'order' ? 'on' : ''}" id="plMode" title="${modeNow.label}"><span class="material-icons-outlined">${modeNow.icon}</span></span>
-            <span class="pl-btn ${player.heartMode ? 'on' : ''}" id="plHeart" title="${player.heartMode ? '心动模式已开启：队列快见底自动续播（点击关闭）' : '心动模式：以当前曲目为种子持续智能续播（点击开启）'}"><span class="material-icons-outlined">auto_awesome</span></span>
-            <span class="pl-btn" id="plQueue" title="当前播放列表"><span class="material-icons-outlined">queue_music</span></span>`;
+            <button type="button" class="pl-btn ${st.liked ? 'on' : ''}" id="plLike" title="选择收录到哪个我喜欢">${playerIcon(st.liked ? 'heartFilled' : 'heart')}<i class="cm-ncmdot" id="plNcmBadge" hidden></i><span class="pl-caption">喜欢</span></button>
+            <button type="button" class="pl-btn" id="plAdd">${playerIcon('listPlus')}<span class="pl-caption">加歌单</span></button>
+            <button type="button" class="pl-btn" id="plComments" title="评论区">${playerIcon('messageCircle')}<span class="pl-caption">评论</span></button>
+            <button type="button" class="pl-btn ${player.playMode !== 'order' ? 'on' : ''}" id="plMode" title="${modeNow.label}">${playerIcon(modeNow.plIcon)}<span class="pl-caption">${modeNow.label}</span></button>
+            <button type="button" class="pl-btn ${player.heartMode ? 'on' : ''}" id="plHeart" title="${player.heartMode ? '心动模式已开启：队列快见底自动续播（点击关闭）' : '心动模式：以当前曲目为种子持续智能续播（点击开启）'}">${playerIcon('sparkles')}<span class="pl-caption">心动</span></button>
+            <button type="button" class="pl-btn" id="plQueue" title="当前播放列表">${playerIcon('listMusic')}<span class="pl-caption">队列</span></button>`;
   const plStall = `<div class="pl-stall" id="plStall" hidden>
               <mdui-circular-progress style="width:13px;height:13px"></mdui-circular-progress>
               <span id="plStallText">缓冲中…</span>
@@ -1016,22 +1056,22 @@ async function openFull() {
   // 参考页只有「封面 / 元信息 / 进度+音质 / 走带 / 音量 / 歌词」；
   // 其余功能（喜欢、歌单、评论、播放模式、心动、队列、AI、投屏、更多）折叠进右上角汉堡菜单。
   const sbMenu = `
-    <button type="button" class="lp-menu__item" id="plLike"><span>喜欢</span><span class="lp-menu__ic material-icons-outlined">${st.liked ? 'favorite' : 'favorite_border'}</span><i class="cm-ncmdot" id="plNcmBadge" hidden></i></button>
-    <button type="button" class="lp-menu__item" id="plAdd"><span>加入歌单</span><span class="lp-menu__ic material-icons-outlined">playlist_add</span></button>
-    <button type="button" class="lp-menu__item" id="plComments"><span>评论</span><span class="lp-menu__ic material-icons-outlined">forum</span></button>
-    <button type="button" class="lp-menu__item ${player.playMode !== 'order' ? 'is-on' : ''}" id="plMode"><span>播放模式</span><em>${modeNow.label}</em><span class="lp-menu__ic material-icons-outlined">${modeNow.icon}</span></button>
-    <button type="button" class="lp-menu__item ${player.heartMode ? 'is-on' : ''}" id="plHeart"><span>心动模式</span><em>${player.heartMode ? '开' : '关'}</em><span class="lp-menu__ic material-icons-outlined">auto_awesome</span></button>
-    <button type="button" class="lp-menu__item" id="plQueue"><span>播放队列</span><span class="lp-menu__ic material-icons-outlined">queue_music</span></button>
-    <button type="button" class="lp-menu__item" id="plAskAi"><span>问 AI</span><span class="lp-menu__ic pl-ai-ava material-icons-outlined">auto_awesome</span></button>
+    <button type="button" class="lp-menu__item" id="plLike"><span>喜欢</span><span class="lp-menu__ic">${playerIcon(st.liked ? 'heartFilled' : 'heart')}</span><i class="cm-ncmdot" id="plNcmBadge" hidden></i></button>
+    <button type="button" class="lp-menu__item" id="plAdd"><span>加入歌单</span><span class="lp-menu__ic">${playerIcon('listPlus')}</span></button>
+    <button type="button" class="lp-menu__item" id="plComments"><span>评论</span><span class="lp-menu__ic">${playerIcon('messageCircle')}</span></button>
+    <button type="button" class="lp-menu__item ${player.playMode !== 'order' ? 'is-on' : ''}" id="plMode"><span>播放模式</span><em>${modeNow.label}</em><span class="lp-menu__ic">${playerIcon(modeNow.plIcon)}</span></button>
+    <button type="button" class="lp-menu__item ${player.heartMode ? 'is-on' : ''}" id="plHeart"><span>心动模式</span><em>${player.heartMode ? '开' : '关'}</em><span class="lp-menu__ic">${playerIcon('sparkles')}</span></button>
+    <button type="button" class="lp-menu__item" id="plQueue"><span>播放队列</span><span class="lp-menu__ic">${playerIcon('listMusic')}</span></button>
+    <button type="button" class="lp-menu__item" id="plAskAi"><span>问 AI</span><span class="lp-menu__ic pl-ai-ava">${playerIcon('sparkles')}</span></button>
     <div class="lp-menu__row" id="plCastSlot"><span>投屏</span>${castIconHTML()}</div>
-    <button type="button" class="lp-menu__item" id="plMore"><span>更多设置</span><span class="lp-menu__ic material-icons-outlined">more_horiz</span></button>`;
+    <button type="button" class="lp-menu__item" id="plMore"><span>更多设置</span><span class="lp-menu__ic">${playerIcon('moreHorizontal')}</span></button>`;
 
   ov.innerHTML = sb ? `
     <div class="lp" role="dialog" aria-label="正在播放">
       ${backdrop}
 
       <button type="button" class="lp-close" id="plClose" aria-label="收起">
-        <span class="material-icons-outlined">keyboard_arrow_down</span>
+        ${playerIcon('chevronDown')}
       </button>
 
       <button type="button" class="lp-trans ${lyricMode !== 'orig' ? 'is-on' : ''}" id="plTrans" title="歌词翻译开关" aria-label="歌词翻译开关">
@@ -1039,7 +1079,7 @@ async function openFull() {
       </button>
       <!-- 手机端：封面/歌词切换（Apple Music 同款逻辑，桌面隐藏） -->
       <button type="button" class="lp-lyricview" id="plLyricView" aria-label="歌词">
-        <span class="material-icons-outlined">lyrics</span>
+        ${playerIcon('lyrics')}
       </button>
 
       <div class="lp-grid">
@@ -1065,7 +1105,7 @@ async function openFull() {
               <span id="plCur">0:00</span>
               <div class="lp-quality">
                 <button type="button" class="lp-quality__chip" id="plQuality" title="播放音质">
-                  <span class="lp-quality__ico material-icons-outlined">graphic_eq</span>
+                  <span class="lp-quality__ico">${playerIcon('audioLines')}</span>
                   <span class="lp-quality__label">${esc(qualityNow)}</span>
                 </button>
               </div>
@@ -1076,9 +1116,9 @@ async function openFull() {
 
           <div class="lp-controls">
             <button type="button" class="lp-ctl lp-ctl--side ${player.playMode === 'shuffle' ? 'is-on' : ''}" id="plShuffle" aria-label="随机播放">${SB_ICON.shuffle}</button>
-            <button type="button" class="lp-ctl" id="plPrev" aria-label="上一首">${AM_ICON.prev}</button>
+            <button type="button" class="lp-ctl" id="plPrev" aria-label="上一首">${PLAYER_ICONS.prev}</button>
             <button type="button" class="lp-ctl lp-ctl--play" id="plPlay" aria-label="播放/暂停">${amPlayIcon()}</button>
-            <button type="button" class="lp-ctl" id="plNext" aria-label="下一首">${AM_ICON.next}</button>
+            <button type="button" class="lp-ctl" id="plNext" aria-label="下一首">${PLAYER_ICONS.next}</button>
             <button type="button" class="lp-ctl lp-ctl--side ${player.playMode === 'one' ? 'is-on' : ''}" id="plRepeat" aria-label="单曲循环">${SB_ICON.repeat}</button>
           </div>
 
@@ -1096,25 +1136,30 @@ async function openFull() {
     ${backdrop}
     <div class="pl-page">
       <div class="pl-top">
-        <span class="pl-btn" id="plClose"><span class="material-icons-outlined">keyboard_arrow_down</span></span>
+        <span class="pl-btn" id="plClose">${playerIcon('chevronDown')}</span>
         <div class="pl-quality" id="plQuality">${qualityNow}</div>
         <span class="pl-topact">
           ${plActions}
         </span>
       </div>
-      <div class="pl-body view-${playerView}">
+      <div class="pl-body view-${playerView}" style="--pl-swipe-p:${playerView === 'lyric' ? 1 : 0}">
         <div class="pl-left">
-          <div class="pl-cover-wrap" id="plCoverWrap" title="点击查看歌词">
-            <img id="plCover" src="${esc(m.pic)}" onerror="this.style.visibility='hidden'">
+          <div class="pl-cover-pane" id="plCoverPane">
+            <div class="pl-cover-wrap" id="plCoverWrap" title="点击或左滑查看歌词">
+              <img id="plCover" src="${esc(m.pic)}" onerror="this.style.visibility='hidden'">
+            </div>
+            <div class="pl-info">
+              <div class="pl-name" title="${esc(m.name)}">${esc(m.name)}</div>
+              <div class="pl-artist" id="plArtist">${artistLineHTML(m)}</div>
+              <div class="pl-stats" id="plStats"><mdui-linear-progress style="width:120px"></mdui-linear-progress></div>
+            </div>
           </div>
-          <div class="pl-info">
-            <div class="pl-name" title="${esc(m.name)}">${esc(m.name)}</div>
-            <div class="pl-artist" id="plArtist">${artistLineHTML(m)}</div>
-            <div class="pl-stats" id="plStats"><mdui-linear-progress style="width:120px"></mdui-linear-progress></div>
+          <div class="pl-pager-dots" id="plPagerDots" role="tablist" aria-label="播放页视图">
+            <button type="button" class="pl-pager-dot ${playerView === 'cover' ? 'is-active' : ''}" data-view="cover" role="tab" aria-selected="${playerView === 'cover'}" aria-label="封面"></button>
+            <button type="button" class="pl-pager-dot ${playerView === 'lyric' ? 'is-active' : ''}" data-view="lyric" role="tab" aria-selected="${playerView === 'lyric'}" aria-label="歌词"></button>
           </div>
           <div class="pl-ctrl">${plCtrlIcons}</div>
           <div class="pl-progress-stack">
-            ${waveformHTML()}
             <div class="pl-seekbar" id="plSeekbar"></div>
             <div class="pl-seek-times">
               <span id="plCur">0:00</span>
@@ -1123,18 +1168,40 @@ async function openFull() {
             ${plStall}
           </div>
           <div class="pl-transport">
-            <span class="pl-btn big" id="plPrev" title="上一首">${AM_ICON.prev}</span>
+            <span class="pl-btn big" id="plPrev" title="上一首">${PLAYER_ICONS.prev}</span>
             <span class="pl-btn huge" id="plPlay" title="播放/暂停">${amPlayIcon()}</span>
-            <span class="pl-btn big" id="plNext" title="下一首">${AM_ICON.next}</span>
+            <span class="pl-btn big" id="plNext" title="下一首">${PLAYER_ICONS.next}</span>
           </div>
         </div>
         <div class="pl-right">
+          <div class="pl-lyric-head" id="plLyricHead" title="点击或右滑返回封面">
+            <img class="pl-lyric-head-cover" id="plLyricCover" src="${esc(m.pic)}" alt="" onerror="this.style.visibility='hidden'">
+            <div class="pl-lyric-head-text">
+              <div class="pl-lyric-head-name">${esc(m.name)}</div>
+              <div class="pl-lyric-head-artist">${artistLineHTML(m)}</div>
+            </div>
+          </div>
           <div class="pl-lyric" id="plLyric"></div>
         </div>
       </div>
     </div>`;
 
   ov.querySelector('#plClose').onclick = closeFull;
+  syncProviderControls(ov);
+  const reveal = document.createElement('button');
+  reveal.type = 'button';
+  reveal.id = 'plShowControls';
+  reveal.className = 'cm-show-lyric-controls';
+  reveal.textContent = '显示播放控制';
+  reveal.hidden = true;
+  reveal.onclick = () => {
+    showLyricControls();
+    ov.querySelector('#plClose')?.focus();
+  };
+  ov.appendChild(reveal);
+  ov.onpointerdown = event => { if (event.target !== reveal) showLyricControls(); };
+  ov.onkeydown = event => { if (event.target !== reveal) showLyricControls(); };
+  showLyricControls();
   const askAi = ov.querySelector('#plAskAi');
   if (askAi) {
     askAi.onclick = () => openAskAI(player.meta);
@@ -1196,7 +1263,6 @@ async function openFull() {
       try { localStorage.setItem('cm.lyricMode', lyricMode); } catch { /* 隐私模式 */ }
       transBtn.classList.toggle('is-on', lyricMode !== 'orig');
       curLyricIdx = -1;
-      karaokeSpans = null;
       renderLyric();
       syncLyric();
     };
@@ -1214,8 +1280,7 @@ async function openFull() {
     mb.classList.toggle('on', pm.key !== 'order');
     mb.classList.toggle('is-on', pm.key !== 'order');
     mb.title = pm.label;
-    const ic = mb.querySelector('.material-icons-outlined');
-    if (ic) ic.textContent = pm.icon;
+    setPlayerIcon(mb, pm.plIcon);
     const em = mb.querySelector('em');
     if (em) em.textContent = pm.label;
   };
@@ -1242,15 +1307,27 @@ async function openFull() {
     vol.addEventListener('click', e => e.stopPropagation());
   }
 
-  // 窄屏：点击封面/周围空白 ↔ 整屏歌词 双视图切换（≥600px 双栏不参与）
-  // 翱翔鸟Music 主题沿用 Apple 的单列「封面在上、歌词在下」长页，不再需要视图切换。
+  // 窄屏：滑动或点击封面/周围空白 ↔ 整屏歌词 双视图切换（≥600px 双栏不参与）
   const bodyEl = ov.querySelector('.pl-body');
-  if (!sb) bodyEl.addEventListener('click', e => {
-    if (window.matchMedia('(min-width: 600px)').matches) return;
-    if (e.target.closest('.pl-ctrl, .pl-progress-stack, .pl-transport')) return;      // 控制区不触发
-    if (e.target.closest('.pl-lyric-line')) return;                          // 歌词行点击=跳播
-    setPlayerView(playerView === 'cover' ? 'lyric' : 'cover');
-  });
+  if (playerSwipeCleanup) { playerSwipeCleanup(); playerSwipeCleanup = null; }
+  if (!sb && bodyEl) {
+    bodyEl.addEventListener('click', e => {
+      if (Date.now() < playerSwipeSuppressClickUntil) return;
+      if (window.matchMedia('(min-width: 600px)').matches) return;
+      if (e.target.closest('.pl-ctrl, .pl-progress-stack, .pl-transport, .pl-pager-dots')) return;
+      if (e.target.closest('.pl-lyric-line, .pl-artist-link')) return;
+      animatePlayerView(playerView === 'cover' ? 'lyric' : 'cover');
+    });
+    ov.querySelectorAll('#plPagerDots .pl-pager-dot').forEach(dot => {
+      dot.onclick = e => {
+        e.stopPropagation();
+        if (dot.dataset.view) animatePlayerView(dot.dataset.view);
+      };
+    });
+    playerSwipeCleanup = bindMobileSwipePager(ov, bodyEl);
+  } else if (sb) {
+    playerSwipeCleanup = bindSoaringBirdSwipe(ov);
+  }
 
   ov.querySelector('#plPlay').onclick = () => player.toggle();
   ov.querySelector('#plPrev').onclick = () => player.prev();
@@ -1265,7 +1342,8 @@ async function openFull() {
     else {
       modeBtn.classList.toggle('on', next.key !== 'order');
       modeBtn.title = next.label;
-      modeBtn.querySelector('.material-icons-outlined').textContent = next.icon;
+      modeBtn.querySelector('.pl-caption').textContent = next.label;
+      setPlayerIcon(modeBtn, next.plIcon);
       injectSlot(modeBtn, next.aimoIcon);
     }
     toast(next.label);
@@ -1292,32 +1370,15 @@ async function openFull() {
   if (fullProgress) fullProgress.destroy();
   fullProgress = createPlayerProgress(ov.querySelector('#plSeekbar'), player,
     ov.querySelector('#plCur'), ov.querySelector('#plDur'));
-  // 波形控制器：数据来自真实频谱（wave.read），进度来自 posMs/durMs
-  // （投屏时这两个值来自设备上报，直接读 audio 会是 0）
-  const canvas = ov.querySelector('#plWaveCanvas');
-  if (waveCtl) { waveCtl.destroy(); waveCtl = null; }
-  if (canvas) {
-    // 纯波形指示：不接收进度（进度由下面专门的可拖动进度条表达）
-    waveCtl = createWaveform(canvas, {
-      read: u8 => wave.read(u8),
-      bins: () => wave.bins,
-      rate: () => wave.sampleRate,
-      tilt: waveTilt(),
-      style: waveStyle(),
-    });
-    waveCtl.setDbRange(wave.minDb, wave.maxDb);
-    waveCtl.setVisible(playerVisualsVisible());
-    waveCtl.setPlaying(player.isPlaying());
-    window.__cmWave = waveCtl;          // 调试/测试入口（只读引用）
-  }
+  glow?.destroy();
+  glow = createPlayerGlow(ov.querySelector('#plGlow'), wave);
   ov.querySelector('#plQuality').onclick = qualityMenu;
-  syncKugouControls(ov, player.meta);
   ov.querySelector('#plMore').onclick = openMoreDrawer;
   const castBtn = ov.querySelector('#plCast');
   const castSlot = ov.querySelector('#plCastSlot');
   if (castSlot) castSlot.onclick = () => openCastDialog();
   else if (castBtn) castBtn.onclick = () => openCastDialog();
-  applyPlayerBackground(m.pic || '');
+  setPlayerBackdrop(m.pic || '');
   applyDynamicScheme();
   ov.querySelector('#plComments').onclick = () => openComments(player.meta);
   const likeBtn = ov.querySelector('#plLike');
@@ -1334,6 +1395,7 @@ async function openFull() {
     const lp = ov.querySelector('.lp');
     if (!lp) return;
     lp.classList.toggle('lp-mobile-lyrics');
+    showLyricControls();
     if (lp.classList.contains('lp-mobile-lyrics')) {
       requestAnimationFrame(() => {
         const box = ov.querySelector('#plLyric');
@@ -1346,16 +1408,17 @@ async function openFull() {
 
   loadLyric();
   loadStats();
-  startKaraoke();   // 逐字点亮（暂停时在 state 回调里停）
+  startVisuals();
   syncPlayerLike(m);
+  syncStallNotice();
 }
 
 async function loadStats() {
   const m = player.meta;
   if (!m) return;
   const el = document.getElementById('plStats');
+  if (isQqSong(m) || isKugouSong(m) || isBilibiliSong(m)) { if (el) el.innerHTML = ''; return; }
   if (!el) return;
-  if (isKugouSong(m) || isBilibiliSong(m)) { if (el) el.innerHTML = ''; return; }
   let pop = m.pop || 0, comments = null, count = getStatus(m.ncm_id).count;
   try {
     const d = await api.songDetail([m.ncm_id]);
@@ -1368,21 +1431,25 @@ async function loadStats() {
   } catch { /* 忽略 */ }
   if (!player.meta || player.meta.ncm_id !== m.ncm_id) return;
   el.innerHTML = [
-    `<span id="plLikeStat"><span class="mi">favorite</span> ${fmtCount(count || 0)} 红心</span>`,
-    pop ? `<span><span class="mi">local_fire_department</span> 热度 ${pop}</span>` : '',
-    comments !== null ? `<span><span class="mi">forum</span> 评论 ${comments}</span>` : '',
-    topLiked ? `<span><span class="mi">thumb_up</span> 网易云最热评论 ${topLiked} 赞</span>` : '',
+    `<span id="plLikeStat">${playerIcon('heartFilled')} ${fmtCount(count || 0)} 红心</span>`,
+    pop ? `<span>${playerIcon('flame')} 热度 ${pop}</span>` : '',
+    comments !== null ? `<span>${playerIcon('messageCircle')} 评论 ${comments}</span>` : '',
+    topLiked ? `<span>${playerIcon('thumbUp')} 网易云最热评论 ${topLiked} 赞</span>` : '',
   ].filter(Boolean).join('');
 }
 
 function closeFull() {
   const ov = overlay();
   if (ov.hidden) return;
+  clearTimeout(lyricIdleTimeout);
+  ov.classList.remove('cm-lyric-idle');
   if (fullProgress) { fullProgress.destroy(); fullProgress = null; }
-  stopKaraoke();
-  // 关键：销毁波形控制器。否则关闭播放页后 rAF 仍会每帧读频谱并往**已脱离 DOM**
-  // 的 canvas 上绘制——后台空转费电（AI 审查指出的一处真实泄漏）。
-  if (waveCtl) { waveCtl.destroy(); waveCtl = null; window.__cmWave = null; }
+  stopVisuals();
+  selectSweep(null, -1);
+  glow?.destroy();
+  glow = null;
+  if (playerSwipeCleanup) { playerSwipeCleanup(); playerSwipeCleanup = null; }
+  clearTimeout(playerSettleTimer);
   if (springRaf) { cancelAnimationFrame(springRaf); springRaf = 0; }
   if (lpScrollRaf) { cancelAnimationFrame(lpScrollRaf); lpScrollRaf = 0; }
   if (typeof ov.__cmSbMenuClose === 'function') { ov.__cmSbMenuClose(); ov.__cmSbMenuClose = null; }
@@ -1396,37 +1463,16 @@ function closeFull() {
   }, 240);
 }
 
-// 设置页切换波形样式 / 频谱倾斜时，若播放页正开着就立刻换（不必重开播放页）
-['cm-wavestyle', 'cm-wavecfg'].forEach(ev => document.addEventListener(ev, () => {
-  if (ev === 'cm-wavecfg' && waveCtl) { waveCtl.setTilt(waveTilt()); return; }
-  const ov = overlay();
-  if (!ov || ov.hidden) return;
-  const canvas = ov.querySelector('#plWaveCanvas');
-  if (!canvas) return;
-  if (waveCtl) { waveCtl.destroy(); waveCtl = null; }
-  waveCtl = createWaveform(canvas, {
-    read: u8 => wave.read(u8), bins: () => wave.bins, rate: () => wave.sampleRate,
-    tilt: waveTilt(), style: waveStyle(),
-  });
-  waveCtl.setDbRange(wave.minDb, wave.maxDb);
-  waveCtl.setVisible(playerVisualsVisible());
-  waveCtl.setPlaying(player.isPlaying());
-  window.__cmWave = waveCtl;
-}));
-document.addEventListener('cm-colorscheme', () => {
-  if (waveCtl) waveCtl.refreshColor();
-});
-
 // ---------- 均衡器 ----------
 function openEqDialog() {
-  import('./eq.js').then(({ EQ_PRESETS, EQ_BANDS, EQ_LABELS, EQ_GAIN_MAX, eqConfig, setEqConfig, eqActive }) => {
+  import('./eq.js').then(({ EQ_PRESETS, EQ_BANDS, EQ_GAIN_MAX, eqConfig, setEqConfig, eqActive }) => {
     let cfg = eqConfig();
     const presetChips = () => Object.keys(EQ_PRESETS).map(k =>
       `<mdui-chip data-p="${k}" ${cfg.preset === k ? 'selected' : ''}>${EQ_PRESETS[k].label}</mdui-chip>`).join('');
     const sliders = () => cfg.gains.map((g, i) => `
       <div class="cm-eq-row">
-        <span class="cm-eq-label">${EQ_LABELS[i]}<i>${EQ_BANDS[i] >= 1000 ? (EQ_BANDS[i]/1000) + 'k' : EQ_BANDS[i]}</i></span>
-        <input type="range" class="cm-eq-slider" data-i="${i}" min="${-EQ_GAIN_MAX}" max="${EQ_GAIN_MAX}" step="1" value="${g}">
+        <span class="cm-eq-label">${EQ_BANDS[i] >= 1000 ? (EQ_BANDS[i] / 1000) + ' kHz' : EQ_BANDS[i] + ' Hz'}</span>
+        <input type="range" class="cm-eq-slider" data-i="${i}" aria-label="${EQ_BANDS[i]} Hz 增益" min="${-EQ_GAIN_MAX}" max="${EQ_GAIN_MAX}" step="1" value="${g}">
         <span class="cm-eq-val">${g > 0 ? '+' : ''}${g}dB</span>
       </div>`).join('');
     const diag = mdui.dialog({
@@ -1434,32 +1480,35 @@ function openEqDialog() {
       body: `<div class="cm-eq">
         <div class="cm-more-chips" id="eqPresets">${presetChips()}</div>
         <div id="eqSliders">${sliders()}</div>
-        <div class="cm-more-s" id="eqHint" style="margin-top:8px">${eqActive() ? '' : '提示：均衡器在音频可视化可用时生效（若当前歌曲走了兼容回退，EQ 可能不生效）'}</div>
+        <div class="cm-more-s" id="eqHint" style="margin-top:8px">${cfg.legacyGains ? '当前保留原有五段设置，调节后应用十段。'
+          : eqActive() ? '' : '均衡器在浏览器音频处理可用时生效。'}</div>
       </div>`,
       actions: [{ text: '关闭' }],
     });
-    setTimeout(() => {
-      diag.querySelectorAll('#eqPresets mdui-chip').forEach(ch => {
-        ch.onclick = () => {
-          cfg = { preset: ch.dataset.p, gains: EQ_PRESETS[ch.dataset.p].gains.slice() };
-          setEqConfig(cfg);
-          diag.querySelector('#eqPresets').innerHTML = presetChips();
-          diag.querySelector('#eqSliders').innerHTML = sliders();
-          bindSliders();
-        };
-      });
-      const bindSliders = () => {
-        diag.querySelectorAll('.cm-eq-slider').forEach(sl => {
-          sl.oninput = () => {
-            const i = +sl.dataset.i, v = +sl.value;
-            cfg.gains[i] = v;
-            sl.closest('.cm-eq-row').querySelector('.cm-eq-val').textContent = (v > 0 ? '+' : '') + v + 'dB';
-            setEqConfig({ preset: 'custom', gains: cfg.gains });
-          };
-        });
-      };
-      bindSliders();
-    }, 0);
+    const presets = diag.querySelector('#eqPresets');
+    const slidersBox = diag.querySelector('#eqSliders');
+    const paint = () => {
+      presets.innerHTML = presetChips();
+      diag.querySelector('#eqHint').textContent = eqActive() ? '' : '均衡器在浏览器音频处理可用时生效。';
+    };
+    presets.onclick = event => {
+      const key = event.target.closest('[data-p]')?.dataset.p;
+      if (!key) return;
+      cfg = { preset: key, gains: EQ_PRESETS[key].gains.slice() };
+      setEqConfig(cfg);
+      slidersBox.innerHTML = sliders();
+      paint();
+      presets.querySelector(`[data-p="${key}"]`)?.focus();
+    };
+    slidersBox.oninput = event => {
+      const slider = event.target;
+      const i = Number(slider.dataset.i), value = Number(slider.value);
+      cfg.gains[i] = value;
+      cfg.preset = 'custom';
+      slider.closest('.cm-eq-row').querySelector('.cm-eq-val').textContent = (value > 0 ? '+' : '') + value + 'dB';
+      setEqConfig(cfg);
+      paint();
+    };
   }).catch(() => toast('均衡器加载失败'));
 }
 
@@ -1479,7 +1528,7 @@ function openMoreDrawer() {
     headline: '更多',
     body: `<div class="cm-more">
       <div class="cm-more-hero">
-        ${m.pic ? `<img src="${esc(m.pic)}?param=96y96" alt="">` : '<span class="cm-more-hero-ph material-icons-outlined">music_note</span>'}
+        ${m.pic ? `<img src="${esc(m.pic)}?param=96y96" alt="">` : `<span class="cm-more-hero-ph">${playerIcon('musicNote')}</span>`}
         <div class="cm-more-hero-t">
           <div class="cm-more-hero-name">${esc(m.name)}</div>
           <div class="cm-more-hero-sub">${esc(m.artists || '')}</div>
@@ -1489,7 +1538,12 @@ function openMoreDrawer() {
       <div class="cm-more-grid">
         <div class="cm-more-col">
           <section class="cm-more-card">
-            <div class="cm-more-h"><span class="material-icons-outlined">subtitles</span>歌词显示</div>
+            <div class="cm-more-h">${playerIcon('subtitles')}歌词显示</div>
+            <button type="button" class="cm-more-nav" id="mLyricManager">
+              <span class="cm-more-nav-ic">${playerIcon('penLine')}</span>
+              <span class="cm-more-t">歌词管理</span>
+              ${playerIcon('chevronRight', 'cm-more-chev')}
+            </button>
             <div class="cm-more-row">
               <div><div class="cm-more-t">歌词自动择优</div><div class="cm-more-s">QQ 逐字优先，逐行兜底</div><div class="cm-more-s" id="mLyricSource" aria-live="polite"></div></div>
               <mdui-switch id="mAutoLyrics" aria-label="歌词自动择优" ${autoLyrics ? 'checked' : ''}></mdui-switch>
@@ -1504,49 +1558,67 @@ function openMoreDrawer() {
             </div>
           </section>
           <section class="cm-more-card">
-            <div class="cm-more-h"><span class="material-icons-outlined">auto_awesome</span>播放增强</div>
+            <div class="cm-more-h">${playerIcon('sparkles')}播放增强</div>
             <div class="cm-more-row">
               <div><div class="cm-more-t">逐字歌词</div><div class="cm-more-s">随逐字时间轴点亮歌词</div></div>
               <mdui-switch id="mKara" ${lyricKaraoke ? 'checked' : ''}></mdui-switch>
             </div>
+            <div class="cm-more-row">
+              <div class="cm-more-t">逐行歌词估算逐字</div>
+              <mdui-switch id="mEstimatedKara" aria-label="逐行歌词估算逐字" ${estimatedKaraoke ? 'checked' : ''}></mdui-switch>
+            </div>
+            <div class="cm-more-row">
+              <div><div class="cm-more-t">歌词页自动隐藏播放控制</div><div class="cm-more-s">手机歌词视图 3 秒无操作后隐藏</div></div>
+              <mdui-switch id="mLyricAutoHide" aria-label="歌词页自动隐藏播放控制" ${lyricAutoHide ? 'checked' : ''}></mdui-switch>
+            </div>
             <button type="button" class="cm-more-nav" id="mBackground">
-              <span class="cm-more-nav-ic material-icons-outlined">wallpaper</span>
+              <span class="cm-more-nav-ic">${playerIcon('image')}</span>
               <span><span class="cm-more-t">播放背景</span><span class="cm-more-s">${backgroundLabel()}</span></span>
-              <span class="cm-more-chev material-icons-outlined">chevron_right</span>
+              ${playerIcon('chevronRight', 'cm-more-chev')}
             </button>
           </section>
         </div>
         <div class="cm-more-col">
           <section class="cm-more-card">
-            <div class="cm-more-h"><span class="material-icons-outlined">tune</span>工具</div>
+            <div class="cm-more-h">${playerIcon('sliders')}工具</div>
+            <button type="button" class="cm-more-nav" id="mSleep">
+              <span class="cm-more-nav-ic">${playerIcon('moon')}</span>
+              <span class="cm-more-t">定时关闭</span>
+              ${playerIcon('chevronRight', 'cm-more-chev')}
+            </button>
+            ${player.playlist ? `<button type="button" class="cm-more-nav" id="mLocateSong">
+              <span class="cm-more-nav-ic">${playerIcon('crosshair')}</span>
+              <span class="cm-more-t">在歌单中定位歌曲</span>
+              ${playerIcon('chevronRight', 'cm-more-chev')}
+            </button>` : ''}
             <button type="button" class="cm-more-nav" id="mEq">
-              <span class="cm-more-nav-ic material-icons-outlined">graphic_eq</span>
-              <span><span class="cm-more-t">均衡器</span><span class="cm-more-s">五段 EQ · 预设与自定义</span></span>
-              <span class="cm-more-chev material-icons-outlined">chevron_right</span>
+              <span class="cm-more-nav-ic">${playerIcon('audioLines')}</span>
+              <span><span class="cm-more-t">均衡器</span><span class="cm-more-s">十段 EQ · 预设与自定义</span></span>
+              ${playerIcon('chevronRight', 'cm-more-chev')}
             </button>
             <button type="button" class="cm-more-nav" id="mShare">
-              <span class="cm-more-nav-ic material-icons-outlined">share</span>
+              <span class="cm-more-nav-ic">${playerIcon('share')}</span>
               <span><span class="cm-more-t">分享歌曲</span><span class="cm-more-s">分享图 / 链接 / 歌曲信息</span></span>
-              <span class="cm-more-chev material-icons-outlined">chevron_right</span>
+              ${playerIcon('chevronRight', 'cm-more-chev')}
             </button>
           </section>
           <section class="cm-more-card">
-            <div class="cm-more-h"><span class="material-icons-outlined">menu_book</span>歌曲资料</div>
+            <div class="cm-more-h">${playerIcon('bookOpen')}歌曲资料</div>
             <button type="button" class="cm-more-nav" id="mWiki">
-              <span class="cm-more-nav-ic material-icons-outlined">subject</span>
+              <span class="cm-more-nav-ic">${playerIcon('fileText')}</span>
               <span><span class="cm-more-t">歌曲百科</span><span class="cm-more-s">创作信息 / 基本信息 / 百科正文</span></span>
-              <span class="cm-more-chev material-icons-outlined">chevron_right</span>
+              ${playerIcon('chevronRight', 'cm-more-chev')}
             </button>
             <button type="button" class="cm-more-nav" id="mSongInfo">
-              <span class="cm-more-nav-ic material-icons-outlined">info</span>
+              <span class="cm-more-nav-ic">${playerIcon('info')}</span>
               <span><span class="cm-more-t">查看歌曲详情</span><span class="cm-more-s">音质档位 / 副歌时间 / 红心数 / 创作者 / 相似歌曲</span></span>
-              <span class="cm-more-chev material-icons-outlined">chevron_right</span>
+              ${playerIcon('chevronRight', 'cm-more-chev')}
             </button>
           </section>
         </div>
       </div>
       <section class="cm-more-card cm-more-dl">
-        <div class="cm-more-h"><span class="material-icons-outlined">download</span>下载到本机</div>
+        <div class="cm-more-h">${playerIcon('download')}下载到本机</div>
         <div class="cm-more-chips" id="chipsDl">${QUALITY_TIERS.map(t =>
           `<mdui-chip data-g="dl" data-k="${t.key}" ${t.key === settings.quality ? 'selected' : ''}>${t.label}</mdui-chip>`).join('')}</div>
         <div class="cm-more-s" style="margin-top:8px">目录：Music/${esc(localStorage.getItem('cm.downloadDir') || 'CurrentMusic')}（可在「我的-快捷功能」修改）</div>
@@ -1555,6 +1627,11 @@ function openMoreDrawer() {
     actions: [{ text: '关闭' }],
   });
   diag.classList.add('cm-more-dialog');
+  if (isQqSong(m)) {
+    diag.querySelector('#mShare')?.remove();
+    diag.querySelector('#mSongInfo')?.closest('section')?.remove();
+    diag.querySelector('.cm-more-dl')?.remove();
+  }
   if (isKugouSong(m)) {
     for (const id of ['#mWiki', '.cm-more-dl']) diag.querySelector(id)?.remove();
   }
@@ -1598,9 +1675,46 @@ function openMoreDrawer() {
       lyricKaraoke = e.target.checked;
       localStorage.setItem('cm.karaoke', lyricKaraoke ? '1' : '0');
       renderLyric();
-      stopKaraoke(); startKaraoke(); fireKaraoke();
+      syncLyric(true);
     });
     paintLyricSource();
+    diag.querySelector('#mLyricManager').onclick = () => {
+      const song = player.meta;
+      if (!song) return;
+      const current = () => player.meta?.ncm_id === song.ncm_id;
+      diag.open = false;
+      openLyricManager(song, {
+        current,
+        data: () => lyricRequest?.id === song.ncm_id ? lyricRequest.data : null,
+        changed: reload => {
+          if (reload) { lyricRequest = null; loadLyric(); }
+          else updateLyricRows();
+        },
+      });
+    };
+    diag.querySelector('#mEstimatedKara').onchange = e => {
+      estimatedKaraoke = e.target.checked;
+      localStorage.setItem('cm.karaoke.estimated', estimatedKaraoke ? '1' : '0');
+      renderLyric();
+      syncLyric(true);
+    };
+    diag.querySelector('#mLyricAutoHide').onchange = e => {
+      lyricAutoHide = e.target.checked;
+      localStorage.setItem('cm.lyric.autoHide', lyricAutoHide ? '1' : '0');
+      showLyricControls();
+    };
+    diag.querySelector('#mSleep').onclick = () => {
+      diag.open = false;
+      openSleepTimer();
+    };
+    const locate = diag.querySelector('#mLocateSong');
+    if (locate) locate.onclick = () => {
+      const track = player.meta?.ncm_id;
+      if (!player.playlist || !track) return;
+      diag.open = false;
+      closeFull();
+      location.hash = player.playlist + '?track=' + encodeURIComponent(track);
+    };
     diag.querySelector('#mAutoLyrics').addEventListener('change', e => {
       autoLyrics = e.target.checked;
       localStorage.setItem('cm.autoLyrics', autoLyrics ? '1' : '0');
@@ -1672,11 +1786,20 @@ on('buffer', () => {
   miniProgress?.updateBuffer();
   if (playerVisualsVisible()) fullProgress?.updateBuffer();
 });
-// 卡顿提示：waiting/stalled 时显示「缓冲中…」，恢复或自愈成功即隐藏
-on('stalling', on => {
+// 卡顿/回退提示：waiting/stalled 时显示「缓冲中…」，回退源时展示回退提示，恢复即隐藏
+function syncStallNotice(on = player.stalling) {
   const box = document.getElementById('plStall');
-  if (box) box.hidden = !on;
-});
+  const txt = document.getElementById('plStallText');
+  if (!box) return;
+  if (player.loading && player.fallbackNotice) {
+    if (txt) txt.textContent = player.fallbackNotice;
+    box.hidden = false;
+    return;
+  }
+  if (txt) txt.textContent = '缓冲中…';
+  box.hidden = !on;
+}
+on('stalling', syncStallNotice);
 
 /** 切歌时轻量更新播放页的歌曲字段（封面/标题/歌手/统计/音质），不重建 overlay——
  * 重建会导致歌词区被清空再异步填充，产生"突然消失又出现"的闪烁。 */
@@ -1709,6 +1832,7 @@ let playerLikeRevision = 0;
 async function syncPlayerLike(m, refresh = true) {
   if (!m) return;
   const revision = ++playerLikeRevision;
+  if (isQqSong(m)) return;
   try {
     const s = await ensureLikeState(m);
     if (revision !== playerLikeRevision || !player.meta || player.meta.ncm_id !== m.ncm_id) return;
@@ -1716,7 +1840,7 @@ async function syncPlayerLike(m, refresh = true) {
     if (btn) {
       btn.classList.toggle('on', s.liked);
       btn.classList.toggle('is-on', s.liked);
-      btn.querySelector('.material-icons-outlined').textContent = s.liked ? 'favorite' : 'favorite_border';
+      setPlayerIcon(btn, s.liked ? 'heartFilled' : 'heart');
       injectSlot(btn, s.liked ? 'heartFilled' : 'heart');
       btn.title = s.source === 'ncm' ? '红心到网易云' : '加入 CurrentMusic 我喜欢';
     }
@@ -1729,110 +1853,174 @@ async function syncPlayerLike(m, refresh = true) {
     const badge = document.getElementById('plNcmBadge');
     if (badge) badge.hidden = !(s.bound && s.source === 'local' && isNcmLiked(m.ncm_id));
     const stat = document.getElementById('plLikeStat');
-    if (stat) stat.innerHTML = `<span class="mi">favorite</span> ${fmtCount(s.count || 0)} 红心`;
+    if (stat) stat.innerHTML = `${playerIcon('heartFilled')} ${fmtCount(s.count || 0)} 红心`;
     // 红心先更新；较慢的统计请求只补数量，不能用旧状态覆盖新的点击结果。
     if (refresh && !isKugouSong(m)) {
       const latest = await ensureStatus(m.ncm_id);
       if (revision === playerLikeRevision && player.meta?.ncm_id === m.ncm_id) {
         const countNode = document.getElementById('plLikeStat');
-        if (countNode) countNode.innerHTML = `<span class="mi">favorite</span> ${fmtCount(latest.count || 0)} 红心`;
+        if (countNode) countNode.innerHTML = `${playerIcon('heartFilled')} ${fmtCount(latest.count || 0)} 红心`;
         if (s.source === 'local' && btn?.isConnected) {
           btn.classList.toggle('on', latest.liked);
-          btn.querySelector('.material-icons-outlined').textContent = latest.liked ? 'favorite' : 'favorite_border';
+          setPlayerIcon(btn, latest.liked ? 'heartFilled' : 'heart');
+          injectSlot(btn, latest.liked ? 'heartFilled' : 'heart');
         }
       }
     }
   } catch { /* 未绑定/网络失败：保留当前 UI */ }
 }
 window.addEventListener('cm-likechange', event => {
-  if (!event.detail?.id || String(player.meta?.ncm_id) === String(event.detail.id)) syncPlayerLike(player.meta, false);
+  if (!player.meta) return;
+  if (event.detail?.id && String(player.meta.ncm_id) !== String(event.detail.id)) return;
+  if (typeof event.detail?.liked === 'boolean') {
+    const liked = event.detail.liked;
+    const btn = document.getElementById('plLike');
+    if (btn) {
+      btn.classList.toggle('on', liked);
+      btn.classList.toggle('is-on', liked);
+      setPlayerIcon(btn, liked ? 'heartFilled' : 'heart');
+      injectSlot(btn, liked ? 'heartFilled' : 'heart');
+    }
+    const star = document.getElementById('plStar');
+    if (star) {
+      star.classList.toggle('is-on', liked);
+      star.innerHTML = liked ? SB_ICON.starFill : SB_ICON.star;
+      star.title = liked ? '已收藏' : '收藏';
+    }
+    return;
+  }
+  syncPlayerLike(player.meta, false);
 });
-
-function syncKugouControls(ov, track) {
-  const display = isKugouSong(track) || isBilibiliSong(track) ? 'none' : '';
-  for (const id of ['plAdd', 'plLike', 'plStar', 'plHeart', 'plComments']) {
-    const node = ov.querySelector('#' + id);
-    if (node) node.style.display = isBilibiliSong(track) ? 'none' : '';
-  }
-  for (const id of ['plAskAi', 'plCast', 'plCastSlot']) {
-    const control = ov.querySelector('#' + id);
-    if (control) control.style.display = display;
-  }
-}
 
 function updateSongInfo() {
   const ov = overlay();
   const m = player.meta;
   if (!ov || ov.hidden || !m) return;
-  syncKugouControls(ov, m);
+  syncProviderControls(ov);
   const cover = document.getElementById('plCover');
-  if (cover) cover.src = m.pic || '';
+  if (cover) { cover.style.visibility = ''; cover.src = m.pic || ''; }
+  const lyricCover = document.getElementById('plLyricCover');
+  if (lyricCover) { lyricCover.style.visibility = ''; lyricCover.src = m.pic || ''; }
   const glow = ov.querySelector('.lp-artwork__glow img, .sb-artwork-glow img');
   if (glow) glow.src = m.pic || '';
   const name = ov.querySelector('.pl-name');
   if (name) { name.textContent = m.name; name.title = m.name || ''; }
+  const lyricName = ov.querySelector('.pl-lyric-head-name');
+  if (lyricName) lyricName.textContent = m.name || '';
   const menuTitle = ov.querySelector('.lp-menu__title');
   if (menuTitle) menuTitle.textContent = m.name;
   const artist = ov.querySelector('.pl-artist');
   if (artist) { artist.innerHTML = artistLineHTML(m); bindArtistLinks(artist); }
+  const lyricArtist = ov.querySelector('.pl-lyric-head-artist');
+  if (lyricArtist) { lyricArtist.innerHTML = artistLineHTML(m); bindArtistLinks(lyricArtist); }
   paintQuality();
   if (fullProgress) fullProgress.update();
   syncPlayerLike(m);
   // 更新背景
-  applyPlayerBackground(m.pic || '');
+  setPlayerBackdrop(m.pic || '');
+}
+
+function syncProviderControls(ov) {
+  const bili = isBilibiliSong(player.meta);
+  const visible = isQqSong(player.meta) || isKugouSong(player.meta) || bili ? 'none' : '';
+  ['plAskAi', 'plCast', 'plCastSlot'].forEach(id => {
+    const node = ov.querySelector('#' + id);
+    if (node) node.style.display = visible;
+  });
+  for (const id of ['plAdd', 'plLike', 'plStar', 'plHeart']) {
+    const node = ov.querySelector('#' + id);
+    if (node) node.style.display = isQqSong(player.meta) || bili ? 'none' : '';
+  }
+  const comments = ov.querySelector('#plComments');
+  if (comments) comments.style.display = bili || (isQqSong(player.meta) && !player.meta.qq_id) ? 'none' : '';
+}
+
+function visibleQuality() {
+  if (player.urlInfo?.provider === 'ytmusic') {
+    return player.urlInfo.type ? `YouTube Music · ${player.urlInfo.type.toUpperCase()}` : 'YouTube Music';
+  }
+  if (player.urlInfo?.provider === 'bilibili') {
+    const info = player.urlInfo;
+    const label = info.binaural ? (info.decoder === 'openjoc' ? '杜比全景声 · OpenJOC' : BILI_BINAURAL.label)
+      : info.level === 'dolby'
+      ? (info.nativeAtmos && !player.audio.readyState ? '正在准备杜比音轨' : '杜比全景声')
+      : 'AAC';
+    return `哔哩哔哩 · ${label}`;
+  }
+  if (isBilibiliSong(player.meta)) return BILIBILI_QUALITIES.find(item => item.key === bilibiliQuality())?.label || '自动';
+  if (isKugouSong(player.meta)) {
+    const info = player.urlInfo;
+    if (info?.type) return info.type.toUpperCase() + (info.br ? ` · ${Math.round(info.br / 1000)} kbps` : '');
+    return KUGOU_QUALITIES.find(item => item.key === kugouQuality())?.label || '自动';
+  }
+  if (player.urlInfo?.decoder === 'openjoc' && player.urlInfo?.level === 'dolby') {
+    return '杜比全景声 · OpenJOC';
+  }
+  if (player.urlInfo?.decoder === 'av3a' && player.urlInfo?.level === 'vivid') {
+    return '臻音全景声 · AV3A';
+  }
+  try { return tierLabel(player.urlInfo?.level || (isQqSong(player.meta) ? qqQuality() : settings.quality)); }
+  catch { return tierLabel('auto'); }
 }
 
 /** 音质胶囊：翱翔鸟Music 的 chip 里还有图标，不能直接写 textContent（会清空结构）。 */
 function paintQuality() {
   const q = document.getElementById('plQuality');
   if (!q) return;
-  const info = player.urlInfo;
-  const metric = isKugouSong(player.meta) && info?.type ? info.type.toUpperCase() + (info.br ? ` · ${Math.round(info.br / 1000)} kbps` : '') : '';
-  const bili = info?.provider === 'bilibili';
-  const biliLabel = info?.binaural ? BILI_BINAURAL.label : info?.level === 'dolby'
-    ? (info.nativeAtmos && !player.audio.readyState ? '正在准备杜比音轨' : '杜比全景声')
-    : 'AAC';
-  const txt = bili ? `哔哩哔哩 · ${biliLabel}`
-    : player.urlInfo ? metric || tierLabel(player.urlInfo.level) : tierLabel(isBilibiliSong(player.meta) ? bilibiliQuality() : settings.quality);
-  q.title = bili ? info.sourceTitle || '哔哩哔哩' : '播放音质';
+  const txt = visibleQuality();
+  const bilibiliTitle = player.urlInfo?.provider === 'bilibili' ? player.urlInfo.sourceTitle : '';
+  const sourceTitle = bilibiliTitle || (player.urlInfo?.provider === 'ytmusic' ? player.urlInfo.sourceTitle : '');
+  q.title = sourceTitle || '播放音质';
   let source = q.parentElement.querySelector('[data-bilibili-version]');
-  if (bili && !source) {
+  if (bilibiliTitle && !source) {
     source = document.createElement('small');
     source.dataset.bilibiliVersion = '';
     q.after(source);
   }
-  if (source) { source.textContent = bili ? info.sourceTitle || '' : ''; source.hidden = !bili; }
+  if (source) { source.textContent = bilibiliTitle || ''; source.hidden = !bilibiliTitle; }
   const label = q.querySelector('.lp-quality__label');
   if (label) label.textContent = txt; else q.textContent = txt;
 }
 
 on('song', () => {
+  if (!player.meta) {
+    lyricRequest = null;
+    lyricLines = [];
+    if (!overlay().hidden) closeFull();
+    return;
+  }
   if (!overlay().hidden) {
     updateSongInfo();           // 只更新歌曲字段，不重建整个 overlay（重建会清空歌词区 → 闪烁）
   }
-  karaokeLine = -1; karaokeIdx = -1; karaokeSpans = null; karaokeTick = 0;
+  lyricClock.reset();
+  glow?.reset();
+  selectSweep(null, -1);
   loadLyric();
   loadStats();
-  fireKaraoke();
 });
 on('state', () => {
   setSongLoading(player.playPending ? player.meta?.ncm_id : null);
-  if (!player.isPlaying()) stopKaraoke(); else startKaraoke();
+  if (player.isPlaying()) startVisuals();
+  else {
+    stopVisuals();
+    syncLyric();
+    paintSweep(player.posMs());
+  }
   const b = document.getElementById('plPlay');
   if (b) b.innerHTML = amPlayIcon();
-  if (waveCtl) waveCtl.setPlaying(player.isPlaying());
-  if (playerVisualsVisible() && !player.isPlaying()) updateBackgroundMotion(wave, false);
   if (fullProgress) fullProgress.update();
+  syncStallNotice();
   renderMini();
 });
 
 async function qualityMenu() {
+  const qq = isQqSong(player.meta);
   const kugou = isKugouSong(player.meta);
   const bili = isBilibiliSong(player.meta);
-  const preference = bili ? bilibiliQuality() : kugou ? kugouQuality() : settings.quality;
+  const preference = bili ? bilibiliQuality() : kugou ? kugouQuality() : qq ? qqQuality() : settings.quality;
   const cur = bili && player.urlInfo?.binaural ? BILI_BINAURAL.key
     : bili && preference === 'dolby' && player.urlInfo?.level === 'standard' ? 'standard' : preference;
-  let tiers = QUALITY_TIERS;
+  let tiers = qq ? QQ_QUALITIES : QUALITY_TIERS;
   if (bili || kugou) {
     const track = player.meta;
     try {
@@ -1849,7 +2037,7 @@ async function qualityMenu() {
   const items = tiers.map(t => {
     const disabled = dolbyUnavailable && t.key === 'dolby';
     const spec = disabled ? (hasAndroidAtmos() ? '未检测到原生全景声输出' : '当前浏览器不支持') : t.spec;
-    return `<div class="cm-qm-item" ${disabled ? 'aria-disabled="true"' : `data-v="${t.key}"`}>${t.label}${spec ? `<em class="cm-qm-spec">${spec}</em>` : ''}${t.key === cur ? '<span class="material-icons-outlined">check</span>' : ''}</div>`;
+    return `<div class="cm-qm-item" ${disabled ? 'aria-disabled="true"' : `data-v="${t.key}"`}>${t.label}${spec ? `<em class="cm-qm-spec">${spec}</em>` : ''}${t.key === cur ? playerIcon('check') : ''}</div>`;
   }).join('');
   const diag = mdui.dialog({
     headline: '选择音质',
@@ -1872,31 +2060,99 @@ async function qualityMenu() {
 // ---------- 当前播放列表 ----------
 
 export function openQueue() {
-  const q = player.queue;
-  if (!q.length) return toast('播放列表为空');
+  if (!player.queue.length) return toast('播放列表为空');
   const diag = mdui.dialog({
-    headline: `当前播放（${q.length} 首）`,
-    body: `<div class="cm-queue">${q.map((s, i) => `
-      <div class="cm-queue-item ${i === player.index ? 'cur' : ''}" data-i="${i}">
-        <span class="q-idx">${i === player.index ? '<span class="material-icons-outlined">graphic_eq</span>' : i + 1}</span>
-        <div class="q-main">
-          <div class="q-name">${esc(s.name)}</div>
-          <div class="q-sub">${esc(s.artists)}</div>
-        </div>
-        <span class="q-dur">${fmtDur(s.duration)}</span>
-      </div>`).join('')}</div>`,
+    headline: '当前播放',
+    body: '<div class="cm-queue"></div>',
     actions: [{ text: '关闭' }],
   });
-  setTimeout(() => {
-    diag.querySelectorAll('.cm-queue-item').forEach(it => {
-      it.onclick = () => {
-        player.playAt(+it.dataset.i);
-        diag.open = false;
-      };
-    });
-    const cur = diag.querySelector('.cm-queue-item.cur');
-    if (cur) cur.scrollIntoView({ block: 'center' });
-  }, 0);
+  const list = diag.querySelector('.cm-queue');
+  const action = (key, icon, label, disabled = false) =>
+    `<button type="button" class="cm-queue-action" data-queue-action="${key}" aria-label="${label}" title="${label}" ${disabled ? 'disabled' : ''}>${playerIcon(icon)}</button>`;
+  function paint() {
+    const queue = player.queue;
+    list.innerHTML = queue.length ? `<div class="cm-queue-head"><span>${queue.length} 首</span>
+      <mdui-button variant="text" data-queue-action="clear">清空队列</mdui-button></div>` + queue.map((song, i) => {
+      const current = player.index === i;
+      return `<div class="cm-queue-item ${current ? 'cur' : ''}" data-i="${i}">
+        <button type="button" class="cm-queue-play" data-queue-action="play" ${current ? 'aria-current="true"' : ''}>
+          <span class="q-idx" aria-hidden="true">${i + 1}</span>
+          <span class="q-main"><span class="q-name">${esc(song.name)}</span><span class="q-sub">${esc(song.artists || '')}</span></span>
+        </button>
+        ${action('up', 'chevronUp', '上移', i === 0)}
+        ${action('down', 'chevronDown', '下移', i === queue.length - 1)}
+        ${action('remove', 'close', '移除')}
+      </div>`;
+    }).join('') : '<div class="cm-empty">播放列表为空</div>';
+  }
+  list.onclick = event => {
+    const button = event.target.closest('[data-queue-action]');
+    if (!button) return;
+    const key = button.dataset.queueAction;
+    const index = Number(button.closest('[data-i]')?.dataset.i);
+    if (key === 'play') {
+      if (index === player.index) player.play();
+      else player.playAt(index);
+      diag.open = false;
+      return;
+    }
+    if (key === 'clear') {
+      mdui.dialog({
+        headline: '清空播放队列？',
+        actions: [{ text: '取消' }, { text: '清空', onClick: () => { player.clearQueue(); paint(); } }],
+      });
+      return;
+    }
+    const target = key === 'up' ? index - 1 : index + 1;
+    if (key === 'remove') player.removeQueueItem(index);
+    else player.moveQueueItem(index, target);
+    paint();
+    const next = key === 'remove' ? Math.min(index, player.queue.length - 1) : target;
+    const row = list.querySelector(`[data-i="${next}"]`);
+    const equivalent = row?.querySelector(`[data-queue-action="${key}"]:not(:disabled)`);
+    (equivalent || row?.querySelector('.cm-queue-play'))?.focus();
+  };
+  paint();
+  setTimeout(() => list.querySelector('.cur')?.scrollIntoView({ block: 'center' }), 0);
+}
+
+function openSleepTimer() {
+  let interval = 0;
+  const diag = mdui.dialog({
+    headline: '定时关闭',
+    body: `<form id="cmSleepForm" class="cm-form">
+      <p id="cmSleepStatus"></p>
+      <div class="cm-sleep-presets">${[10, 20, 30, 45, 60, 90].map(m =>
+        `<mdui-button type="button" variant="tonal" data-minutes="${m}">${m} 分钟</mdui-button>`).join('')}</div>
+      <label>自定义分钟数 <input id="cmSleepMinutes" type="number" min="1" max="1439" value="30" required></label>
+      <label><input type="checkbox" id="cmSleepFinish"> 到时播完当前歌曲</label>
+      <mdui-button type="button" variant="filled" id="cmSleepStart">开始计时</mdui-button>
+      <mdui-button type="button" variant="text" id="cmSleepCancel">取消定时</mdui-button>
+    </form>`,
+    actions: [{ text: '关闭' }],
+  });
+  const form = diag.querySelector('#cmSleepForm');
+  const minutes = form.querySelector('#cmSleepMinutes');
+  function paint() {
+    const { end, waiting } = sleepTimer.state;
+    const remaining = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+    form.querySelector('#cmSleepStatus').textContent = !end ? '尚未开启定时'
+      : waiting ? '当前歌曲播完后暂停' : `剩余 ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
+    form.querySelector('#cmSleepCancel').disabled = !end;
+  }
+  function start() {
+    if (minutes.reportValidity()) sleepTimer.start(Number(minutes.value), form.querySelector('#cmSleepFinish').checked);
+    paint();
+  }
+  form.onsubmit = event => { event.preventDefault(); start(); };
+  form.querySelectorAll('[data-minutes]').forEach(button => {
+    button.onclick = () => { minutes.value = button.dataset.minutes; start(); };
+  });
+  form.querySelector('#cmSleepStart').onclick = start;
+  form.querySelector('#cmSleepCancel').onclick = () => { sleepTimer.cancel(); paint(); };
+  diag.addEventListener('closed', () => clearInterval(interval), { once: true });
+  paint();
+  interval = setInterval(paint, 1000);
 }
 
 // ---------- 评论区（内容同步网易云，发评走绑定账号） ----------
@@ -1907,6 +2163,7 @@ export function openQueue() {
 // 以免同一套热门/最新/楼层/点赞/回复逻辑在多处分叉。
 export async function openComments(meta) {
   if (!meta) return;
+  if (isQqSong(meta)) return openQqComments(meta);
   const { openComments: openEntityComments } = await import('./comments.js');
   if (isKugouSong(meta)) return openEntityComments({ id: meta.kugou_id, title: meta.name, provider: 'kugou' });
   return openEntityComments({ type: 0, id: meta.ncm_id, title: meta.name || '歌曲' });
@@ -1924,15 +2181,16 @@ export async function addToPlaylist(songs) {
   try {
     const { providers } = await libraryPreferences();
     const mode = providers[platform];
-    const useNative = singlePlatform && mode.source === 'native' && mode.writable;
+    const useNative = singlePlatform && mode?.source === 'native' && mode.writable;
+    const aggregatePlatform = platform === 'qqmusic' ? 'netease' : platform;
     const [aggregate, native] = await Promise.all([
-      allLibraryItems('playlists', { platform, source: 'aggregate' }),
+      allLibraryItems('playlists', { platform: aggregatePlatform, source: 'aggregate' }),
       useNative ? allLibraryItems('playlists', { platform, source: 'native' }) : [],
     ]);
     const playlists = [...native, ...aggregate].filter(playlist => playlist.editable);
     const diagonal = mdui.dialog({ headline: `加入歌单（${tracks.length} 首）`, body: `<div class="cm-pl-pick">
       ${playlists.map(p => `<button type="button" class="cm-pl-pick-item" data-id="${esc(p.id)}">
-        <span class="material-icons-outlined">queue_music</span><div>${esc(p.name)}<div class="sub">${p.source === 'aggregate' ? '流声聚合歌单' : platformLabels[p.source] + ' App'}</div></div></button>`).join('')}
+        ${playerIcon('listMusic')}<div>${esc(p.name)}<div class="sub">${p.source === 'aggregate' ? '流声聚合歌单' : platformLabels[p.source] + ' App'}</div></div></button>`).join('')}
       ${useNative ? '<button type="button" class="cm-pl-pick-item new" data-create="native">新建 App 歌单</button>' : ''}
       <button type="button" class="cm-pl-pick-item new" data-create="aggregate">新建流声聚合歌单</button></div>`, actions: [{ text: '取消' }] });
     const append = async (playlist, start = 0) => {
@@ -1953,7 +2211,7 @@ export async function addToPlaylist(songs) {
       promptDialog({ title: '新建歌单', label: '歌单名称', onOk: async name => {
         const source = button.dataset.create;
         const initial = source === 'aggregate' ? tracks.slice(0, 50) : [];
-        const { resource } = await libraryCall('POST', 'playlists', { platform, source, body: { name, tracks: initial } });
+        const { resource } = await libraryCall('POST', 'playlists', { platform: source === 'aggregate' ? aggregatePlatform : platform, source, body: { name, tracks: initial } });
         await append(resource, initial.length);
       } });
     });

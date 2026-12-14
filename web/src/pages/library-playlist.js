@@ -1,5 +1,9 @@
 import { mdui } from '../md.js';
 import { player } from '../player.js';
+import { auth, settings } from '../api.js';
+import { openQqLogin } from '../qq-login.js';
+import { hasQqSession, isQqSong } from '../qqmusic.js';
+import { addToPlaylist } from '../player-ui.js';
 import { libraryCall, libraryLink, libraryTrack, playlistPath, trackRef, writePlaylist } from '../library-v2.js';
 import { musicPlatform } from '../music-platform.js';
 import { esc, renderSongList, skelList, toast, promptDialog, confirmDialog } from '../ui.js';
@@ -37,12 +41,19 @@ export async function render(el, [kind, id] = []) {
       <div id="librarySongs"></div><mdui-button id="libraryMore" variant="text" ${next === null ? 'hidden' : ''}>加载更多</mdui-button>`;
     const list = el.querySelector('#librarySongs');
     const refresh = () => render(el, [kind, id]);
-    const play = i => player.playList(songs, i);
+    const play = i => {
+      const token = auth.token, base = settings.base;
+      const start = () => player.playList(songs, i);
+      if (token && isQqSong(songs[i]) && !hasQqSession()) {
+        openQqLogin(() => list.isConnected && route === location.hash && token === auth.token && base === settings.base, start);
+      } else start();
+    };
     const remove = resource?.editable ? i => confirmDialog({ title: '移除此曲目？', onOk: async () => {
       await writePlaylist(resource, 'remove', { tracks: [trackRef(songs[i])] });
       refresh();
     }}) : undefined;
     const paint = from => renderSongList(list, songs, { from, onPlay: play, onRemove: remove, deferStatus: true,
+      showProvider: resource?.source === 'aggregate', onAddQq: i => addToPlaylist([songs[i]]),
       onLikeChange: favorites ? refresh : undefined });
     await paint(0);
     if (!list.isConnected) return;

@@ -5,6 +5,8 @@ import { manage2FA } from '../twofactor.js';
 import { mdui } from '../md.js';
 import { api, settings, auth } from '../api.js';
 import { player, playLevel } from '../player.js';
+import { supportsBinauralAudio } from '../binaural-audio.js';
+import { getSpatialOutputState, probeSpatialOutput, spatialRenderSummary, watchSpatialOutput } from '../spatial-output.js';
 
 const FX_LABELS = { off: '关闭', jyeffect: '高清臻音', dolby: '杜比全景声', vivid: '臻音全景声', sky: '沉浸环绕声·5.1', 'sky-ste': '沉浸环绕声·环绕' };
 import { libraryCall, libraryPreferences, platformLabels, sourceLabels } from '../library-v2.js';
@@ -14,8 +16,8 @@ import { checkUpdate } from '../update.js';
 import { currentVersion, engineChrome, engineOutdated, ENGINE_MIN_RECOMMENDED } from '../version.js';
 import { UI_PRESETS, uiPresetKey, uiPresetName, setUiPreset } from '../uipreset.js';
 import { bgImage, glassBlur, glassTint, glassRange, setBgImage, setGlass, resetGlass, applyCustomize } from '../customize.js';
-import { waveStyle, setWaveStyle, waveTilt, setWaveTilt, TILT_DEFAULT, coverShape, setCoverShape } from '../customize.js';
-import { WAVE_STYLES } from '../waveform.js';
+import { coverShape, setCoverShape } from '../customize.js';
+import { glowEnabled, setGlowEnabled } from '../player-glow.js';
 
 
 /** 时间戳 → 「2026-10-05 23:10」（授权管理里展示授权/最近使用时间）。 */
@@ -46,6 +48,10 @@ export function applyTheme() {
       root.classList.add('mdui-theme-light');
       return;
     }
+    if (root.getAttribute('data-ui-preset') === 'mplus') {
+      root.classList.add('mdui-theme-dark');
+      return;
+    }
     // auto：Android 壳里跟随系统（桥查询），浏览器里用 media query
     const sysDark = typeof window.NativeApi !== 'undefined' && window.NativeApi.isDarkMode
       ? window.NativeApi.isDarkMode()
@@ -58,7 +64,17 @@ export function themeName() {
   return { auto: '跟随系统', light: '浅色', dark: '深色' }[settings.theme] || settings.theme;
 }
 
+function homeStyleKey() {
+  return localStorage.getItem('cm-home-style') || 'standard';
+}
+
+function homeStyleName() {
+  return homeStyleKey() === 'cmx-simple' ? 'CurrentMusicX 简洁版' : '标准版';
+}
+
 export async function render(el) {
+  el._unwatchSpatialOutput?.();
+  el._unwatchSpatialOutput = null;
   const u = auth.user || {};
   const roleText = userTagsText(u);   // 头衔 / 超级管理员 / 管理员（纯文本版，用于「当前账号」这一行）
   const isApp = !!(window.NativeApi && window.NativeApi.versionCode);   // App 内不显示网页专属入口
@@ -71,17 +87,20 @@ export async function render(el) {
       <div class="cm-setting" id="scheme"><span class="material-icons-outlined">palette</span>配色方案<i>${esc((COLOR_SCHEMES.find(s => s.key === getColorSchemeKey()) || {}).label || '动态取色')}</i></div>
       <div class="cm-setting" id="theme"><span class="material-icons-outlined">dark_mode</span>外观主题<i>${themeName()}</i></div>
       <div class="cm-setting" id="uiPreset"><span class="material-icons-outlined">auto_awesome</span>界面风格<i>${esc(uiPresetName())}</i></div>
+      <div class="cm-setting" id="homeStyle"><span class="material-icons-outlined">home</span>首页风格<i>${homeStyleName()}</i></div>
       <div class="cm-setting" id="coverShape"><span class="material-icons-outlined">album</span>播放页封面形状<i>${coverShape() === 'circle' ? '圆形' : '圆角方形（MD3）'}</i></div>
         <div class="cm-setting" id="bgImage"><span class="material-icons-outlined">wallpaper</span>背景图片<i>${bgImage() ? '已自定义' : '默认'}</i></div>
         <div class="cm-setting" id="glassFx"><span class="material-icons-outlined">blur_on</span>玻璃效果<i>${glassTint() == null ? '默认' : '已自定义'}</i></div>
-        <div class="cm-setting" id="waveStyle"><span class="material-icons-outlined">graphic_eq</span>波形样式<i>${(WAVE_STYLES.find(x => x.key === waveStyle()) || WAVE_STYLES[0]).name}</i></div>
+        <button type="button" class="cm-setting" id="playerGlow" role="switch" aria-checked="${glowEnabled()}"><span class="material-icons-outlined">flare</span>辉光律动<i>${glowEnabled() ? '开启' : '关闭'}</i></button>
         <div class="cm-setting" id="soundFx"><span class="material-icons-outlined">spatial_audio_off</span>音效<i>${fxLabel() || '关闭'}</i></div>
-<div class="cm-setting" id="waveTilt"><span class="material-icons-outlined">trending_up</span>频谱倾斜<i>${waveTilt() <= 0 ? '关闭' : waveTilt().toFixed(1) + ' dB/oct'}</i></div>
         <div class="cm-setting" id="fontScale"><span class="material-icons-outlined">format_size</span>字体大小<i>${esc((FONT_SCALES.find(x => x.key === getFontScaleKey()) || {}).label || '标准')}</i></div>
     </div>
     <div class="cm-sec-head"><h2>播放与下载</h2></div>
     <div class="cm-setting-list">
       <div class="cm-setting" id="quality"><span class="material-icons-outlined">high_quality</span>默认音质<i>${tierLabel(settings.quality)}</i></div>
+      ${!isApp && supportsBinauralAudio() ? `<div class="cm-setting" id="spatialWeb"><span class="material-icons-outlined">surround_sound</span>Web 空间音频软解<i>OpenJOC / AV3A</i><mdui-switch id="spatialWebSw" ${settings.spatialWeb ? 'checked' : ''} style="margin-left:8px"></mdui-switch></div>
+      <div class="cm-setting" id="spatialRender"><span class="material-icons-outlined">headphones</span>空间音频渲染<i>${esc(spatialRenderSummary(settings.spatialRender))}</i></div>` : ''}
+      <div class="cm-setting" id="restoreQueue"><span class="material-icons-outlined" aria-hidden="true">restore</span>恢复播放队列<mdui-switch id="restoreQueueSw" aria-label="恢复播放队列" ${localStorage.getItem('cm.restoreQueue') === '0' ? '' : 'checked'}></mdui-switch></div>
       <div class="cm-setting" id="dlDir"><span class="material-icons-outlined">download</span>下载目录<i>Music/<wbr>${esc(localStorage.getItem('cm.downloadDir') || 'CurrentMusic')}</i></div>
       ${hasDesktopLyrics ? `<div class="cm-setting" id="desktopLyrics"><span class="material-icons-outlined">subtitles</span>桌面歌词<i id="desktopLyricsV">${desktopState.enabled ? '已开启' : desktopState.permission ? '已关闭' : '未授权'}</i><mdui-switch id="desktopLyricsSw" ${desktopState.enabled ? 'checked' : ''} style="margin-left:8px"></mdui-switch></div>` : ''}
     </div>
@@ -154,6 +173,101 @@ export async function render(el) {
     twoFactor.onclick = () => manage2FA();
   }
   // 公开到发现页广场：关闭后不出现在广场列表（主页仍可被链接访问）
+  el.querySelector('#spatialWebSw')?.addEventListener('change', event => {
+    const enabled = !!event.target.checked;
+    settings.spatialWeb = enabled;
+    toast(enabled ? '已开启 Web 空间音频软解' : '已关闭 Web 空间音频软解');
+    if (player.meta && player.isPlaying && player.isPlaying()) player.changeQuality(playLevel().level);
+  });
+  const spatialRenderRow = el.querySelector('#spatialRender');
+  if (spatialRenderRow) {
+    const refreshRowSummary = state => {
+      const val = spatialRenderRow.querySelector('i');
+      if (val) val.textContent = spatialRenderSummary(settings.spatialRender, state);
+    };
+    probeSpatialOutput().then(state => {
+      if (el.isConnected) refreshRowSummary(state);
+    }).catch(() => {});
+    el._unwatchSpatialOutput = watchSpatialOutput(state => {
+      if (!el.isConnected) {
+        el._unwatchSpatialOutput?.();
+        el._unwatchSpatialOutput = null;
+        return;
+      }
+      refreshRowSummary(state);
+    });
+    spatialRenderRow.onclick = () => {
+      const items = [
+        ['auto', '自动切换（推荐）', '自动识别外放/耳机，插拔设备实时切换'],
+        ['binaural', '耳机模式（双耳 HRTF）', '保留 7.1.4 / 对象空间定位'],
+        ['stereo', '外放模式（立体声缩混）', '外放友好，更省算力'],
+      ];
+      const canProbe = !!(typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia);
+      const statusHtml = state => {
+        const modeDesc = state.detected === 'stereo'
+          ? '外放 / 扬声器'
+          : state.detected === 'binaural'
+            ? '耳机'
+            : '暂未识别（默认按耳机）';
+        const devName = state.label ? ` · ${esc(state.label)}` : '';
+        const hint = !state.labelsAvailable && canProbe
+          ? `<div style="margin-top:6px;opacity:.75">浏览器需短暂授权音频设备权限以读取耳机/外放名称，不会录音${state.permissionDenied ? '（上次已拒绝，可在浏览器地址栏恢复）' : ''}。</div>
+             <div style="margin-top:8px"><mdui-button variant="tonal" id="grantSpatialOutputBtn">授权识别输出设备</mdui-button></div>`
+          : '';
+        return `<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(128,128,128,.12);font-size:12px;line-height:1.5">
+          <div>当前识别：<b>${modeDesc}</b>${devName}</div>${hint}
+        </div>`;
+      };
+      const cur = settings.spatialRender;
+      const diag = mdui.dialog({
+        headline: '空间音频渲染方式',
+        body: `<div class="cm-qm">${items.map(([k, name, desc]) =>
+          `<div class="cm-qm-item" data-v="${k}">${name}${k === cur ? '<span class="material-icons-outlined">check</span>' : `<div style="font-size:11px;opacity:.55;margin-left:auto;margin-right:6px">${desc}</div>`}</div>`).join('')}</div>
+          <div id="spatialOutputStatus">${statusHtml(getSpatialOutputState())}</div>`,
+        actions: [{ text: '关闭' }],
+      });
+      const bindGrant = () => {
+        const btn = diag.querySelector('#grantSpatialOutputBtn');
+        if (!btn) return;
+        btn.onclick = async () => {
+          btn.disabled = true;
+          const next = await probeSpatialOutput({ requestPermission: true });
+          const box = diag.querySelector('#spatialOutputStatus');
+          if (box) box.innerHTML = statusHtml(next);
+          bindGrant();
+          if (el.isConnected) refreshRowSummary(next);
+          if (player.meta && player.urlInfo?.av3a) player.syncSpatialRenderMode();
+          toast(next.labelsAvailable
+            ? `已识别输出设备：${next.detected === 'stereo' ? '外放' : '耳机'}${next.label ? ' · ' + next.label : ''}`
+            : '未能获取输出设备名称，将默认按耳机双耳渲染');
+        };
+      };
+      setTimeout(() => {
+        bindGrant();
+        diag.querySelectorAll('.cm-qm-item').forEach(it => {
+          it.onclick = async () => {
+            const nextPref = it.dataset.v;
+            settings.spatialRender = nextPref;
+            if (nextPref === 'auto' && !getSpatialOutputState().labelsAvailable) {
+              await probeSpatialOutput({ requestPermission: true });
+            }
+            diag.open = false;
+            render(el);
+            toast(`空间音频渲染：${spatialRenderSummary(settings.spatialRender)}`);
+            if (player.meta && player.urlInfo?.av3a && !player.syncSpatialRenderMode()) {
+              player.changeQuality(playLevel().level);
+            }
+          };
+        });
+      }, 0);
+    };
+  }
+  el.querySelector('#restoreQueueSw').onchange = event => {
+    const enabled = event.target.checked;
+    localStorage.setItem('cm.restoreQueue', enabled ? '1' : '0');
+    if (enabled) player.persist();
+    else player.clearCheckpoint();
+  };
   const sqSw = el.querySelector('#sqPublicSw');
   if (sqSw) {
     // 本地缓存的用户对象可能没有该字段（老会话）：进页面时用服务端值纠正显示
@@ -288,6 +402,38 @@ export async function render(el) {
           setUiPreset(ch.dataset.k);
           applyTheme();
           toast(`界面风格：${ch.textContent.trim()}`);
+          diag.open = false;
+          render(el);
+        };
+      });
+    }, 0);
+  };
+  // ---- 首页风格：标准版 / CurrentMusicX 简洁版 ----
+  el.querySelector('#homeStyle').onclick = () => {
+    const cur = homeStyleKey();
+    const diag = mdui.dialog({
+      headline: '首页风格',
+      body: `<div class="cm-more">
+        <div class="cm-more-chips">
+          <mdui-chip ${cur === 'standard' ? 'selected' : ''} data-k="standard">标准版</mdui-chip>
+          <mdui-chip ${cur === 'cmx-simple' ? 'selected' : ''} data-k="cmx-simple">CurrentMusicX 简洁版</mdui-chip>
+        </div>
+        <div class="cm-more-s" style="margin-top:10px">${cur === 'cmx-simple'
+          ? '显示搜索、平台切换和 3 首每日推荐。'
+          : '显示完整的每日推荐、听歌快捷入口、猜你喜欢和最近播放。'}</div>
+      </div>`,
+      actions: [{ text: '关闭' }],
+    });
+    setTimeout(() => {
+      diag.querySelectorAll('mdui-chip').forEach(ch => {
+        ch.onclick = () => {
+          const k = ch.dataset.k;
+          if (k === 'standard') {
+            localStorage.removeItem('cm-home-style');
+          } else {
+            localStorage.setItem('cm-home-style', k);
+          }
+          toast(`首页风格：${ch.textContent.trim()}`);
           diag.open = false;
           render(el);
         };
@@ -626,8 +772,8 @@ export async function render(el) {
     const items = [
       ['off', '关闭', '按普通音质播放'],
       ['jyeffect', '高清臻音', '96kHz/24bit 上采样增强'],
-      ['dolby', '杜比全景声', '需设备支持，不支持时上游自动降为高清臻音'],
-      ['vivid', '臻音全景声', '视版权/设备而定，不可用时自动回退'],
+      ['dolby', '杜比全景声', '支持原生或 Web OpenJOC 双耳软解，不可用时自动降档'],
+      ['vivid', '臻音全景声', '支持 Web AV3A 软解（7.1.4/对象），不可用时自动回退'],
       ['sky', '沉浸环绕声·5.1', '5.1 声道（c51）'],
       ['sky-ste', '沉浸环绕声·环绕', '环绕立体声类型（ste）'],
     ];
@@ -654,39 +800,12 @@ export async function render(el) {
     }, 0);
   };
 
-  el.querySelector('#waveTilt').onclick = () => {
-    let cur = waveTilt();
-    const diag = mdui.dialog({
-      headline: '频谱倾斜补偿',
-      body: `<div class="cm-more">
-        <div class="cm-more-row">
-          <div class="cm-more-t">补偿强度</div>
-          <span id="tiltV" style="font-size:12px;opacity:.7">${cur <= 0 ? '关闭' : cur.toFixed(1) + ' dB/oct'}</span>
-        </div>
-        <input type="range" id="tiltR" min="0" max="9" step="0.5" value="${cur}" style="width:100%">
-        <div class="cm-more-s" style="margin-top:10px">
-          音乐能量天然集中在低频（实测左右相差约 30dB），所以原始频谱总是"左高右低"。
-          按 +N dB/倍频程 抬高高频可以让它更均衡：<b>0 = 关闭</b>（原始频谱），
-          <b>4.5 = 标准补偿</b>（行业常用），再高更平。
-        </div>
-      </div>`,
-      actions: [
-        { text: '恢复默认', onClick: () => { setWaveTilt(TILT_DEFAULT); toast('已恢复标准补偿'); diag.open = false; render(el); } },
-        // 关闭时重渲染，否则行上显示的数值不会随滑块更新
-        { text: '关闭', onClick: () => { render(el); } },
-      ],
-    });
-    setTimeout(() => {
-      const r = diag.querySelector('#tiltR'), v = diag.querySelector('#tiltV');
-      if (!r) return;
-      r.oninput = () => {
-        cur = parseFloat(r.value);
-        v.textContent = cur <= 0 ? '关闭' : cur.toFixed(1) + ' dB/oct';
-        setWaveTilt(cur);            // 即时生效（播放页开着也会立刻重建波形）
-      };
-    }, 0);
+  el.querySelector('#playerGlow').onclick = e => {
+    const enabled = !glowEnabled();
+    setGlowEnabled(enabled);
+    e.currentTarget.setAttribute('aria-checked', String(enabled));
+    e.currentTarget.querySelector('i').textContent = enabled ? '开启' : '关闭';
   };
-
   el.querySelector('#coverShape').onclick = () => {
     const current = coverShape();
     const diag = mdui.dialog({
@@ -700,33 +819,6 @@ export async function render(el) {
       diag.querySelectorAll('[data-shape]').forEach(row => {
         row.onclick = () => {
           setCoverShape(row.dataset.shape);
-          diag.open = false;
-          render(el);
-        };
-      });
-    }, 0);
-  };
-
-  el.querySelector('#waveStyle').onclick = () => {
-    const cur = waveStyle();
-    const diag = mdui.dialog({
-      headline: '波形样式',
-      body: `<div class="cm-more">
-        ${WAVE_STYLES.map(x => `<div class="cm-more-row" data-k="${x.key}">
-          <div><div class="cm-more-t">${x.name}${x.key === cur ? '<span class="material-icons-outlined" style="font-size:calc(16px * var(--cm-fs, 1));vertical-align:-3px;margin-left:2px">check</span>' : ''}</div>
-            <div class="cm-more-s">${x.desc}</div></div>
-          <span class="material-icons-outlined">${x.key === cur ? 'radio_button_checked' : 'radio_button_unchecked'}</span>
-        </div>`).join('')}
-        <div class="cm-more-s" style="margin-top:8px">波形只做「随音乐起伏」的指示，不表达播放进度（进度看下方进度条）。
-          想看实际效果可打开<a href="/ui-preview/waveform.html" target="_blank" rel="noopener">波形对比预览页</a>。</div>
-      </div>`,
-      actions: [{ text: '关闭' }],
-    });
-    setTimeout(() => {
-      diag.querySelectorAll('.cm-more-row').forEach(row => {
-        row.onclick = () => {
-          setWaveStyle(row.dataset.k);      // 即时生效（播放页开着也会立刻换）
-          toast('波形样式：' + ((WAVE_STYLES.find(x => x.key === row.dataset.k) || {}).name || ''));
           diag.open = false;
           render(el);
         };

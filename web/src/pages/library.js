@@ -3,7 +3,8 @@ import { allLibraryItems, libraryCall, libraryLink, libraryPreferences, platform
 import { musicPlatform } from '../music-platform.js';
 import { esc, promptDialog, skelGrid, toast } from '../ui.js';
 
-export async function render(el) {
+export async function render(el, [kind] = []) {
+  const aggregate = kind === 'aggregate';
   const platform = musicPlatform();
   if (!auth.token) {
     el.innerHTML = `<div class="cm-login-tip page"><span class="material-icons-outlined">library_music</span>
@@ -12,14 +13,15 @@ export async function render(el) {
   }
   el.innerHTML = skelGrid(6);
   const guard = el.firstElementChild;
-  const current = () => guard?.isConnected && musicPlatform() === platform;
+  const route = location.hash;
+  const current = () => guard?.isConnected && musicPlatform() === platform && location.hash === route;
   const token = auth.token, base = settings.base;
   try {
     const [{ providers }, snapshots] = await Promise.all([
-      libraryPreferences(),
+      aggregate ? { providers: {} } : libraryPreferences(),
       platform === 'netease' ? api.myPlaylists().then(data => data.playlists.filter(row => row.source === 'ncm')).catch(() => []) : [],
     ]);
-    const selection = providers[platform];
+    const selection = aggregate ? { source: 'aggregate', writable: true } : providers[platform];
     const sourceName = selection.source === 'native' ? platformLabels[platform] + ' App' : '流声聚合歌单';
     const result = await allLibraryItems('playlists', { platform, source: selection.source }).catch(error => error);
     if (!current() || token !== auth.token || base !== settings.base) return;
@@ -29,8 +31,11 @@ export async function render(el) {
         <div class="cm-plname">${esc(playlist.name)}</div><div class="cm-plsub">${playlist.trackCount} 首</div>
       </a>`).join('') : `<div class="cm-empty small">${esc(result.message)} <a href="#/user">管理绑定</a></div>`;
     el.innerHTML = `
-      <div class="cm-quickrow"><a class="cm-quick" href="#/library/favorites"><span class="material-icons-outlined">favorite</span><b>我喜欢</b><i>${sourceName}</i></a></div>
-      <div class="cm-sec-head"><h2>我的歌单</h2><a href="#/settings" class="cm-sec-more">${sourceName}</a>
+      ${aggregate ? '' : `<div class="cm-quickrow"><a class="cm-quick" href="#/library/favorites"><span class="material-icons-outlined">favorite</span><b>我喜欢</b><i>${sourceName}</i></a></div>`}
+      <div class="cm-sec-head"><h2>${aggregate ? '流声歌单' : '我的歌单'}</h2>
+        <a href="${aggregate ? '#/library' : '#/library/aggregate'}" class="cm-sec-more">${aggregate ? '我的歌单' : '流声歌单'}</a>
+        ${aggregate ? '' : `<a href="#/settings" class="cm-sec-more">${sourceName}</a>`}
+        <a href="#/library/import" class="cm-sec-more">导入歌单</a>
         <a class="cm-sec-more" href="#/plaza">歌单广场</a>
         ${selection.writable ? '<button type="button" class="cm-sec-more" id="newPl">新建</button>' : ''}</div>
       <div class="cm-plgrid" id="plGrid">${cards || '<div class="cm-empty small">还没有歌单</div>'}</div>
@@ -41,7 +46,7 @@ export async function render(el) {
     el.querySelector('#newPl')?.addEventListener('click', () => promptDialog({ title: '新建歌单', label: '歌单名称', onOk: async name => {
       await libraryCall('POST', 'playlists', { platform, source: selection.source, body: { name } });
       toast('歌单已创建');
-      render(el);
+      render(el, [kind]);
     }}));
     el.querySelectorAll('[data-import]').forEach(button => button.onclick = async () => {
       button.disabled = true;

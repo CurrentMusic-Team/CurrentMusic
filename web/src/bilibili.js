@@ -21,16 +21,16 @@ export function bilibiliQuality(value) {
 }
 
 function supportsDirectDolby() {
-  return !!new Audio().canPlayType(BILIBILI_DOLBY_MIME);
+  return typeof Audio !== 'undefined' && !!new Audio().canPlayType(BILIBILI_DOLBY_MIME);
 }
 
 export function supportsDashDolby() {
-  return !!(window.MediaSource || window.ManagedMediaSource)?.isTypeSupported(BILIBILI_DOLBY_MIME);
+  return typeof window !== 'undefined' && !!(window.MediaSource || window.ManagedMediaSource)?.isTypeSupported(BILIBILI_DOLBY_MIME);
 }
 
 export function supportsBilibiliDolby() {
   if (hasAndroidAtmos()) return supportsAndroidAtmos();
-  return supportsDirectDolby() || supportsDashDolby();
+  return supportsDirectDolby() || supportsDashDolby() || (settings.spatialWeb && supportsBinauralAudio());
 }
 
 export async function bilibiliRequest(operation, body) {
@@ -61,11 +61,15 @@ export function bilibiliSong(item) {
 
 export async function resolveBilibiliSong(song, quality, options = {}) {
   try {
-    const binaural = quality === BILI_BINAURAL.key && supportsBinauralAudio() && options.supportsDolby !== false;
+    const explicitBinaural = quality === BILI_BINAURAL.key && supportsBinauralAudio() && options.supportsDolby !== false;
+    const native = hasAndroidAtmos() && supportsAndroidAtmos();
+    const nativeDolby = native || supportsDirectDolby() || supportsDashDolby();
+    const autoOpenJoc = !explicitBinaural && !nativeDolby && options.supportsDolby !== false &&
+      settings.spatialWeb && supportsBinauralAudio() && (quality === 'auto' || quality === 'dolby');
+    const binaural = explicitBinaural || autoOpenJoc;
     const supportsDolby = binaural || (options.supportsDolby ?? supportsBilibiliDolby());
     const requestedQuality = quality === BILI_BINAURAL.key ? (binaural ? 'dolby' : 'standard')
       : quality === 'dolby' && !supportsDolby ? 'standard' : quality;
-    const native = hasAndroidAtmos() && supportsAndroidAtmos() && supportsDolby;
     const useDash = !binaural && !native && supportsDolby && requestedQuality !== 'standard' && supportsDashDolby() &&
       (options.preferDash || !supportsDirectDolby());
     let result = await bilibiliRequest('playback.resolve', {
@@ -75,14 +79,19 @@ export async function resolveBilibiliSong(song, quality, options = {}) {
       if (quality !== 'auto') throw new Error('当前服务器未支持哔哩哔哩 DASH 音频');
       result = await bilibiliRequest('playback.resolve', { id: song.bilibili_id, quality: 'standard' });
     }
-    if (binaural && (result.quality !== 'dolby' || result.format !== 'm4a' || result.codecs !== 'ec-3')) {
+    if (explicitBinaural && (result.quality !== 'dolby' || result.format !== 'm4a' || result.codecs !== 'ec-3')) {
       throw new Error('该歌曲没有可用于软件双耳渲染的音轨');
     }
-    if (result.format === 'dash') await loadDash();
-    if (binaural) result.binaural = true;
+    const useOpenJoc = binaural && result.quality === 'dolby' && result.format === 'm4a' && result.codecs === 'ec-3';
+    if (useOpenJoc) {
+      result.binaural = true;
+      result.decoder = 'openjoc';
+    } else if (result.format === 'dash') {
+      await loadDash();
+    }
     return { ...result, url: bilibiliMediaUrl(result.url), level: result.quality, type: result.format, br: result.bitrate,
-      nativeAtmos: native && result.quality === 'dolby' && result.format === 'm4a' && result.codecs === 'ec-3',
-      autoSpatial: result.quality === 'dolby' ? 'dolby' : '' };
+      nativeAtmos: native && supportsDolby && result.quality === 'dolby' && result.format === 'm4a' && result.codecs === 'ec-3',
+      autoSpatial: quality === 'auto' && result.quality === 'dolby' ? 'dolby' : (result.quality === 'dolby' ? 'dolby' : '') };
   } catch (error) {
     error.noAutoNext = true;
     throw error;
