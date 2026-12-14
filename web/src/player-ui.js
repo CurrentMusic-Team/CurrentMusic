@@ -5,7 +5,7 @@ import { LyricsClock, lyricWords } from './lyric-timeline.js';
 import { createLyricSweep } from './lyric-sweep.js';
 import { createPlayerGlow } from './player-glow.js';
 import { api, auth, settings } from './api.js';
-import { esc, toast, fmtDur, fmtCount, tierLabel, QUALITY_TIERS, getStatus, ensureStatus, isNcmLiked, ensureLikeState, toggleLikeDefault, dismissToasts, avatarHTML, skelComments, coverColors, defaultLyricSizeKey, getColorSchemeKey, applyColorScheme, setSongLoading } from './ui.js';
+import { esc, toast, fmtDur, fmtCount, tierLabel, QUALITY_TIERS, getStatus, ensureStatus, isNcmLiked, ensureLikeState, toggleLikeDefault, dismissToasts, avatarHTML, skelComments, coverColors, getColorSchemeKey, applyColorScheme, setSongLoading } from './ui.js';
 import { player, wave, on, sleepTimer } from './player.js';
 import { openShare } from './share.js';
 import { castIconHTML, openCastDialog } from './cast.js';
@@ -401,12 +401,12 @@ function pushDesktopLyric(index, loading, force) {
 window.__cmDesktopLyricsRequest = () => pushDesktopLyric(undefined, false, true);
 
 const LYRIC_SIZES = [
-  { key: 's', label: 'Aa·小', fs: 13 },
-  { key: 'm', label: 'Aa·标准', fs: 15 },
-  { key: 'l', label: 'Aa·大', fs: 17 },
-  { key: 'xl', label: 'Aa·特大', fs: 19 },
+  { key: 's', label: 'Aa·小', fs: 15 },
+  { key: 'm', label: 'Aa·中', fs: 17 },
+  { key: 'l', label: 'Aa·大', fs: 19 },
+  { key: 'xl', label: 'Aa·特大', fs: 22 },
 ];
-let lyricSizeKey = localStorage.getItem('cm.lyricSize') || defaultLyricSizeKey();
+let lyricSizeKey = localStorage.getItem('cm.lyricSize') || 'l';
 let lyricKaraoke = localStorage.getItem('cm.karaoke') !== '0';   // 逐字歌词（卡拉OK），默认开启
 let estimatedKaraoke = localStorage.getItem('cm.karaoke.estimated') !== '0';
 let lyricAutoHide = localStorage.getItem('cm.lyric.autoHide') === '1';
@@ -486,7 +486,7 @@ function renderLyric() {
       : `<div class="pl-lyric-empty">暂无歌词</div>`;
     return;
   }
-  const size = LYRIC_SIZES.find(s => s.key === lyricSizeKey) || LYRIC_SIZES[1];
+  const size = LYRIC_SIZES.find(s => s.key === lyricSizeKey) || LYRIC_SIZES[2];
   // 歌词字号 = 用户选的档位 × 全局字体大小倍率：否则选了「特大」字体后歌词还是原大小
   box.style.setProperty('--pl-fs', `calc(${size.fs}px * var(--cm-fs, 1))`);
   // 翱翔鸟Music：1:1 复刻参考项目的 lp-lyrics 结构（首垫片 + 尾垫片，均可停到中线）
@@ -1034,7 +1034,6 @@ async function openFull() {
   const ov = overlay();
   const m = player.meta;
   if (!m) return;
-  if (!localStorage.getItem('cm.lyricSize')) lyricSizeKey = defaultLyricSizeKey();   // 未手动选择：按当前视口自适应（移动=大 / Pad=特大）
   const st = getStatus(m.ncm_id);
   clearTimeout(closeTimer);
   ov.classList.remove('closing');
