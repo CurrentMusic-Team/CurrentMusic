@@ -791,7 +791,7 @@ h2 .cm-ncmbadge { position: static; vertical-align: 4px; background: var(--cm-pr
   animation: cmSlideUp .25s ease;
 }
 @keyframes cmSlideUp { from { transform: translateY(4%); opacity: .4; } to { transform: none; opacity: 1; } }
-.pl-background { position: absolute; inset: 0; overflow: hidden; background: #262428; pointer-events: none; }
+.pl-background { isolation: isolate; position: absolute; inset: 0; overflow: hidden; background: #262428; pointer-events: none; }
 .pl-background:not(.grad)::before {
   content: ''; position: absolute; inset: calc(-1.5 * var(--pl-bg-blur, 23px));
   background: var(--pl-cover-image, none) center / cover;
@@ -951,7 +951,7 @@ h2 .cm-ncmbadge { position: static; vertical-align: 4px; background: var(--cm-pr
 /* 播放页和歌词页共用视口中心，毛玻璃只作用于封面。 */
 .pl-glow {
   position: absolute; inset: 0; width: 100%; height: 100%;
-  pointer-events: none; filter: blur(5px);
+  z-index: 1; pointer-events: none; filter: blur(2px);
 }
 @media (prefers-reduced-motion: reduce) { .pl-glow { display: none; } }
 
@@ -1098,6 +1098,7 @@ h2 .cm-ncmbadge { position: static; vertical-align: 4px; background: var(--cm-pr
 }
 .pl-lyric::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .pl-lyric-trans { font-size: calc(var(--pl-fs, 15px) - 3px); opacity: .8; }
+.pl-source { flex: none; align-self: center; padding: 3px 8px; font-size: 12px; opacity: .72; }
 .pl-lyric-empty { opacity: .5; padding: 30px 0; }
 /* 歌词工具 chips（语言模式 + 字号，悬浮于歌词区顶部） */
 .pl-lyric-tools {
@@ -5038,9 +5039,10 @@ html[data-ui-preset="soaringbird"] #playerOverlay .lp-volume input[type="range"]
 /* ---- 歌词列（参考 .lp-right / .lp-lyrics / .lp-lyric） ---- */
 html[data-ui-preset="soaringbird"] #playerOverlay .lp-right {
   position: relative; min-width: 0; min-height: 0; height: 100%;
-  display: flex;
+  display: flex; flex-direction: column;
 }
 html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyrics {
+  min-height: 0;
   width: 100%; height: 100%; overflow: hidden;   /* 滚动交给 __track 的 transform */
   display: flex; flex-direction: column;
   /* 不再用 mask：mask 会让整条歌词轨道在每次 transform 时重新栅格化，
@@ -5061,10 +5063,7 @@ html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric {
   --up: max(calc(0 - var(--off)), 0);
   --down: max(var(--off), 0);
   width: 100%; margin-bottom: 34px; text-align: left; cursor: pointer;
-  /* 关键：字号定义在 .lp-lyric 上，译文（em）才有正确基准。
-     之前把字号只写在 .lp-lyric__text 上，译文的 em 以容器的 16px 为基准，
-     0.64em 只有 10px，所以中文翻译小到看不清。 */
-  font-size: 34px;
+  font-size: var(--pl-fs, 19px);
   /* 非当前行不再额外压暗：Apple 全屏歌词里所有非当前行是同一个灰，
      靠上下遮罩渐隐来区分远近；之前 past 用 .18，切行后上一行几乎看不见。 */
   color: rgba(255, 255, 255, .36);
@@ -5110,7 +5109,7 @@ html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyrics.is-manual .lp-lyric
 html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyrics.is-manual .lp-lyric__trans { color: rgba(255, 255, 255, .6); }
 html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric__trans {
   /* 译文比正文小一档；透明度更低（Apple 的次要信息更淡） */
-  display: block; margin-top: .18em; font-size: .52em; font-weight: 500;
+  display: block; margin-top: .18em; font-size: calc(var(--pl-fs, 19px) - 3px); font-weight: 500;
   letter-spacing: -.005em; color: rgba(255, 255, 255, .38);
 }
 html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric.is-active .lp-lyric__trans { color: rgba(255, 255, 255, .52); }
@@ -5147,14 +5146,14 @@ html[data-ui-preset="soaringbird"] #playerOverlay .lp-nolyrics__sub {
    34px(基础) → 38px(≥1320) → 50px(≥1680) → 72px(≥2000)；
    行距 34 → 42 → 54 → 82；译文固定 .62em（基准是正文大小）。 */
 @media (min-width: 1320px) {
-  html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric { font-size: 38px; margin-bottom: 42px; }
+  html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric { margin-bottom: 42px; }
 }
 @media (min-width: 1680px) {
-  html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric { font-size: 50px; margin-bottom: 54px; }
+  html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric { margin-bottom: 54px; }
   html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric__text { line-height: 1.2; }
 }
 @media (min-width: 2000px) {
-  html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric { font-size: 72px; margin-bottom: 82px; }
+  html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric { margin-bottom: 82px; }
   html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric__text { line-height: 1.195; }
 }
 @media (max-width: 980px) {
@@ -5178,7 +5177,7 @@ html[data-ui-preset="soaringbird"] #playerOverlay .lp-nolyrics__sub {
   html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyrics {
     height: min(56vh, 460px); min-height: 300px;
   }
-  html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric { font-size: 28px; margin-bottom: 24px; }
+  html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric { margin-bottom: 24px; }
 }
 @media (max-width: 680px) {
   /* 手机端全屏播放：按 Apple Music 的单列逻辑压缩，
@@ -5202,7 +5201,7 @@ html[data-ui-preset="soaringbird"] #playerOverlay .lp-nolyrics__sub {
   html[data-ui-preset="soaringbird"] #playerOverlay .lp-ctl--play svg { width: 34px; height: 34px; }
   html[data-ui-preset="soaringbird"] #playerOverlay .lp-right { margin-top: 4px; }
   html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyrics { height: min(42vh, 340px); min-height: 240px; }
-  html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric { font-size: 24px; margin-bottom: 20px; }
+  html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric { margin-bottom: 20px; }
   html[data-ui-preset="soaringbird"] #playerOverlay .lp-close { top: 12px; left: 12px; }
   html[data-ui-preset="soaringbird"] #playerOverlay .lp-menu-btn { top: 12px; right: 12px; }
   html[data-ui-preset="soaringbird"] #playerOverlay .lp-star-btn { top: 12px; right: 58px; }

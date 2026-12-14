@@ -1,3 +1,4 @@
+import { GLOW_DEFAULTS, GLOW_FIELDS, readGlow, saveGlow } from './glow-preferences.js';
 import { mdui } from './md.js';
 import { blobToBase64, shrinkImage } from './api.js';
 import { coverColors, toast } from './ui.js';
@@ -10,6 +11,7 @@ const MODES = [
   ['frosted', '封面毛玻璃'],
   ['flow', '流动背景'],
   ['custom', '自定义图片'],
+  ['solid', '纯色'],
 ];
 const SPEED_MIN = 0.5, SPEED_MAX = 2;
 const savedSpeed = Number(localStorage.getItem(SPEED_KEY));
@@ -28,11 +30,12 @@ let blur = Math.max(0, Math.min(100, Number(localStorage.getItem(BLUR_KEY) ?? 35
 let image = localStorage.getItem(IMAGE_KEY) || '';
 const savedMode = localStorage.getItem(MODE_KEY);
 let mode = savedMode === 'custom' && image ? 'custom'
-  : savedMode === 'flow' ? 'flow'
+  : savedMode === 'flow' || savedMode === 'solid' ? savedMode
   : 'frosted';
 let preview;
 const requestedCover = new WeakMap();
 
+export const backgroundSpeed = () => speed;
 export const backgroundLabel = () => MODES.find(([key]) => key === mode)[1];
 
 function renderBackground(el, cover) {
@@ -41,7 +44,7 @@ function renderBackground(el, cover) {
   el.dataset.background = mode;
   el.style.setProperty('--pl-bg-blur', `${blur * 0.65}px`);
   if (mode !== 'flow') {
-    const src = mode === 'custom' ? image : cover;
+    const src = mode === 'solid' ? '' : mode === 'custom' ? image : cover;
     el.style.setProperty('--pl-cover-image', src ? `url(${JSON.stringify(src)})` : 'none');
     requestedCover.delete(el);
     return;
@@ -84,6 +87,36 @@ async function readBackground(file) {
   return 'data:image/jpeg;base64,' + await blobToBase64(blob);
 }
 
+function bindGlowControls(diag) {
+  const toggle = diag.querySelector('#glowEnabled');
+  const fields = diag.querySelector('#glowFields');
+  const sliders = fields.querySelectorAll('[data-glow]');
+  function refresh() {
+    const options = readGlow();
+    toggle.checked = options.enabled;
+    fields.hidden = !options.enabled;
+    for (const slider of sliders) {
+      const value = options[slider.dataset.glow];
+      const percent = Math.round((value ?? .5) * 100);
+      const label = value == null ? '自动居中' : percent + '%';
+      slider.valueAsNumber = percent;
+      slider.setAttribute('aria-valuetext', label);
+      slider.parentElement.querySelector('output').textContent = label;
+    }
+  }
+  function apply(changes) {
+    saveGlow(changes);
+    refresh();
+  }
+  toggle.onchange = () => apply({ enabled: toggle.checked });
+  for (const slider of sliders) {
+    slider.oninput = () => apply({ [slider.dataset.glow]: slider.valueAsNumber / 100 });
+  }
+  fields.querySelector('#glowCenter').onclick = () => apply({ x: null, y: .5 });
+  fields.querySelector('#glowReset').onclick = () => apply(GLOW_DEFAULTS);
+  refresh();
+}
+
 export function openPlayerBackground(getCover) {
   const diag = mdui.dialog({
     headline: '播放背景',
@@ -108,11 +141,28 @@ export function openPlayerBackground(getCover) {
         <output for="mBgBlur"></output>
         <input type="range" id="mBgBlur" min="0" max="100" step="1" value="${blur}">
       </div>
+      <div class="cm-more-row">
+        <div class="cm-more-t">辉光律动</div>
+        <mdui-switch id="glowEnabled" aria-label="辉光律动"></mdui-switch>
+      </div>
+      <div id="glowFields" hidden>
+        <div class="cm-more-s">双栏时以右侧歌词区为准，单栏时以整个播放页为准。人声突出调至 0% 可关闭人声增强。</div>
+        ${GLOW_FIELDS.map(({ key, label, min, max }) => `<div class="cm-more-field cm-bg-speed">
+          <label class="cm-more-t" for="glow-${key}">${label}</label>
+          <output for="glow-${key}"></output>
+          <input type="range" id="glow-${key}" data-glow="${key}" min="${min}" max="${max}" step="1">
+        </div>`).join('')}
+        <div class="cm-more-chips">
+          <button type="button" id="glowCenter">恢复居中</button>
+          <button type="button" id="glowReset">恢复默认律动</button>
+        </div>
+      </div>
     </div>`,
     actions: [{ text: '完成' }],
   });
   setTimeout(() => {
     if (!diag.open) return;
+    bindGlowControls(diag);
     const surface = diag.querySelector('.cm-player-bg-preview');
     preview = surface;
     const buttons = [...diag.querySelectorAll('[data-mode]')];
@@ -124,7 +174,7 @@ export function openPlayerBackground(getCover) {
     function refresh() {
       for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
       speedField.hidden = mode !== 'flow';
-      blurField.hidden = mode === 'flow';
+      blurField.hidden = mode === 'flow' || mode === 'solid';
       imageActions.hidden = mode !== 'custom';
       speedField.querySelector('output').textContent = `${speed.toFixed(1)}×`;
       speedInput.setAttribute('aria-valuetext', `${speed.toFixed(1)} 倍`);

@@ -15,7 +15,7 @@ import { currentVersion, engineChrome, engineOutdated, ENGINE_MIN_RECOMMENDED } 
 import { UI_PRESETS, uiPresetKey, uiPresetName, setUiPreset } from '../uipreset.js';
 import { bgImage, glassBlur, glassTint, glassRange, setBgImage, setGlass, resetGlass, applyCustomize } from '../customize.js';
 import { coverShape, setCoverShape } from '../customize.js';
-import { glowEnabled, setGlowEnabled } from '../player-glow.js';
+import { openPlayerBackground } from '../player-background.js';
 
 
 /** 时间戳 → 「2026-10-05 23:10」（授权管理里展示授权/最近使用时间）。 */
@@ -74,7 +74,7 @@ export async function render(el) {
       <div class="cm-setting" id="coverShape"><span class="material-icons-outlined">album</span>播放页封面形状<i>${coverShape() === 'circle' ? '圆形' : '圆角方形（MD3）'}</i></div>
         <div class="cm-setting" id="bgImage"><span class="material-icons-outlined">wallpaper</span>背景图片<i>${bgImage() ? '已自定义' : '默认'}</i></div>
         <div class="cm-setting" id="glassFx"><span class="material-icons-outlined">blur_on</span>玻璃效果<i>${glassTint() == null ? '默认' : '已自定义'}</i></div>
-        <button type="button" class="cm-setting" id="playerGlow" role="switch" aria-checked="${glowEnabled()}"><span class="material-icons-outlined">flare</span>辉光律动<i>${glowEnabled() ? '开启' : '关闭'}</i></button>
+        <button type="button" class="cm-setting" id="playerGlow"><span class="material-icons-outlined">flare</span>辉光律动<i>播放背景与律动设置</i></button>
         <div class="cm-setting" id="soundFx"><span class="material-icons-outlined">spatial_audio_off</span>音效<i>${fxLabel() || '关闭'}</i></div>
         <div class="cm-setting" id="fontScale"><span class="material-icons-outlined">format_size</span>字体大小<i>${esc((FONT_SCALES.find(x => x.key === getFontScaleKey()) || {}).label || '标准')}</i></div>
     </div>
@@ -653,12 +653,7 @@ export async function render(el) {
     }, 0);
   };
 
-  el.querySelector('#playerGlow').onclick = e => {
-    const enabled = !glowEnabled();
-    setGlowEnabled(enabled);
-    e.currentTarget.setAttribute('aria-checked', String(enabled));
-    e.currentTarget.querySelector('i').textContent = enabled ? '开启' : '关闭';
-  };
+  el.querySelector('#playerGlow').onclick = () => openPlayerBackground(() => player.meta?.pic || '');
   el.querySelector('#coverShape').onclick = () => {
     const current = coverShape();
     const diag = mdui.dialog({
