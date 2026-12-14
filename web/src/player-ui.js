@@ -9,7 +9,7 @@ import { LyricsClock, lyricWords } from './lyric-timeline.js';
 import { createLyricSweep } from './lyric-sweep.js';
 import { createPlayerGlow } from './player-glow.js';
 import { api, auth, settings } from './api.js';
-import { esc, toast, fmtDur, fmtCount, tierLabel, QUALITY_TIERS, getStatus, ensureStatus, isNcmLiked, ensureLikeState, toggleLikeDefault, dismissToasts, avatarHTML, skelComments, coverColors, defaultLyricSizeKey, getColorSchemeKey, applyColorScheme, setSongLoading } from './ui.js';
+import { esc, toast, fmtDur, fmtCount, tierLabel, QUALITY_TIERS, getStatus, ensureStatus, isNcmLiked, ensureLikeState, toggleLikeDefault, dismissToasts, avatarHTML, skelComments, coverColors, getColorSchemeKey, applyColorScheme, setSongLoading } from './ui.js';
 import { player, wave, on } from './player.js';
 import { openShare } from './share.js';
 import { castIconHTML, openCastDialog } from './cast.js';
@@ -389,13 +389,13 @@ function pushDesktopLyric(index, loading, force) {
 window.__cmDesktopLyricsRequest = () => pushDesktopLyric(undefined, false, true);
 
 const LYRIC_SIZES = [
-  { key: 's', label: 'Aa·小', fs: 13 },
-  { key: 'm', label: 'Aa·标准', fs: 15 },
-  { key: 'l', label: 'Aa·大', fs: 17 },
-  { key: 'xl', label: 'Aa·特大', fs: 19 },
+  { key: 's', label: 'Aa·小', fs: 15 },
+  { key: 'm', label: 'Aa·中', fs: 17 },
+  { key: 'l', label: 'Aa·大', fs: 19 },
+  { key: 'xl', label: 'Aa·特大', fs: 22 },
 ];
-let lyricSizeKey = localStorage.getItem('cm.lyricSize') || defaultLyricSizeKey();
-const estimatedKaraoke = true;
+let lyricSizeKey = localStorage.getItem('cm.lyricSize') || 'l';
+let estimatedKaraoke = localStorage.getItem('cm.karaoke.estimated') !== '0';
 let lyricKaraoke = localStorage.getItem('cm.karaoke') !== '0';   // 逐字歌词（卡拉OK），默认开启
 
 // 窄屏播放页视图：cover（封面+控制） ↔ lyric（整屏歌词），点击主区域切换
@@ -434,7 +434,7 @@ function renderLyric() {
       : `<div class="pl-lyric-empty">暂无歌词</div>`;
     return;
   }
-  const size = LYRIC_SIZES.find(s => s.key === lyricSizeKey) || LYRIC_SIZES[1];
+  const size = LYRIC_SIZES.find(s => s.key === lyricSizeKey) || LYRIC_SIZES[2];
   // 歌词字号 = 用户选的档位 × 全局字体大小倍率：否则选了「特大」字体后歌词还是原大小
   box.style.setProperty('--pl-fs', `calc(${size.fs}px * var(--cm-fs, 1))`);
   // 翱翔鸟Music：1:1 复刻参考项目的 lp-lyrics 结构（首垫片 + 尾垫片，均可停到中线）
@@ -836,7 +836,6 @@ async function openFull() {
   const ov = overlay();
   const m = player.meta;
   if (!m) return;
-  if (!localStorage.getItem('cm.lyricSize')) lyricSizeKey = defaultLyricSizeKey();   // 未手动选择：按当前视口自适应（移动=大 / Pad=特大）
   const st = getStatus(m.ncm_id);
   clearTimeout(closeTimer);
   ov.classList.remove('closing');
@@ -1322,6 +1321,10 @@ function openMoreDrawer() {
               <div><div class="cm-more-t">逐字歌词</div><div class="cm-more-s">随逐字时间轴点亮歌词</div></div>
               <mdui-switch id="mKara" ${lyricKaraoke ? 'checked' : ''}></mdui-switch>
             </div>
+            <div class="cm-more-row">
+              <div class="cm-more-t">逐行歌词估算逐字</div>
+              <mdui-switch id="mEstimatedKara" aria-label="逐行歌词估算逐字" ${estimatedKaraoke ? 'checked' : ''}></mdui-switch>
+            </div>
             <button type="button" class="cm-more-nav" id="mBackground">
               <span class="cm-more-nav-ic material-icons-outlined">wallpaper</span>
               <span><span class="cm-more-t">播放背景</span><span class="cm-more-s">${backgroundLabel()}</span></span>
@@ -1414,6 +1417,12 @@ function openMoreDrawer() {
       syncLyric(true);
     });
     paintLyricSource();
+    diag.querySelector('#mEstimatedKara').onchange = e => {
+      estimatedKaraoke = e.target.checked;
+      localStorage.setItem('cm.karaoke.estimated', estimatedKaraoke ? '1' : '0');
+      renderLyric();
+      syncLyric(true);
+    };
     diag.querySelector('#mAutoLyrics').addEventListener('change', e => {
       autoLyrics = e.target.checked;
       localStorage.setItem('cm.autoLyrics', autoLyrics ? '1' : '0');

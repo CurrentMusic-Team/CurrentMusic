@@ -1,6 +1,8 @@
 // OpenCT 0.8.11: SpectrumAudioProcessor, VocalForeground and GlowEnvelope.
 // AnalyserNode supplies a mono downmix. Use the app's mono mask, not a
 // synthetic stereo difference channel. All scratch storage belongs to one player.
+import { GLOW_DEFAULTS } from './glow-preferences.js';
+
 const clamp = x => Math.max(0, Math.min(1, x));
 const approach = (x, target, dt, attack, release = attack) =>
   x + (target - x) * Math.min(1, dt * (target > x ? attack : release));
@@ -103,10 +105,15 @@ export class GlowEnvelope {
     this.avgBass = this.avgLoud = this.avgFlux = this.passage = this.density = 0;
     this.beat = this.velocity = this.cooldown = this.pulse = this.phase = 0;
     this.sinceAccent = 2;
+    this.active = this.mid = this.high = this.orbit = this.coronaLuma = 0;
+    this.waveCooldown = 0;
+    this.waves = [{ progress: 0, strength: 0 }, { progress: 0, strength: 0 }];
     this.loud = this.bass = this.luma = this.vocal = 0;
   }
 
-  spectrum(wave, dt) {
+  spectrum(wave, dt, options = GLOW_DEFAULTS, speed = 1) {
+    const { sensitivity, vocalBoost } = options;
+    const gain = .55 + sensitivity * 1.15;
     const { bytes, mag, edges, filtered, baseline, bands, fall, polar } = this;
     if (this.minDb !== wave.minDb || this.maxDb !== wave.maxDb) {
       this.minDb = wave.minDb;
@@ -123,7 +130,7 @@ export class GlowEnvelope {
       power += m * m;
     }
     const rms = Math.sqrt(power / 3.454);
-    this.vocal = approach(this.vocal, clamp(this.foreground.analyze(mag, dt) * .70 * 1.8875), dt, 28, 9);
+    this.vocal = approach(this.vocal, clamp(this.foreground.analyze(mag, dt) * vocalBoost * (1.25 + sensitivity * .85)), dt, 28, 9);
     let flux = 0;
     for (let b = 0; b < 12; b++) {
       let peak = 0;
@@ -133,13 +140,13 @@ export class GlowEnvelope {
       const f = filtered[b] = approach(prev, clamp((db + 50) / 44) ** 1.38, dt, 22);
       flux += Math.max(0, f - prev) * (b <= 2 ? .62 : b <= 7 ? .26 : 0);
       baseline[b] = approach(baseline[b], f, dt, 1, 2.2);
-      const target = clamp(f * .305 + Math.max(0, f - baseline[b] * .74) * 1.695) ** 1.12;
+      const target = clamp(f * (.38 - .10 * sensitivity) + Math.max(0, f - baseline[b] * .74) * 1.20 * gain) ** 1.12;
       if (target >= bands[b]) {
         bands[b] = approach(bands[b], target, dt, 26);
         fall[b] = 0;
       } else {
         fall[b] = Math.min(1.2, fall[b] + dt);
-        bands[b] = Math.max(target, bands[b] - 10.625 * fall[b] * dt);
+        bands[b] = Math.max(target, bands[b] - (6.5 + sensitivity * 5.5) * fall[b] * dt);
       }
     }
     for (let b = 0; b < 12; b++) {
@@ -148,22 +155,26 @@ export class GlowEnvelope {
     const bass = Math.max(filtered[0], filtered[1], filtered[2]) * .65 +
       (filtered[0] * .45 + filtered[1] * .35 + filtered[2] * .20) * .35;
     const loud = .45 * clamp((20 * Math.log10(rms + EPS) + 38) / 34) ** 1.30 + .55 * clamp(rms * 2.15);
-    this.advance(dt, bass, loud, flux);
+    const mid = (polar[3] + polar[4] + polar[5] + polar[6]) / 4;
+    const high = (polar[7] + polar[8] + polar[9] + polar[10] + polar[11]) / 5;
+    this.mid = approach(this.mid, mid, dt, 22, 6.5 + sensitivity * 2);
+    this.high = approach(this.high, high, dt, 24, 7 + sensitivity * 2);
+    this.advance(dt, bass, loud, flux, sensitivity, gain, speed);
   }
 
-  // App defaults: sensitivity .75, motion rate .8. Beat is a critically
+  // OpenCT motion rate .8. Beat is a critically
   // damped spring. Closely spaced accents and louder passages drive the ring.
-  advance(dt, bass, loud, flux) {
+  advance(dt, bass, loud, flux, sensitivity, gain, speed) {
     const subRise = Math.max(0, bass - this.avgBass * .92);
     const rise = Math.max(0, loud - this.avgLoud * .92);
     this.avgBass = approach(this.avgBass, bass, dt, 3.8);
     this.avgLoud = approach(this.avgLoud, loud, dt, 2.8);
     this.avgFlux = approach(this.avgFlux, flux, dt, 3.5);
-    const excess = Math.max(0, flux - this.avgFlux * 1.0175);
-    const onset = clamp((subRise * 2.4 + rise * 2.1 + excess * 3.2) * 1.4125 * clamp((loud - .04) / .16));
+    const excess = Math.max(0, flux - this.avgFlux * (1.28 - sensitivity * .35));
+    const onset = clamp((subRise * 2.4 + rise * 2.1 + excess * 3.2) * gain * clamp((loud - .04) / .16));
     this.cooldown -= dt;
-    const omega = 14.875;
-    if (this.cooldown <= 0 && onset > .285 && loud > .08) {
+    const omega = 11.5 + sensitivity * 4.5;
+    if (this.cooldown <= 0 && onset > .42 - sensitivity * .18 && loud > .08) {
       const impulse = onset * omega * 2.45;
       if (impulse > this.velocity) this.velocity = this.velocity * .3 + impulse * .7;
       this.cooldown = .14;
@@ -172,8 +183,8 @@ export class GlowEnvelope {
       this.velocity -= omega * (omega * this.beat + 2 * this.velocity) * dt / 2;
       this.beat = clamp(this.beat + this.velocity * dt / 2);
     }
-    this.loud = approach(this.loud, clamp(loud * .41 + rise * 2.684 + this.beat * .32), dt, 24, 8.875);
-    this.bass = approach(this.bass, clamp(bass * .375 + subRise * 2.825 + this.beat * .30), dt, 28, 9.375);
+    this.loud = approach(this.loud, clamp(loud * (.50 - .12 * sensitivity) + rise * 1.9 * gain + this.beat * .32), dt, 24, 7 + sensitivity * 2.5);
+    this.bass = approach(this.bass, clamp(bass * (.45 - .10 * sensitivity) + subRise * 2 * gain + this.beat * .30), dt, 28, 7.5 + sensitivity * 2.5);
     this.luma = approach(this.luma, loud * .46 + this.loud * .34 + this.beat * .22, dt, 9.5, 3.8);
     this.sinceAccent += dt;
     this.density *= Math.exp(-dt / .82);
@@ -189,15 +200,31 @@ export class GlowEnvelope {
       const target = this.vocal * clamp(.3 + (this.filtered[b] + this.filtered[b + 1]) * .775);
       this.lobes[i] = approach(this.lobes[i], target, dt, 18);
     }
-    this.phase = (this.phase + dt * .8 * (.038 + drive * .055)) % 1;
+    this.coronaLuma = approach(this.coronaLuma, this.loud * .28 + this.beat * .72, dt, 13, 4.6);
+    this.active = approach(this.active, 1, dt, 6);
+    this.phase = (this.phase + dt * .8 * speed * (.038 + drive * .055)) % 1;
+    this.orbit = (this.orbit + dt * .8 * speed / 11 * (.65 + this.loud * .70)) % 1;
+
+    this.waveCooldown -= dt;
+    if (this.waveCooldown <= 0 && onset > .50 - sensitivity * .20 && loud > .09) {
+      const [a, b] = this.waves;
+      const wave = !a.progress || (b.progress && a.progress > b.progress) ? a : b;
+      wave.progress = .001;
+      wave.strength = .45 + onset * .55;
+      this.waveCooldown = .22;
+    }
+    for (const wave of this.waves) {
+      if (wave.progress > 0) wave.progress += dt * 1.45;
+      if (wave.progress >= 1) wave.progress = 0;
+    }
   }
 
-  radius(i) {
+  radius(i, amplitude = GLOW_DEFAULTS.amplitude) {
     const bin = (i >> 1) % 12;
     const band = bin < 6 ? bin * 2 : (11 - bin) * 2 + 1;
     const taper = clamp(1 - Math.abs(i % 16 - 8) / 4);
     const extension = this.lobes[i >> 4] * taper ** 2 * (3 - 2 * taper);
-    return .30 + this.loud * .085 + this.beat * .10 + this.pulse * .19 +
-      this.polar[band] * (.14 + this.beat * .08) + extension * .48;
+    return .30 + amplitude * (this.loud * .085 + this.beat * .10 + this.pulse * .19 +
+      this.polar[band] * (.14 + this.beat * .08) + extension * .48);
   }
 }

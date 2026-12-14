@@ -342,12 +342,6 @@ export function initImageFade() {
   sweep();
 }
 
-// ---------- 歌词默认字号：移动端「大」、平板「特大」（用户手动选过后尊重选择） ----------
-
-export function defaultLyricSizeKey() {
-  return window.matchMedia('(min-width: 600px)').matches ? 'xl' : 'l';
-}
-
 // ---------- 骨架屏（MD3 形状 + 微妙 shimmer） ----------
 
 export const skelList = (n = 6) =>

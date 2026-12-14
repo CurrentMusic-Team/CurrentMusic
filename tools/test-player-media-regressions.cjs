@@ -24,6 +24,16 @@ for (let i = 0; i < sampleRate * seconds; i++) pcm.writeInt16LE(Math.round(32767
         ctx.createAnalyser = () => { const analyser = original(); ctx.testAnalyser = analyser; return analyser; };
         contexts.push(ctx); return ctx;
       };
+      // Capture the origin and unit of the first paint in each populated frame.
+      const scale = CanvasRenderingContext2D.prototype.scale;
+      CanvasRenderingContext2D.prototype.scale = function(x, y) {
+        if (this.canvas.id === 'plGlow' && window.glowFrame !== glowDraws) {
+          const { e, f } = this.getTransform();
+          window.glowFrame = glowDraws;
+          window.glowArea = [e / this.canvas.width, f / this.canvas.height, x / this.canvas.width];
+        }
+        return scale.call(this, x, y);
+      };
       const clear = CanvasRenderingContext2D.prototype.clearRect;
       CanvasRenderingContext2D.prototype.clearRect = function(...args) {
         if (this.canvas.id === 'plGlow') glowDraws++;
@@ -55,6 +65,18 @@ for (let i = 0; i < sampleRate * seconds; i++) pcm.writeInt16LE(Math.round(32767
       const canvas = document.getElementById('plGlow');
       return canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data[3] > 0;
     }), 'real PCM should light the center');
+    const mobile = page.viewportSize();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForFunction(() => {
+      const panel = document.getElementById('plLyric').getBoundingClientRect();
+      const canvas = document.getElementById('plGlow').getBoundingClientRect();
+      const [x, y, unit] = window.glowArea;
+      return x > .6 && Math.abs(x * canvas.width + canvas.left - panel.left - panel.width / 2) < 2 &&
+        Math.abs(y * canvas.height + canvas.top - panel.top - panel.height / 2) < 2 &&
+        Math.abs(unit * canvas.width - Math.min(panel.width, panel.height)) < 2;
+    });
+    await page.setViewportSize(mobile);
+    await page.waitForFunction(() => Math.abs(window.glowArea[0] - .5) < .001 && window.glowArea[2] === 1);
     await page.locator('#plCoverWrap').click();
     await page.waitForSelector('.pl-body.view-lyric');
     assert(await page.locator('#plGlow').isVisible(), 'the glow must remain on the mobile lyric page');
