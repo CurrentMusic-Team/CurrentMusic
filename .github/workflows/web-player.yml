@@ -1,0 +1,38 @@
+name: Web player build
+on:
+  push:
+    branches: [ci/web-glow-main-1214, ci/web-glow-live-1214]
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm --prefix web ci
+      - run: python3 tools/check-js-refs.py
+      - run: npm --prefix web run build
+      - run: python3 tools/test-deploy-web.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-player
+          path: app/src/main/assets/www
+          retention-days: 3
+      - run: npm install --prefix /tmp/driver --no-save playwright@1.52.0
+      - name: Player browser regressions
+        env:
+          CM_PLAYWRIGHT_MODULE: /tmp/driver/node_modules/playwright
+        run: |
+          export CM_CHROMIUM_EXECUTABLE=$(which google-chrome)
+          status=0
+          for test in lyrics background media-regressions layout; do
+            echo "Running $test"
+            timeout 80 node tools/test-player-$test.cjs || status=1
+          done
+          exit $status
