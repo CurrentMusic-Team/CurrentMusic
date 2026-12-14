@@ -48,7 +48,11 @@ async function play(page, id, pic) {
       return route.fulfill({ contentType: 'image/svg+xml', body: svg(green) });
     });
     await page.evaluate(() => {
+      const meta = MiniTest.player.meta;
       MiniTest.auth.saveLogin('background-fixture', { username: 'background-fixture' });
+      // Login switches the playback account and may discard the fixture track.
+      MiniTest.player.meta = meta;
+      MiniTest.notifyState();
       MiniTest.setUiPreset('cmx');
     });
     await page.locator('.cm-mini-inner').click();
@@ -91,6 +95,8 @@ async function play(page, id, pic) {
     await page.locator('#mBackground').click();
     const speed = page.getByRole('slider', { name: '背景速度' });
     assert.equal(await speed.inputValue(), '1');
+    await page.waitForFunction(() => !!document.getElementById('mBgSpeed')?.oninput);
+    await speed.focus();
     await speed.press('Home');
     assert.deepEqual(await durations(), ['48s', '66s']);
     const phase = await ambient.evaluate(async el => {
@@ -154,6 +160,7 @@ async function play(page, id, pic) {
     assert.equal(await ambient.isVisible(), false);
     assert.equal(await speed.isVisible(), false);
     assert.equal(await blur.inputValue(), '35');
+    await blur.focus();
     await blur.press('End');
     await play(page, 7, covers + 'red.svg');
     assert((await bg.evaluate(el => getComputedStyle(el, '::before').backgroundImage)).includes(covers + 'red.svg'));

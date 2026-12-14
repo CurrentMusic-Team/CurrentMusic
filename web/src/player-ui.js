@@ -477,6 +477,7 @@ function renderLyric() {
   const soar = isSoaringBirdTheme();
   if (!lyricLines.length) {
     selectSweep(null, -1);
+    depthRows.delete(box);
     box.innerHTML = lyricRequest && !lyricRequest.data && !lyricRequest.failed
       ? '<div class="pl-lyric-empty">歌词加载中…</div>' : soar
       ? `<div class="lp-nolyrics"><span class="lp-nolyrics__badge" aria-hidden="true">${playerIcon('musicNote')}</span><p class="lp-nolyrics__title">暂无歌词</p><p class="lp-nolyrics__sub">这首歌是纯音乐，或歌词尚未收录</p></div>`
@@ -556,6 +557,7 @@ function renderLyric() {
     selectSweep(box.querySelector(`${lyricLineSel()}[data-i="${curLyricIdx}"]`), curLyricIdx);
     paintSweep(player.posMs());
   }
+  depthRows.set(box, box.querySelectorAll('.pl-lyric-line'));
   if (boundLyricBoxes.has(box)) return;
   boundLyricBoxes.add(box);
   // 只在真实用户输入时暂停自动跟随 3 秒。
@@ -640,8 +642,10 @@ function drawVisuals(frame) {
   visualFrame = 0;
   if (!playerVisualsVisible() || !player.isPlaying()) return;
   const time = lyricClock.read(frame, readPosition, player.audio?.playbackRate || 1);
-  syncLyric(false, time);
-  paintSweep(time);
+  if (lyricLines.length) {
+    syncLyric(false, time);
+    paintSweep(time);
+  }
   glow?.draw(frame);
   visualFrame = requestAnimationFrame(drawVisuals);
 }
@@ -714,6 +718,7 @@ function springScrollTo(box, target) {
 }
 
 // ---------- 距离感知渐变：离中心越远的行越淡（灵动层次感） ----------
+const depthRows = new WeakMap();
 let depthRaf = 0;
 function updateLyricDepth(box) {
   if (depthRaf) return;
@@ -722,7 +727,8 @@ function updateLyricDepth(box) {
     const centerY = box.scrollTop + box.clientHeight / 2;
     const maxDist = box.clientHeight * 0.55;
     if (!maxDist) return;
-    const lines = box.querySelectorAll('.pl-lyric-line');
+    const lines = depthRows.get(box);
+    if (!lines || !box.isConnected) return;
     // Locate the visible window first. Batch layout reads before writing styles.
     let lo = 0, hi = lines.length;
     while (lo < hi) {

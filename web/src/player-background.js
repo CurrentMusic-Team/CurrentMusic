@@ -18,9 +18,11 @@ let speed = savedSpeed >= SPEED_MIN && savedSpeed <= SPEED_MAX ? savedSpeed : 1;
 // Keep uploaded images and honour all later user choices, including zero blur.
 const migration = 'cm.playerBg.frosted.v1';
 if (!localStorage.getItem(migration)) {
-  localStorage.setItem(MODE_KEY, 'frosted');
-  if (!(Number(localStorage.getItem(BLUR_KEY)) > 0)) localStorage.setItem(BLUR_KEY, '35');
-  localStorage.setItem(migration, '1');
+  try {
+    localStorage.setItem(MODE_KEY, 'frosted');
+    if (!(Number(localStorage.getItem(BLUR_KEY)) > 0)) localStorage.setItem(BLUR_KEY, '35');
+    localStorage.setItem(migration, '1');
+  } catch { /* A full storage quota must not block startup. */ }
 }
 let blur = Math.max(0, Math.min(100, Number(localStorage.getItem(BLUR_KEY) ?? 35) || 0));
 let image = localStorage.getItem(IMAGE_KEY) || '';
