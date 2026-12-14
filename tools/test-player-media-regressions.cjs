@@ -55,6 +55,10 @@ for (let i = 0; i < sampleRate * seconds; i++) pcm.writeInt16LE(Math.round(32767
       const canvas = document.getElementById('plGlow');
       return canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data[3] > 0;
     }), 'real PCM should light the center');
+    await page.locator('#plCoverWrap').click();
+    await page.waitForSelector('.pl-body.view-lyric');
+    assert(await page.locator('#plGlow').isVisible(), 'the glow must remain on the mobile lyric page');
+    await page.locator('#plLyric').click({ position: { x: 3, y: 3 } });
     await page.evaluate(async () => {
       window.initialMedia = MiniTest.player.audio; window.initialEq = __cmEqNodes; window.initialUrl = initialMedia.src;
       window.rms = async () => {

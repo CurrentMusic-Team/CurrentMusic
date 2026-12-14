@@ -58,7 +58,6 @@ const lyricLineSel = () => (isSoaringBirdTheme() ? '.lp-lyric' : '.pl-lyric-line
 let closeTimer = 0;
 let lpScrollRaf = 0;
 let soarScrollRaf = 0;
-let soarRolling = false;     // 歌词正在做换行滚动：此期间不写逐字进度
 let soarScrollY = 0;         // 歌词整段的当前纵向位移（px，正值向上）
 let soarScrollTimer = 0;     // 手动拖动后短暂禁用过渡的计时器
 let soarManualTimer = 0;     // 手动滑动后取消模糊的计时器
@@ -252,7 +251,10 @@ on('time', () => {
       fullProgress?.update();
     }
   }
-  if (!visualFrame) syncLyric();
+  if (!visualFrame) {
+    syncLyric();
+    if (playerVisualsVisible()) paintSweep(player.posMs());
+  }
 });
 
 // ---------- 全屏播放页 ----------
@@ -517,7 +519,6 @@ function renderLyric() {
       if (springRaf) { cancelAnimationFrame(springRaf); springRaf = 0; }   // 终止弹簧，交给用户
       if (lpScrollRaf) { cancelAnimationFrame(lpScrollRaf); lpScrollRaf = 0; }
       if (soarScrollRaf) { cancelAnimationFrame(soarScrollRaf); soarScrollRaf = 0; }
-      soarRolling = false;
       userScrollUntil = Date.now() + 3000;
     }, { passive: true });
   });
@@ -525,7 +526,7 @@ function renderLyric() {
   box.addEventListener('wheel', e => {
     if (!isSoaringBirdTheme()) return;
     e.preventDefault();
-    if (lpScrollRaf) { cancelAnimationFrame(lpScrollRaf); lpScrollRaf = 0; soarRolling = false; }
+    if (lpScrollRaf) { cancelAnimationFrame(lpScrollRaf); lpScrollRaf = 0; }
     soarManualScroll(box, e.deltaY);
   }, { passive: false });
   let soarTouchY = 0;
@@ -534,7 +535,7 @@ function renderLyric() {
   }, { passive: true });
   box.addEventListener('touchmove', e => {
     if (!isSoaringBirdTheme() || !e.touches[0]) return;
-    if (lpScrollRaf) { cancelAnimationFrame(lpScrollRaf); lpScrollRaf = 0; soarRolling = false; }
+    if (lpScrollRaf) { cancelAnimationFrame(lpScrollRaf); lpScrollRaf = 0; }
     soarManualScroll(box, soarTouchY - e.touches[0].clientY);
     soarTouchY = e.touches[0].clientY;
   }, { passive: true });
@@ -560,6 +561,7 @@ function layoutLyricPads() {
   if (top) top.style.height = h + 'px';
   if (bot) bot.style.height = h + 'px';
 }
+
 // Fullscreen lyrics and glow share one display clock and one animation loop.
 // Background/desktop lyrics still use the player's native time events.
 const lyricClock = new LyricsClock();
@@ -580,7 +582,7 @@ function selectSweep(row, index) {
 
 function paintSweep(time) {
   if (!currentWords.length || !currentText?.isConnected) return;
-  if (isSoaringBirdTheme() || window.innerWidth >= 600 || playerView === 'lyric' ||
+  if (window.innerWidth >= 600 || playerView === 'lyric' || isSoaringBirdTheme() ||
       currentText.closest('.pl-body')?.classList.contains('is-swiping')) {
     sweep.paint(currentText, currentWords, time);
   }
@@ -589,8 +591,8 @@ function paintSweep(time) {
 function drawVisuals(frame) {
   visualFrame = 0;
   if (!playerVisualsVisible() || !player.isPlaying()) return;
-  const time = lyricClock.read(frame, readPosition, player.audio?.playbackRate || 1);
   if (lyricLines.length) {
+    const time = lyricClock.read(frame, readPosition, player.audio?.playbackRate || 1);
     syncLyric(false, time);
     paintSweep(time);
   }
@@ -1215,6 +1217,7 @@ function closeFull() {
   glow?.destroy();
   glow = null;
   if (springRaf) { cancelAnimationFrame(springRaf); springRaf = 0; }
+  if (soarScrollRaf) { cancelAnimationFrame(soarScrollRaf); soarScrollRaf = 0; }
   if (lpScrollRaf) { cancelAnimationFrame(lpScrollRaf); lpScrollRaf = 0; }
   if (typeof ov.__cmSbMenuClose === 'function') { ov.__cmSbMenuClose(); ov.__cmSbMenuClose = null; }
   ov.classList.add('closing');
