@@ -78,9 +78,7 @@
   .pl-ctrl .pl-btn { padding: 4px; }
   .pl-ctrl .pl-btn .material-icons-outlined { font-size: 15px; }
 
-  /* 波形是装饰：手表上让位给控制；进度条保住可用性 */
   .pl-progress-stack { grid-area: prog; margin: 0; }
-  .pl-waveform { display: none; }
   .pl-seek-times { font-size: 9px; }
   .pl-seekbar { height: 28px; --pl-seek-thickness: 3px; --pl-seek-active-thickness: 6px; }
   .pl-stall { font-size: 9px; }

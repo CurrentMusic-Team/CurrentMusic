@@ -809,7 +809,7 @@ h2 .cm-ncmbadge { position: static; vertical-align: 4px; background: var(--cm-pr
   display: block; position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden;
   background-color: var(--pl-bg-base, #252632);
 }
-.pl-ambient { transform: scale(var(--pl-bg-pulse, 1)); transition: transform .5s ease, background-color 1.6s ease; }
+.pl-ambient { transition: background-color 1.6s ease; }
 .pl-ambient::before,
 .pl-ambient::after { transition: background-color 1.6s ease; }
 .pl-ambient::before,
@@ -948,17 +948,34 @@ h2 .cm-ncmbadge { position: static; vertical-align: 4px; background: var(--cm-pr
 .pl-ctrl { display: flex; gap: 18px; align-items: center; margin: 8px 0 2px; }
 .pl-ctrl .material-icons-outlined { font-size: calc(22px * var(--cm-fs, 1)); }
 .pl-progress-stack { width: 100%; }
-/* 进度条上方的音乐波形：canvas 由真实频谱绘制（waveform.js）。
-   刻意**不加底色/圆角/发光**——参考 audioMotion-analyzer 与 wavesurfer.js 的默认观感，
-   波形直接落在播放页背景上，不套"盒子"，避免显得像个频谱小玩具。 */
-.pl-waveform {
-  /* 高度：30px 偏薄，柱子的起伏看不太出来；加高后既更有存在感，
-     也让同样的能量差在视觉上更明显（宽屏再高一些，见下方断点） */
-  position: relative; height: 46px; margin: 3px 10px 0;
+/* 播放页和歌词页共用视口中心，毛玻璃只作用于封面。 */
+.pl-glow {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; filter: blur(5px);
 }
-.pl-waveform canvas { display: block; width: 100%; height: 100%; }
-/* 宽屏（Pad / 桌面）有更多纵向空间，波形再高一些 */
-@media (min-width: 600px) { .pl-waveform { height: 58px; } }
+@media (prefers-reduced-motion: reduce) { .pl-glow { display: none; } }
+
+/* Use the former visualizer space for legible controls. Hidden provider
+   actions leave their space to the remaining buttons. */
+#playerOverlay .pl-ctrl {
+  width: 100%; min-width: 0; justify-content: space-between; gap: 0;
+}
+#playerOverlay .pl-ctrl .pl-btn {
+  display: flex; flex: 1 1 0; flex-direction: column; justify-content: center; align-items: center;
+  min-width: 0; min-height: 46px; margin-left: 0; padding: 4px 0;
+  background: transparent; border: 0; border-radius: 12px; font: inherit;
+}
+#playerOverlay .pl-ctrl .pl-btn:not(.on) { color: inherit; }
+#playerOverlay .pl-caption {
+  margin-top: 4px; font-size: calc(11px * var(--cm-fs, 1)); line-height: 1.25;
+  max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+#playerOverlay .pl-ctrl #plMode { flex-grow: 1.35; }
+@media (max-height: 540px), (max-width: 360px) {
+  #playerOverlay .pl-ctrl .pl-btn { min-height: 38px; padding: 2px 0; }
+  #playerOverlay .pl-caption { font-size: 10px; margin-top: 2px; }
+}
+.pl-lyric-line .lyr { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pl-seek-times { display: flex; justify-content: space-between; font-size: calc(11px * var(--cm-fs, 1));
   font-variant-numeric: tabular-nums; line-height: 1.2; color: rgba(255,255,255,.65); }
 .pl-seekbar { --playback-progress: 0%; --pl-seek-thickness: 5px; --pl-seek-active-thickness: 8px;
@@ -1054,11 +1071,10 @@ h2 .cm-ncmbadge { position: static; vertical-align: 4px; background: var(--cm-pr
 .pl-lyric-line {
   opacity: var(--depth, .55);
   cursor: pointer;
-  transition: opacity .3s ease, transform .42s cubic-bezier(.22, 1, .36, 1), letter-spacing .42s ease;
+  transition: opacity .3s ease, transform .42s cubic-bezier(.22, 1, .36, 1);
 }
 .pl-lyric-line.cur {
   opacity: 1;
-  letter-spacing: .3px;
   transform: scale(1.028);
   /* 当前行柔和辉光（呼吸感由动画驱动，替代静态 text-shadow） */
   animation: curGlow 3.2s ease-in-out infinite;
@@ -1310,7 +1326,7 @@ h2 .cm-ncmbadge { position: static; vertical-align: 4px; background: var(--cm-pr
 .cm-more {
   display: flex; flex-direction: column; gap: 4px;
   min-width: min(100%, 340px); max-width: 100%;
-  /* 原生 <input type=range>（如频谱倾斜滑条）UA 内部绘制会比 100% 多出 ~2px，
+  /* 原生 <input type=range>UA 内部绘制会比 100% 多出 ~2px，
      落到弹窗正文层就变成横向滚动条。这里在容器层裁掉：横向本就不该滚。 */
   overflow: hidden;
 }
@@ -1577,33 +1593,8 @@ html[data-ui-preset="soaringbird"] .cm-hot-chart { --chart-accent: var(--accent)
   .upd-src > * + * { margin-left: 10px; }
   .upd-prog > * + * { margin-top: 6px; }
 }
-/* ---------- 逐字歌词：连续扫光填充（Apple Music 风格） ---------- */
-/* 当前行的每个字用渐变裁切填充，--p 由 JS 按毫秒插值 0→1，形成"扫过"效果 */
-.pl-lyric-line.cur .lyr .ch {
-  background-image: linear-gradient(90deg,
-    #fff 0%,
-    #fff calc(var(--p, 0) * 100%),
-    rgba(255, 255, 255, .38) calc(var(--p, 0) * 100%));
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent;
-}
-.pl-lyric-line.cur .lyr .ch.sweep {
-  /* 用 text-shadow 而非 filter：filter 会为每个字建立/更新滤镜层，逐帧变化时易闪烁。
-     注意不要覆盖填充色——实心白会让"开始扫光"的瞬间产生亮度跳变。 */
-  text-shadow: 0 0 9px rgba(255, 255, 255, .5);
-}
-/* 兜底：不支持 background-clip:text 时退回逐字跳色（.on 由 JS 切换） */
-@supports not ((-webkit-background-clip: text) or (background-clip: text)) {
-  .pl-lyric-line.cur .lyr .ch { color: rgba(255, 255, 255, .42); -webkit-text-fill-color: currentColor; }
-  .pl-lyric-line.cur .lyr .ch.on { color: #fff; text-shadow: 0 0 12px rgba(255, 255, 255, .45); }
-}
-/* 当前行浮起（Apple 式层级感），非当前行略降 */
-/* 当前行浮起：只在切换瞬间做一次性缩放（不加过渡，避免缩放动画期间文字逐帧重栅格化导致闪烁） */
 @media (prefers-reduced-motion: reduce) {
   .pl-lyric-line { transition: none; }
-  .pl-lyric-line.cur .lyr .ch { transition: none; }
 }
 
 /* ---------- 登录设备管理 ---------- */
@@ -4668,14 +4659,13 @@ html[data-ui-preset="cmx"] body.player-open #mini { visibility: hidden; }
   html[data-ui-preset="cmx"] .pl-ai-btn b { display: none; }
 }
 
-/* 手机矮屏（小屏/分屏）：压缩波形、收掉统计并缩小封面与走带，避免封面顶着控件溢出。 */
+/* 手机矮屏（小屏/分屏）：收掉统计并缩小封面与走带，避免封面顶着控件溢出。 */
 @media (max-width: 599px) and (max-height: 700px) {
   html[data-ui-preset="cmx"] .pl-page { --pl-cover-size: min(74vw, 34vh); padding-top: 8px; padding-bottom: 8px; }
   html[data-ui-preset="cmx"] .pl-body.view-cover .pl-cover-wrap { margin-top: 8px; margin-bottom: 12px; }
   html[data-ui-preset="cmx"] .pl-name { font-size: calc(26px * var(--cm-fs, 1)); }
   html[data-ui-preset="cmx"] .pl-artist { font-size: calc(13px * var(--cm-fs, 1)); }
   html[data-ui-preset="cmx"] .pl-stats { display: none; }
-  html[data-ui-preset="cmx"] .pl-waveform { height: 26px; margin-top: 0; }
   html[data-ui-preset="cmx"] .pl-transport { margin: 4px 0 6px; gap: 20px; }
   html[data-ui-preset="cmx"] .pl-transport .material-icons-outlined { font-size: calc(30px * var(--cm-fs, 1)); }
   html[data-ui-preset="cmx"] .pl-transport .huge .material-icons-outlined { font-size: calc(52px * var(--cm-fs, 1)); }
@@ -4684,7 +4674,7 @@ html[data-ui-preset="cmx"] body.player-open #mini { visibility: hidden; }
 }
 
 /* 横屏 / 矮屏：X 的封面+信息+操作总高超过可用高度时，原布局会上下被裁。
-   这里压缩波形并隐藏统计、缩小封面/标题/走带，保证首屏完整看到封面、信息、进度与播放键。 */
+   这里隐藏统计、缩小封面/标题/走带，保证首屏完整看到封面、信息、进度与播放键。 */
 @media (min-width: 600px) and (max-height: 660px) {
   html[data-ui-preset="cmx"] .pl-page { --pl-cover-size: min(calc(30 * var(--cm-vw)), calc(34 * var(--cm-vh))); padding-top: 8px; padding-bottom: 8px; }
   html[data-ui-preset="cmx"] .pl-top { padding-top: 0; }
@@ -4693,7 +4683,6 @@ html[data-ui-preset="cmx"] body.player-open #mini { visibility: hidden; }
   html[data-ui-preset="cmx"] .pl-artist { font-size: calc(13px * var(--cm-fs, 1)); margin-top: 2px; }
   html[data-ui-preset="cmx"] .pl-stats { display: none; }
   html[data-ui-preset="cmx"] .pl-ctrl { margin: 4px 0 0; gap: 14px; }
-  html[data-ui-preset="cmx"] .pl-waveform { height: 26px; margin-top: 0; }
   html[data-ui-preset="cmx"] .pl-transport { margin: 4px 0 4px; gap: 20px; }
   html[data-ui-preset="cmx"] .pl-transport .material-icons-outlined { font-size: calc(30px * var(--cm-fs, 1)); }
   html[data-ui-preset="cmx"] .pl-transport .huge .material-icons-outlined { font-size: calc(52px * var(--cm-fs, 1)); }
@@ -4734,11 +4723,7 @@ html[data-ui-preset="cmx"] .pl-ctrl { gap: min(16px, 2vw); }
 .pl-left { overflow-y: auto; overflow-x: hidden; }
 @media (max-height: 660px) {
   .pl-stats { display: none; }
-  .pl-waveform { height: 26px; }
   .pl-transport { margin-top: 4px; margin-bottom: 6px; }
-}
-@media (max-height: 500px) {
-  #playerOverlay .pl-progress-stack .pl-waveform { height: 10px; }
 }
 
 /* 自动换行/窄屏保护：CMX 的大标题和封面不抢走播放控件高度 */
@@ -5050,7 +5035,7 @@ html[data-ui-preset="soaringbird"] #playerOverlay .lp-volume input[type="range"]
   transform: scale(1);
 }
 
-/* ---- 歌词列（参考 .lp-right / .lp-lyrics / .lp-lyric / .lp-tk） ---- */
+/* ---- 歌词列（参考 .lp-right / .lp-lyrics / .lp-lyric） ---- */
 html[data-ui-preset="soaringbird"] #playerOverlay .lp-right {
   position: relative; min-width: 0; min-height: 0; height: 100%;
   display: flex;
@@ -5109,50 +5094,19 @@ html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric.is-past { color: rgb
 /* 当前行：纯白（位移由 --off=0 自然归零，不再额外 scale，避免换行时缩放抖动） */
 html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric.is-active { color: hsla(0, 0%, 100%, .95); }
 html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric__text {
-  /* pre-wrap：未分词与分词后（每个字是 pre-wrap 的 inline span）空白与换行规则完全一致，
-     否则某行在进入 ±6 行预分词窗口时会悄悄改变行高，表现为换行时「上方少一行/卡住」。 */
   display: block; font-size: inherit; font-weight: 700; line-height: 1.206;
   letter-spacing: -.021em; transform-origin: left center; white-space: pre-wrap;
   /* 长句末尾不允许被裁切：英文长单词 / 无空格串也允许任意断行 */
   overflow-wrap: anywhere; word-break: normal;
-}
-html[data-ui-preset="soaringbird"] #playerOverlay .lp-tk {
-  /* 参考翱翔鸟：每个字**始终**走 background-clip:text，--cp 只改渐变边界。
-     渲染方式恒定，已唱/未唱切换时不会再因为「有无裁切」而闪一帧。
-     inline 保留正常折行，长句不会横向溢出。 */
-  display: inline; white-space: pre-wrap;
-  transform-origin: center;
-  background-image: linear-gradient(90deg,
-    rgba(255,255,255,1) 0%,
-    rgba(255,255,255,1) calc(var(--cp, 0) * 1% - .22em),
-    rgba(255,255,255,.72) calc(var(--cp, 0) * 1% - .07em),
-    rgba(255,255,255,.3) calc(var(--cp, 0) * 1% + .07em),
-    rgba(255,255,255,.3) 100%);
-  -webkit-background-clip: text; background-clip: text;
-  -webkit-text-fill-color: transparent; color: transparent;
-  /* inline 不接受 transform；用相对定位做逐字上浮，过渡只触发绘制、不影响折行 */
-  position: relative; top: 0;
-  transition: top .45s cubic-bezier(.4, 0, .2, 1), opacity .5s cubic-bezier(.4, 0, .2, 1);
-}
-html[data-ui-preset="soaringbird"] #playerOverlay .lp-tk.is-sung {
-  top: -1.25px;
-  background-image: linear-gradient(#fff, #fff);
-}
-html[data-ui-preset="soaringbird"] #playerOverlay .lp-tk.is-current { top: -1.5px; }
-/* 已过的行：整行白字按不透明度平滑压暗（渐变切换无法过渡，用 opacity 才能白→灰丝滑） */
-html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric.is-past .lp-tk {
-  opacity: .4;
 }
 html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric.is-past .lp-lyric__trans { color: rgba(255, 255, 255, .22); }
 /* 手动滑动歌词时：取消模糊与压暗，所有行清晰可读，方便点选快进 */
 html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyrics.is-manual .lp-lyric {
   filter: none; opacity: 1;
 }
-html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyrics.is-manual .lp-tk {
-  background-image: none;
-  -webkit-text-fill-color: currentColor; color: rgba(255, 255, 255, .78);
+html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyrics.is-manual .lp-lyric__text {
+  -webkit-mask: none !important; mask: none !important;
 }
-html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyrics.is-manual .lp-lyric.is-active .lp-tk { color: #fff; }
 html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyrics.is-manual .lp-lyric__trans { color: rgba(255, 255, 255, .6); }
 html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric__trans {
   /* 译文比正文小一档；透明度更低（Apple 的次要信息更淡） */

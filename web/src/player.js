@@ -47,7 +47,7 @@ export function playLevel() {
 // 元素音频就只走图输出**（不再直出）。若某个音源是跨域"污染"的（无 CORS 头），
 // 图输入恒为静音 → 声音会彻底消失。所以遇到这种情况必须**换一个新元素**才能
 // 恢复直出，不能只是断开节点。详见下文 loadUrl() 的 CORS 策略。
-// 分析器档位（波形模块据此把 byte 还原成 dB 并做倾斜补偿）
+// 分析器档位（辉光根据实际量程把 byte 还原成 dB）
 const MIN_DB = -110, MAX_DB = -10;
 
 // 旧版 iOS/iPadOS 的 Web Audio 图在静音模式或后台切换后可能无声，即使上下文仍在运行。
@@ -65,7 +65,7 @@ let vizDisabled = false;      // 系统级不可用（无 AudioContext / 上下�
 const corsFailHosts = {};     // 不支持 CORS 的**域名**（AI 审查建议：按域名降级，
                               // 换到别的 CDN 域名仍可尝试可视化，不因一次失败永久放弃）
 
-/** 供可视化层读取频谱；不可用时返回 false（调用方据此画静默基线）。 */
+/** 供可视化层读取频谱；不可用时返回 false，辉光随之停止。 */
 export const wave = {
   get ready() { return !!analyser; },
   get bins() { return analyser ? analyser.frequencyBinCount : 1024; },
@@ -1350,6 +1350,7 @@ function bindAudio(el) {
   });
   el.addEventListener('seeked', () => {
   if (el !== audio) return;      // 已丢弃的旧元素：事件一律忽略
+  emit('seeked');
   player.pushMediaState();
 });
   el.addEventListener('ratechange', () => { if (el === audio) player.pushMediaState(); });

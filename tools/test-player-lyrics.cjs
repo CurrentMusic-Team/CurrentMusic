@@ -36,7 +36,8 @@ const assert = require('node:assert/strict');
     await toggle.click();
     await page.getByText('QQ 音乐 · 逐字', { exact: true }).waitFor();
     assert.deepEqual(requests, [true, false, true]);
-    assert.equal(await page.locator('#plLyric .ch').count(), 2);
+    assert.equal(await page.locator('#plLyric .lyr').textContent(), 'QQ 逐字');
+    assert.equal(await page.locator('#plLyric .lyr > *').count(), 0);
     assert.equal(await page.evaluate(() => localStorage.getItem('cm.autoLyrics')), '1');
     await page.getByText('关闭', { exact: true }).click();
     await page.evaluate(() => {
@@ -45,14 +46,17 @@ const assert = require('node:assert/strict');
       MiniTest.setUiPreset('soaringbird');
       MiniTest.notifyState();
     });
-    const tokens = page.locator('#plLyric .lp-tk');
-    await tokens.first().waitFor();
-    await page.evaluate(() => MiniTest.tick());
-    await page.waitForFunction(() => {
-      const nodes = document.querySelectorAll('#plLyric .lp-tk');
-      return nodes.length === 2 && [...nodes].every(node => node.style.getPropertyValue('--cp') !== '');
-    });
-    assert.deepEqual(await tokens.evaluateAll(nodes => nodes.map(node => node.style.getPropertyValue('--cp'))), ['100', '0']);
+    const text = page.locator('#plLyric .lp-lyric.is-active .lp-lyric__text');
+    await text.waitFor();
+    await page.waitForFunction(() =>
+      document.querySelector('#plLyric .lp-lyric.is-active .lp-lyric__text')?.style.maskImage.includes('gradient'));
+    const mask = () => text.evaluate(el => el.style.maskImage);
+    const gap = await mask();
+    await page.waitForTimeout(120);
+    assert.equal(await mask(), gap, 'explicit pause between words must remain stationary');
+    await page.evaluate(() => { clock.posMs = 3500; MiniTest.tick(); });
+    await page.waitForFunction(old =>
+      document.querySelector('#plLyric .lp-lyric.is-active .lp-lyric__text').style.maskImage !== old, gap);
     assert.deepEqual(errors, []);
     console.log('PASS player lyrics: default QQ-first, line fallback, persisted toggle and stale request');
   } finally { await browser.close(); }
