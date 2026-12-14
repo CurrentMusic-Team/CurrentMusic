@@ -158,3 +158,9 @@ be imported without installing the Qt GUI stack.
   LibreTV source and dependencies are not copied or linked into this MIT repository.
   Its own license and corresponding-source obligations remain applicable to LibreTV.
   Third-party catalogue data, artwork and media are not covered by CurrentMusic's MIT license.
+
+## Web player lyric timing and glow
+
+- The Web player ports the [OpenCT 0.8.11](https://github.com/CurrentMusic-Team/CurrentMusic/tree/opencm-v0.8.11/android-native) lyric clock, sweep geometry, glow envelope and mono vocal foreground analysis. Web Audio supplies the mixed spectrum. DOM ranges preserve browser text shaping.
+- [accompanist-lyrics-ui](https://github.com/6xingyv/accompanist-lyrics-ui/tree/e56363845d6a5e31245bdebd70938e90de2d3d6b), copyright 2025 6xingyv, [Apache-2.0](licenses/accompanist-lyrics-ui-Apache-2.0.txt). The row cursor and directional soft edge from `RowRenderState.kt` and `LyricsRowRenderer.kt` are adapted to JavaScript and CSS masks in `lyric-timeline.js` and `lyric-sweep.js`.
+- [Mimikyu](https://github.com/szzsuke/Mimikyu/blob/a9e7fb2fef94de5293903e8f73d04144cf4b0d1d/app/src/main/java/com/lin0721/linmusic/core/player/LyricsPlaybackClock.kt), copyright 2026 rinchao0721, [MIT](licenses/mimikyu-MIT.txt). `LyricsClock` adapts playback projection and exponential correction to requestAnimationFrame timestamps with bounded prediction.

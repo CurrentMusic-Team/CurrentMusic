@@ -48,7 +48,11 @@ async function checkLayout(page, label) {
   try {
     const { page, context, errors } = await fixture(browser, 1280);
     await page.evaluate(() => {
+      const meta = MiniTest.player.meta;
       MiniTest.auth.saveLogin('layout-fixture', { username: 'layout-fixture' });
+      // Login switches the playback account and may discard the fixture track.
+      MiniTest.player.meta = meta;
+      MiniTest.notifyState();
       MiniTest.player.meta.pic = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><rect width="400" height="400" fill="seagreen"/></svg>');
     });
     await page.locator('.cm-mini-inner').click();

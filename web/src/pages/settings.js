@@ -14,8 +14,8 @@ import { checkUpdate } from '../update.js';
 import { currentVersion, engineChrome, engineOutdated, ENGINE_MIN_RECOMMENDED } from '../version.js';
 import { UI_PRESETS, uiPresetKey, uiPresetName, setUiPreset } from '../uipreset.js';
 import { bgImage, glassBlur, glassTint, glassRange, setBgImage, setGlass, resetGlass, applyCustomize } from '../customize.js';
-import { waveStyle, setWaveStyle, waveTilt, setWaveTilt, TILT_DEFAULT, coverShape, setCoverShape } from '../customize.js';
-import { WAVE_STYLES } from '../waveform.js';
+import { coverShape, setCoverShape } from '../customize.js';
+import { glowEnabled, setGlowEnabled } from '../player-glow.js';
 
 
 /** 时间戳 → 「2026-10-05 23:10」（授权管理里展示授权/最近使用时间）。 */
@@ -74,9 +74,8 @@ export async function render(el) {
       <div class="cm-setting" id="coverShape"><span class="material-icons-outlined">album</span>播放页封面形状<i>${coverShape() === 'circle' ? '圆形' : '圆角方形（MD3）'}</i></div>
         <div class="cm-setting" id="bgImage"><span class="material-icons-outlined">wallpaper</span>背景图片<i>${bgImage() ? '已自定义' : '默认'}</i></div>
         <div class="cm-setting" id="glassFx"><span class="material-icons-outlined">blur_on</span>玻璃效果<i>${glassTint() == null ? '默认' : '已自定义'}</i></div>
-        <div class="cm-setting" id="waveStyle"><span class="material-icons-outlined">graphic_eq</span>波形样式<i>${(WAVE_STYLES.find(x => x.key === waveStyle()) || WAVE_STYLES[0]).name}</i></div>
+        <button type="button" class="cm-setting" id="playerGlow" role="switch" aria-checked="${glowEnabled()}"><span class="material-icons-outlined">flare</span>辉光律动<i>${glowEnabled() ? '开启' : '关闭'}</i></button>
         <div class="cm-setting" id="soundFx"><span class="material-icons-outlined">spatial_audio_off</span>音效<i>${fxLabel() || '关闭'}</i></div>
-<div class="cm-setting" id="waveTilt"><span class="material-icons-outlined">trending_up</span>频谱倾斜<i>${waveTilt() <= 0 ? '关闭' : waveTilt().toFixed(1) + ' dB/oct'}</i></div>
         <div class="cm-setting" id="fontScale"><span class="material-icons-outlined">format_size</span>字体大小<i>${esc((FONT_SCALES.find(x => x.key === getFontScaleKey()) || {}).label || '标准')}</i></div>
     </div>
     <div class="cm-sec-head"><h2>播放与下载</h2></div>
@@ -654,39 +653,12 @@ export async function render(el) {
     }, 0);
   };
 
-  el.querySelector('#waveTilt').onclick = () => {
-    let cur = waveTilt();
-    const diag = mdui.dialog({
-      headline: '频谱倾斜补偿',
-      body: `<div class="cm-more">
-        <div class="cm-more-row">
-          <div class="cm-more-t">补偿强度</div>
-          <span id="tiltV" style="font-size:12px;opacity:.7">${cur <= 0 ? '关闭' : cur.toFixed(1) + ' dB/oct'}</span>
-        </div>
-        <input type="range" id="tiltR" min="0" max="9" step="0.5" value="${cur}" style="width:100%">
-        <div class="cm-more-s" style="margin-top:10px">
-          音乐能量天然集中在低频（实测左右相差约 30dB），所以原始频谱总是"左高右低"。
-          按 +N dB/倍频程 抬高高频可以让它更均衡：<b>0 = 关闭</b>（原始频谱），
-          <b>4.5 = 标准补偿</b>（行业常用），再高更平。
-        </div>
-      </div>`,
-      actions: [
-        { text: '恢复默认', onClick: () => { setWaveTilt(TILT_DEFAULT); toast('已恢复标准补偿'); diag.open = false; render(el); } },
-        // 关闭时重渲染，否则行上显示的数值不会随滑块更新
-        { text: '关闭', onClick: () => { render(el); } },
-      ],
-    });
-    setTimeout(() => {
-      const r = diag.querySelector('#tiltR'), v = diag.querySelector('#tiltV');
-      if (!r) return;
-      r.oninput = () => {
-        cur = parseFloat(r.value);
-        v.textContent = cur <= 0 ? '关闭' : cur.toFixed(1) + ' dB/oct';
-        setWaveTilt(cur);            // 即时生效（播放页开着也会立刻重建波形）
-      };
-    }, 0);
+  el.querySelector('#playerGlow').onclick = e => {
+    const enabled = !glowEnabled();
+    setGlowEnabled(enabled);
+    e.currentTarget.setAttribute('aria-checked', String(enabled));
+    e.currentTarget.querySelector('i').textContent = enabled ? '开启' : '关闭';
   };
-
   el.querySelector('#coverShape').onclick = () => {
     const current = coverShape();
     const diag = mdui.dialog({
@@ -700,33 +672,6 @@ export async function render(el) {
       diag.querySelectorAll('[data-shape]').forEach(row => {
         row.onclick = () => {
           setCoverShape(row.dataset.shape);
-          diag.open = false;
-          render(el);
-        };
-      });
-    }, 0);
-  };
-
-  el.querySelector('#waveStyle').onclick = () => {
-    const cur = waveStyle();
-    const diag = mdui.dialog({
-      headline: '波形样式',
-      body: `<div class="cm-more">
-        ${WAVE_STYLES.map(x => `<div class="cm-more-row" data-k="${x.key}">
-          <div><div class="cm-more-t">${x.name}${x.key === cur ? '<span class="material-icons-outlined" style="font-size:calc(16px * var(--cm-fs, 1));vertical-align:-3px;margin-left:2px">check</span>' : ''}</div>
-            <div class="cm-more-s">${x.desc}</div></div>
-          <span class="material-icons-outlined">${x.key === cur ? 'radio_button_checked' : 'radio_button_unchecked'}</span>
-        </div>`).join('')}
-        <div class="cm-more-s" style="margin-top:8px">波形只做「随音乐起伏」的指示，不表达播放进度（进度看下方进度条）。
-          想看实际效果可打开<a href="/ui-preview/waveform.html" target="_blank" rel="noopener">波形对比预览页</a>。</div>
-      </div>`,
-      actions: [{ text: '关闭' }],
-    });
-    setTimeout(() => {
-      diag.querySelectorAll('.cm-more-row').forEach(row => {
-        row.onclick = () => {
-          setWaveStyle(row.dataset.k);      // 即时生效（播放页开着也会立刻换）
-          toast('波形样式：' + ((WAVE_STYLES.find(x => x.key === row.dataset.k) || {}).name || ''));
           diag.open = false;
           render(el);
         };

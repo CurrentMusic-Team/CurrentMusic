@@ -4,7 +4,7 @@ const CATEGORIES = [
   { id: 'appearance', title: '外观与个性化', icon: 'palette', description: '主题、配色与专属的播放界面', groups: [
     { id: 'display', title: '主题与显示', description: '选择舒服的配色、风格和文字大小', items: ['theme', 'scheme', 'uiPreset', 'fontScale'] },
     { id: 'background', title: '背景与材质', description: '背景图片与玻璃效果', items: ['bgImage', 'glassFx'] },
-    { id: 'player', title: '播放页外观', description: '封面形状、波形与频谱', items: ['coverShape', 'waveStyle', 'waveTilt'] },
+    { id: 'player', title: '播放页外观', description: '封面形状与辉光律动', items: ['coverShape', 'playerGlow'] },
   ] },
   { id: 'playback', title: '播放与下载', icon: 'headphones', description: '音质、音效、歌词与收藏习惯', groups: [
     { id: 'audio', title: '音质与音效', description: '找到适合耳朵的声音', items: ['quality', 'soundFx'] },
@@ -29,7 +29,7 @@ const CATEGORIES = [
 const ALIASES = {
   theme: '夜间 白天 深色 浅色 系统 dark light', scheme: '颜色 动态取色 color', uiPreset: '皮肤 Material MD3 CMX CurrentMusicX 翱翔鸟 Music Apple',
   fontScale: '字号 大字 文字 font', bgImage: '壁纸 图片 wallpaper', glassFx: '模糊 透明 毛玻璃 blur',
-  coverShape: '圆形 方形 专辑', waveStyle: '可视化 频谱 波形', waveTilt: '高频 补偿 频谱',
+  coverShape: '圆形 方形 专辑', playerGlow: '辉光 律动 节拍 光环 glow',
   network: 'CDN 音源 自动 测速 可用性 测试 镜像 LeiZ 网易云 线路',
   lxSource: '落雪 LX Music 自定义源 音源 直链 令牌 token JS 导入 轮换 撤销 第三方客户端',
   quality: '音质 无损 HiRes SQ FLAC 高清', soundFx: '均衡器 EQ 杜比 Dolby 环绕 声音',
