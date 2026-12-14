@@ -9,7 +9,10 @@ import kotlin.math.exp
 import kotlin.math.roundToLong
 
 /** Main-thread display time only. Seeks and persisted progress use the actual player. */
-internal class LyricsPlaybackClock {
+internal class LyricsPlaybackClock(
+    private val position: () -> Long,
+    private val speed: () -> Float
+) {
     private var generation = -1L
     private var frameNs = 0L
     private var sampleNs = 0L
@@ -23,7 +26,7 @@ internal class LyricsPlaybackClock {
         frameNs = 0L
     }
 
-    inline fun read(frame: Long, now: NowPlaying, position: () -> Long, speed: () -> Float): Long {
+    fun read(frame: Long, now: NowPlaying): Long {
         if (!now.playing || !now.ready || now.loading) {
             reset()
             return position()
