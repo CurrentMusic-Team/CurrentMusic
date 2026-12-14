@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
   try {
     const { page, errors } = await fixture(browser, 1280);
     const requests = [];
+    const wrapped = '山海星河'.repeat(20);
     let releaseAuto;
     const pendingAuto = new Promise(resolve => { releaseAuto = resolve; });
     await page.route(url => url.pathname === '/cm/ncm/lyric', async route => {
@@ -17,7 +18,8 @@ const assert = require('node:assert/strict');
       if (auto) await pendingAuto;
       return route.fulfill({ json: auto
         ? { source: 'lddc:qm', wordLevel: true, lines: [{ t: 0, txt: 'QQ 逐字', w: [[0, 'QQ'], [3000, ' 逐字']],
-          words: [{ start: 0, end: 500, text: 'QQ' }, { start: 3000, end: 4000, text: ' 逐字' }] }] }
+          words: [{ start: 0, end: 500, text: 'QQ' }, { start: 3000, end: 4000, text: ' 逐字' }] },
+          { t: 5000, txt: wrapped, words: [{ start: 5000, end: 9000, text: wrapped }] }] }
         : { source: 'ncm:lrc', wordLevel: false, lines: [{ t: 0, txt: '网易云逐行' }] } });
     });
     await page.locator('.cm-mini-inner').click();
@@ -36,7 +38,7 @@ const assert = require('node:assert/strict');
     await toggle.click();
     await page.getByText('QQ 音乐 · 逐字', { exact: true }).waitFor();
     assert.deepEqual(requests, [true, false, true]);
-    assert.equal(await page.locator('#plLyric .lyr').textContent(), 'QQ 逐字');
+    assert.equal(await page.locator('#plLyric .lyr').first().textContent(), 'QQ 逐字');
     assert.equal(await page.locator('#plLyric .lyr > *').count(), 0);
     assert.equal(await page.evaluate(() => localStorage.getItem('cm.autoLyrics')), '1');
     await page.getByText('关闭', { exact: true }).click();
@@ -57,6 +59,15 @@ const assert = require('node:assert/strict');
     await page.evaluate(() => { clock.posMs = 3500; MiniTest.tick(); });
     await page.waitForFunction(old =>
       document.querySelector('#plLyric .lp-lyric.is-active .lp-lyric__text').style.maskImage !== old, gap);
+    await page.evaluate(() => { clock.posMs = 6500; MiniTest.tick(); });
+    await page.waitForFunction(() => {
+      const el = document.querySelector('#plLyric .lp-lyric.is-active .lp-lyric__text');
+      return el?.style.maskImage.split('linear-gradient').length > 2;
+    });
+    assert.equal(await text.textContent(), wrapped);
+    await page.evaluate(() => { clock.posMs = 800; MiniTest.tick(); });
+    await page.waitForFunction(old =>
+      document.querySelector('#plLyric .lp-lyric.is-active .lp-lyric__text').style.maskImage === old, gap);
     assert.deepEqual(errors, []);
     console.log('PASS player lyrics: default QQ-first, line fallback, persisted toggle and stale request');
   } finally { await browser.close(); }

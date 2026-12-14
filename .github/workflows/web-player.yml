@@ -17,6 +17,7 @@ jobs:
           node-version: '22'
       - run: npm --prefix web ci
       - run: python3 tools/check-js-refs.py
+      - run: node tools/test-player-timing.mjs
       - run: npm --prefix web run build
       - run: python3 tools/test-deploy-web.py
       - uses: actions/upload-artifact@v4

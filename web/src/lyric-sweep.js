@@ -65,19 +65,33 @@ function maskLayer(group, single) {
 // One mask on the original text, not a second accessibility tree or a span per letter.
 export function createLyricSweep() {
   const prop = 'mask' in document.documentElement.style ? 'mask' : 'webkitMask';
-  let active, layers, previous;
+  let active, layers, previous, width, height, lastTime;
+  // Font scaling and split panels can reflow text without a window resize.
+  const observer = window.ResizeObserver && new ResizeObserver(() => {
+    if (!active || (width === active.offsetWidth && height === active.offsetHeight)) return;
+    const el = active, words = activeWords;
+    reset();
+    if (el.isConnected) paint(el, words, lastTime);
+  });
+  let activeWords;
   function reset() {
     if (active) active.style[prop] = '';
-    active = layers = previous = null;
+    observer?.disconnect();
+    active = activeWords = layers = previous = null;
   }
   function paint(el, words, time) {
     if (!el || !words.length) return reset();
-    if (el !== active) {
+    lastTime = time;
+    if (el !== active || words !== activeWords) {
       reset();
       const groups = measureWords(el, words);
       if (!groups.length) return;
       layers = groups.map(group => maskLayer(group, groups.length === 1));
       active = el;
+      activeWords = words;
+      width = el.offsetWidth;
+      height = el.offsetHeight;
+      observer?.observe(el);
     }
     let value = layers[0](time);
     for (let i = 1; i < layers.length; i++) value += ',' + layers[i](time);
