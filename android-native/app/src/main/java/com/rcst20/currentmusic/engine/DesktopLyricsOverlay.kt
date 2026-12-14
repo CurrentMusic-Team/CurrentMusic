@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
@@ -514,7 +515,7 @@ internal class DesktopLyricsOverlay(
         private var primaryWidth = 0f
         private var secondaryWidth = 0f
         private var measuredTextSize = 0f
-        private var wordWidths = FloatArray(0)
+        private var sweep: OverlaySweep? = null
         private var progressRatio: Float = 0f
         private var isPlaying: Boolean = false
         private var glowEnabled: Boolean = true
@@ -620,22 +621,13 @@ internal class DesktopLyricsOverlay(
             val line = cue
             val overflow = ((if (main) primaryWidth else secondaryWidth) - width).coerceAtLeast(0f)
             val elapsed = (clock - (line?.start ?: 0L)).coerceAtLeast(0L)
-            val words = line?.words.orEmpty()
-            val karaoke = main && line != null && wordWidths.isNotEmpty() &&
+            val karaoke = if (main && line != null &&
                 lyricSettings.getBoolean(if (line.estimated) "pref.estimated" else "pref.karaoke", true)
-            var sung = 0f
-            if (karaoke) {
-                for (i in words.indices) {
-                    val word = words[i]
-                    if (clock < word.start) break
-                    val fraction = ((clock - word.start).toFloat() / (word.end - word.start).coerceAtLeast(1L)).coerceIn(0f, 1f)
-                    sung += wordWidths[i] * fraction
-                    if (fraction < 1f) break
-                }
-            }
+            ) sweep else null
+            val sung = karaoke?.centerAt(clock) ?: 0f
             val pan = when {
                 !motion || overflow <= 0f -> 0f
-                karaoke -> (sung - width * 0.62f).coerceIn(0f, overflow)
+                karaoke != null -> (sung - width * 0.62f).coerceIn(0f, overflow)
                 else -> {
                     val duration = overflow * 1000f / (26f * density)
                     val phase = elapsed.toFloat() % (2f * duration + 2000f)
@@ -653,12 +645,15 @@ internal class DesktopLyricsOverlay(
                 postInvalidateOnAnimation()
             }
             val baseline = y + (1f - fade) * density * 5
-            paint.alpha = (alpha * fade * if (karaoke) 0.54f else 1f).toInt()
-            canvas.drawText(text, left, baseline, paint)
-            if (karaoke && sung > pan) {
-                canvas.clipRect(left, 0f, left + sung, height.toFloat())
-                paint.alpha = (alpha * fade).toInt()
+            paint.alpha = (alpha * fade).toInt()
+            if (karaoke == null) {
                 canvas.drawText(text, left, baseline, paint)
+            } else {
+                // Keep the shader fixed at x=0. Translate the glyphs back to their original origin.
+                canvas.translate(left + sung, 0f)
+                paint.shader = karaoke.gradient
+                canvas.drawText(text, -sung, baseline, paint)
+                paint.shader = null
             }
             paint.alpha = alpha
             canvas.restore()
@@ -684,20 +679,8 @@ internal class DesktopLyricsOverlay(
                 measuredTextSize = primaryPaint.textSize
                 primaryWidth = primaryPaint.measureText(primaryText)
                 secondaryWidth = secondaryPaint.measureText(secondaryText)
-                val words = cue?.words.orEmpty()
-                wordWidths = if (words.isEmpty() || words.joinToString("") { it.text }.replace('\n', ' ') != primaryText) {
-                    FloatArray(0)
-                } else {
-                    // Measure once as a full line to retain kerning across word boundaries.
-                    val widths = FloatArray(primaryText.length)
-                    primaryPaint.getTextWidths(primaryText, widths)
-                    var offset = 0
-                    FloatArray(words.size) { i ->
-                        var width = 0f
-                        repeat(words[i].text.length) { width += widths[offset++] }
-                        width
-                    }
-                }
+                sweep = cue?.takeIf { it.words.isNotEmpty() && it.text.replace('\n', ' ') == primaryText }
+                    ?.let { OverlaySweep(primaryText, primaryPaint, it.words) }
             }
             val textWidth = max(primaryWidth, secondaryWidth)
             val contentWidth = padH + coverSize + gap + textWidth + gap + spectrumWidth + padH
@@ -883,4 +866,41 @@ private fun buildClosedCatmullRomNative(xs: FloatArray, ys: FloatArray, count: I
         out.cubicTo(c1x, c1y, c2x, c2y, xs[p2], ys[p2])
     }
     out.close()
+}
+
+/** Single-line marquee. Sum the advances of simultaneous sweeps for one continuous pan. */
+private class OverlaySweep(text: String, paint: TextPaint, words: List<LyricWord>) {
+    private val halfFade = paint.textSize * .3f
+    val gradient = LinearGradient(
+        -halfFade, 0f, halfFade, 0f, paint.color, Color.argb(138, Color.red(paint.color),
+            Color.green(paint.color), Color.blue(paint.color)), Shader.TileMode.CLAMP
+    )
+    private val timelines = mutableListOf<KaraokeTimeline>()
+
+    init {
+        // Measure the complete string once to preserve kerning across token boundaries.
+        val widths = FloatArray(text.length)
+        paint.getTextWidths(text, widths)
+        var offset = 0
+        var x = 0f
+        var segments = mutableListOf<SweepSegment>()
+        for (word in words) {
+            if (segments.isNotEmpty() && word.start < segments.last().end) {
+                timelines.add(KaraokeTimeline(segments))
+                segments = mutableListOf()
+                x = 0f
+            }
+            val from = x
+            repeat(word.text.length) { x += widths[offset++] }
+            segments.add(SweepSegment(word.start, word.end, from, x))
+        }
+        timelines.add(KaraokeTimeline(segments))
+    }
+
+    fun centerAt(time: Long): Float {
+        if (timelines.size == 1) return timelines[0].centerAt(time, halfFade)
+        var advance = 0f
+        for (i in timelines.indices) advance += timelines[i].centerAt(time)
+        return advance
+    }
 }

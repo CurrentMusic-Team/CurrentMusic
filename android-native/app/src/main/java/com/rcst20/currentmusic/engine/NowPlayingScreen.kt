@@ -621,7 +621,7 @@ private fun WebCoverPane(
 private fun WebPlayerDock(
     track: Track,
     now: NowPlaying,
-    position: State<Long>,
+    position: LongState,
     model: EngineViewModel,
     queue: QueueState,
     chorusSegments: List<ChorusSegment>,
@@ -788,7 +788,7 @@ private fun WebPlayerDock(
             if (chorusSegments.isNotEmpty()) {
                 val nextChorus by remember(chorusSegments, position) {
                     derivedStateOf {
-                        val time = position.value
+                        val time = position.longValue
                         chorusSegments.firstOrNull { it.end > time } ?: chorusSegments.first()
                     }
                 }

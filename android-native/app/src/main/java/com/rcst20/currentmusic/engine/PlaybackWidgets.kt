@@ -125,7 +125,7 @@ internal fun PlaybackToggle(
 @Composable
 internal fun PlaybackSeekBar(
     now: NowPlaying,
-    clock: State<Long>,
+    clock: LongState,
     model: EngineViewModel,
     compact: Boolean = false,
     immersive: Boolean = false
@@ -149,7 +149,7 @@ internal fun PlaybackSeekBar(
         val range = if (durationMs > 0) durationMs.toFloat() else 1f
         // Keep full precision in the draw pass. Labels only need new text at second boundaries.
         val shown = remember(clock, durationMs) {
-            derivedStateOf { (preview?.toLong() ?: clock.value).coerceIn(0L, durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE) }
+            derivedStateOf { (preview?.toLong() ?: clock.longValue).coerceIn(0L, durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE) }
         }
         val displayPosition by remember(shown) { derivedStateOf { shown.value / 1000L * 1000L } }
         val remainingMs by remember(shown, durationMs) {
@@ -368,7 +368,7 @@ internal fun MiniPlayer(
                     ) {
                         Canvas(Modifier.matchParentSize()) {
                             if (durationMs > 0) {
-                                val progress = (clock.value.toFloat() / durationMs).coerceIn(0f, 1f)
+                                val progress = (clock.longValue.toFloat() / durationMs).coerceIn(0f, 1f)
                                 val width = size.width * progress
                                 val left = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) size.width - width else 0f
                                 drawRoundRect(progressColor, Offset(left, 0f), Size(width, size.height),

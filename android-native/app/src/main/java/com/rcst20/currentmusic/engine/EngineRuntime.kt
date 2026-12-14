@@ -1371,7 +1371,7 @@ internal class EngineRuntime(
         syncDesktopLyrics()
     }
 
-    private val displayClock = PlaybackFrameClock()
+    private val displayClock = LyricsPlaybackClock()
     fun displayPosition(frame: Long): Long = displayClock.read(frame, _now.value,
         { currentPlaybackPositionMs() }, { player?.playbackParameters?.speed ?: 1f })
 

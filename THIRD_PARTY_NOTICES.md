@@ -177,6 +177,16 @@ be imported without installing the Qt GUI stack.
   Development Kit License，不由本项目 MIT 覆盖；随包 `assets/licenses/google-play-services-NOTICE.txt`
   保留来源和许可入口：https://developer.android.com/studio/terms 。
 
+## OpenCT 逐字歌词
+
+- [6xingyv/accompanist-lyrics-ui](https://github.com/6xingyv/accompanist-lyrics-ui/tree/e56363845d6a5e31245bdebd70938e90de2d3d6b)
+  © 2025 6xingyv，[Apache-2.0](android-native/app/src/main/assets/licenses/accompanist-lyrics-ui-Apache-2.0.txt)。
+  `KaraokeTimeline.kt` 和 `KaraokeText.kt` 移植了 `RowRenderState.kt` 的扫描游标、渐变边缘插值和
+  `LyricsRowRenderer.kt` 的平移遮罩绘制。OpenCT 改用毫秒长整型时间戳，按原文排版拆分换行、双向文字和重叠时段。
+- [szzsuke/Mimikyu](https://github.com/szzsuke/Mimikyu/blob/a9e7fb2fef94de5293903e8f73d04144cf4b0d1d/app/src/main/java/com/lin0721/linmusic/core/player/LyricsPlaybackClock.kt)
+  © 2026 rinchao0721，[MIT](android-native/app/src/main/assets/licenses/mimikyu-MIT.txt)。
+  `LyricsPlaybackClock.kt` 移植播放位置推算与指数校正逻辑，增加同帧复用、采样间的逐帧校正和推算上限。
+
 ## OpenCT 原生影视模式
 
 - AndroidX Media3 HLS and UI 1.11.1 (Apache-2.0), https://github.com/androidx/media.
