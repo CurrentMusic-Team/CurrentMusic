@@ -263,16 +263,26 @@ let lyricLines = [];
 let lyricRequest;
 let autoLyrics = localStorage.getItem('cm.autoLyrics') !== '0';
 
+let showLyricSource = localStorage.getItem('cm.lyric.showSource') === '1';
+
 function paintLyricSource() {
   const status = document.getElementById('mLyricSource');
-  if (!status) return;
+  const badge = document.getElementById('plLyricSource');
+  if (!status && !badge) return;
   const data = lyricRequest?.data;
   const sources = { 'lddc:qm': 'QQ 音乐', 'lddc:kg': '酷狗音乐', 'lddc:ne': '网易云音乐',
     'lddc:lrclib': 'LRCLIB', 'ncm:yrc': '网易云音乐', 'ncm:lrc': '网易云音乐', 'kugou:krc': '酷狗概念版', 'kugou:lrc': '酷狗概念版' };
   const timing = data?.wordLevel ? '逐字' : lyricLines.some(line => line.wSynth) ? '估算逐字' : '逐行';
-  status.textContent = lyricRequest?.failed ? '歌词加载失败' : !data ? '正在查找歌词…'
+  const label = lyricRequest?.failed ? '歌词加载失败' : !data ? '正在查找歌词…'
     : data.instrumental ? '纯音乐' : !lyricLines.length ? '暂无歌词'
       : [sources[data.source], timing].filter(Boolean).join(' · ');
+  if (status) status.textContent = label;
+  if (badge) {
+    badge.hidden = !showLyricSource || !lyricLines.length || !data;
+    const estimated = timing === '逐行' && estimatedKaraoke && lyricKaraoke &&
+      ['bi', 'orig', 'orig-roma'].includes(lyricMode);
+    badge.textContent = badge.hidden ? '' : estimated ? label + ' · 估算动画' : label;
+  }
 }
 
 async function loadLyric() {
@@ -291,7 +301,6 @@ async function loadLyric() {
   }
   lyricRequest = request;
   renderLyric();
-  paintLyricSource();
   pushDesktopLyric(-1, true);
   let data;
   try {
@@ -306,7 +315,6 @@ async function loadLyric() {
   lyricLines = (data?.lines || []).filter(l => l.txt);
   curLyricIdx = -1;
   renderLyric();
-  paintLyricSource();
   syncLyric();
 }
 
@@ -422,6 +430,7 @@ function setPlayerView(v) {
 
 const boundLyricBoxes = new WeakSet();
 function renderLyric() {
+  paintLyricSource();
   const box = document.getElementById('plLyric');
   if (!box) return;
   const soar = isSoaringBirdTheme();
@@ -576,7 +585,7 @@ function selectSweep(row, index) {
   const original = lyricMode === 'bi' || lyricMode === 'orig' || lyricMode === 'orig-roma';
   currentWords = lyricKaraoke && original && line && currentText?.textContent === line.txt &&
     (estimatedKaraoke || !line.wSynth)
-    ? lyricWords(line, lyricLines[index + 1]?.t, estimatedKaraoke && !autoLyrics && isSoaringBirdTheme())
+    ? lyricWords(line, lyricLines[index + 1]?.t, estimatedKaraoke)
     : [];
 }
 
@@ -938,6 +947,7 @@ async function openFull() {
         </div>
 
         <div class="lp-right">
+          <div class="pl-source" id="plLyricSource" hidden></div>
           <div class="lp-lyrics" id="plLyric"></div>
         </div>
       </div>
@@ -977,6 +987,7 @@ async function openFull() {
           </div>
         </div>
         <div class="pl-right">
+          <div class="pl-source" id="plLyricSource" hidden></div>
           <div class="pl-lyric" id="plLyric"></div>
         </div>
       </div>
@@ -1306,6 +1317,10 @@ function openMoreDrawer() {
               <div><div class="cm-more-t">歌词自动择优</div><div class="cm-more-s">QQ 逐字优先，逐行兜底</div><div class="cm-more-s" id="mLyricSource" aria-live="polite"></div></div>
               <mdui-switch id="mAutoLyrics" aria-label="歌词自动择优" ${autoLyrics ? 'checked' : ''}></mdui-switch>
             </div>
+            <div class="cm-more-row">
+              <div class="cm-more-t">显示歌词来源</div>
+              <mdui-switch id="mShowSource" aria-label="显示歌词来源" ${showLyricSource ? 'checked' : ''}></mdui-switch>
+            </div>
             <div class="cm-more-field">
               <span class="cm-more-fl">语言</span>
               <div class="cm-more-chips" id="chipsLang">${chipsHTML(LYRIC_MODES, lyricMode, 'lang')}</div>
@@ -1410,6 +1425,12 @@ function openMoreDrawer() {
         renderLyric(); syncLyric();
       };
     });
+    diag.querySelector('#mShowSource').onchange = e => {
+      showLyricSource = e.target.checked;
+      localStorage.setItem('cm.lyric.showSource', showLyricSource ? '1' : '0');
+      paintLyricSource();
+      syncLyric(true);
+    };
     diag.querySelector('#mKara').addEventListener('change', e => {
       lyricKaraoke = e.target.checked;
       localStorage.setItem('cm.karaoke', lyricKaraoke ? '1' : '0');

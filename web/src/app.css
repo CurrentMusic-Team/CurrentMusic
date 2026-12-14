@@ -1098,6 +1098,7 @@ h2 .cm-ncmbadge { position: static; vertical-align: 4px; background: var(--cm-pr
 }
 .pl-lyric::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .pl-lyric-trans { font-size: calc(var(--pl-fs, 15px) - 3px); opacity: .8; }
+.pl-source { flex: none; align-self: center; padding: 3px 8px; font-size: 12px; opacity: .72; }
 .pl-lyric-empty { opacity: .5; padding: 30px 0; }
 /* 歌词工具 chips（语言模式 + 字号，悬浮于歌词区顶部） */
 .pl-lyric-tools {
@@ -5038,9 +5039,10 @@ html[data-ui-preset="soaringbird"] #playerOverlay .lp-volume input[type="range"]
 /* ---- 歌词列（参考 .lp-right / .lp-lyrics / .lp-lyric） ---- */
 html[data-ui-preset="soaringbird"] #playerOverlay .lp-right {
   position: relative; min-width: 0; min-height: 0; height: 100%;
-  display: flex;
+  display: flex; flex-direction: column;
 }
 html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyrics {
+  min-height: 0;
   width: 100%; height: 100%; overflow: hidden;   /* 滚动交给 __track 的 transform */
   display: flex; flex-direction: column;
   /* 不再用 mask：mask 会让整条歌词轨道在每次 transform 时重新栅格化，
@@ -5061,9 +5063,6 @@ html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric {
   --up: max(calc(0 - var(--off)), 0);
   --down: max(var(--off), 0);
   width: 100%; margin-bottom: 34px; text-align: left; cursor: pointer;
-  /* 关键：字号定义在 .lp-lyric 上，译文（em）才有正确基准。
-     之前把字号只写在 .lp-lyric__text 上，译文的 em 以容器的 16px 为基准，
-     0.64em 只有 10px，所以中文翻译小到看不清。 */
   font-size: var(--pl-fs, 19px);
   /* 非当前行不再额外压暗：Apple 全屏歌词里所有非当前行是同一个灰，
      靠上下遮罩渐隐来区分远近；之前 past 用 .18，切行后上一行几乎看不见。 */
@@ -5110,7 +5109,7 @@ html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyrics.is-manual .lp-lyric
 html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyrics.is-manual .lp-lyric__trans { color: rgba(255, 255, 255, .6); }
 html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric__trans {
   /* 译文比正文小一档；透明度更低（Apple 的次要信息更淡） */
-  display: block; margin-top: .18em; font-size: .52em; font-weight: 500;
+  display: block; margin-top: .18em; font-size: calc(var(--pl-fs, 19px) - 3px); font-weight: 500;
   letter-spacing: -.005em; color: rgba(255, 255, 255, .38);
 }
 html[data-ui-preset="soaringbird"] #playerOverlay .lp-lyric.is-active .lp-lyric__trans { color: rgba(255, 255, 255, .52); }
