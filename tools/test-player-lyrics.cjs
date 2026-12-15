@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
   const browser = await chromium.launch({ ...(process.env.CM_CHROMIUM_EXECUTABLE
     ? { executablePath: process.env.CM_CHROMIUM_EXECUTABLE } : {}), args: ['--no-sandbox'] });
   try {
-    const { page, errors } = await fixture(browser, 1280);
+    const { page, context, errors } = await fixture(browser, 1280);
     const requests = [];
     const wrapped = '山海星河'.repeat(20);
     let releaseAuto;
@@ -77,6 +77,58 @@ const assert = require('node:assert/strict');
     await page.waitForFunction(old =>
       document.querySelector('#plLyric .lp-lyric.is-active .lp-lyric__text').style.maskImage === old, gap);
     assert.deepEqual(errors, []);
-    console.log('PASS player lyrics: default QQ-first, line fallback, persisted toggle and stale request');
+    await context.close();
+
+    // 缺少逐字轴时，按 OpenCT 顺序到另一平台匹配通过正文复核的逐字歌词，
+    // 同时保留当前歌词的译文，并让真实词轴立即可见。
+    const cross = await fixture(browser, 1280, { initScript: () => {
+      localStorage.setItem('cm.lyric.showSource', '1');
+      sessionStorage.setItem('cm.playerView', 'lyric');
+    } });
+    const { page: crossPage, context: crossContext, errors: crossErrors } = cross;
+    const lines = ['第一句歌词', '第二句歌词', '第三句歌词', '第四句歌词'];
+    const primary = { source: 'ncm:lrc', wordLevel: false, lines: lines.map((txt, i) => ({
+      t: i * 2000, txt, trans: '译' + i })) };
+    const verbatim = { source: 'kugou:krc', wordLevel: true, lines: lines.map((txt, i) => ({
+      t: i * 2000, txt,
+      words: [{ start: i * 2000, end: i * 2000 + 500, text: txt.slice(0, 2) },
+        { start: i * 2000 + 500, end: i * 2000 + 1500, text: txt.slice(2) }],
+    })) };
+    const kugouId = 'a'.repeat(32) + '-1';
+    let searches = 0, lyrics = 0;
+    await crossPage.route(url => url.pathname === '/cm/ncm/lyric', route => route.fulfill({ json: primary }));
+    await crossPage.route(url => url.pathname.startsWith('/cm/kugou/v1/'), route => {
+      const operation = new URL(route.request().url()).pathname.split('/').pop();
+      if (operation === 'catalog.search') {
+        searches++;
+        return route.fulfill({ json: { items: [{ id: kugouId, kind: 'song', name: '星月测试', artists: '测试歌手',
+          durationMs: 120000, artwork: '', videoId: '' }] } });
+      }
+      if (operation === 'track.lyrics') {
+        lyrics++;
+        return route.fulfill({ json: verbatim });
+      }
+      return route.fulfill({ json: {} });
+    });
+    await crossPage.evaluate(() => {
+      const p = MiniTest.player;
+      p.meta = { ...p.meta, ncm_id: 42, name: '星月测试', artists: '测试歌手', duration: 120000 };
+      MiniTest.notifyState();
+    });
+    await crossPage.locator('.cm-mini-inner').click();
+    await crossPage.waitForFunction(() => document.querySelector('#plLyricSource')?.textContent ===
+      '跨源补全 · 酷狗概念版 · 逐字');
+    assert.equal(searches, 1);
+    assert.equal(lyrics, 1);
+    await crossPage.evaluate(() => { clock.posMs = 800; clock.playing = true; MiniTest.notifyState(); });
+    await crossPage.waitForFunction(() => document.querySelector('#plLyric .pl-lyric-line.cur .lyr')?.textContent === '第一句歌词');
+    const crossLine = crossPage.locator('#plLyric .pl-lyric-line.cur .lyr');
+    assert.equal(await crossLine.textContent(), '第一句歌词');
+    await crossPage.waitForFunction(() => document.querySelector('#plLyric .pl-lyric-line.cur .lyr')
+      ?.style.maskImage.includes('linear-gradient'));
+    assert.equal(await crossPage.locator('#plLyric .pl-lyric-line.cur .pl-lyric-trans').textContent(), '译0');
+    assert.deepEqual(crossErrors, []);
+    await crossContext.close();
+    console.log('PASS player lyrics: default QQ-first, line fallback, persisted toggle, stale request and cross-source verbatim match');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -34,23 +34,89 @@ export class LyricsClock {
   }
 }
 
-// Preserve explicit word ends (including gaps). Never mix two different tokenizations.
-export function lyricWords(line, nextStart, estimate) {
-  const valid = words => words?.length && words.every((w, i) =>
-    typeof w?.text === 'string' && Number.isFinite(w.start) && w.end > w.start &&
-    Number.isFinite(w.end) && (!i || w.start >= words[i - 1].start)) &&
-    words.map(w => w.text).join('') === line.txt;
-  if (Array.isArray(line.words) && valid(line.words)) return line.words;
-  const end = nextStart > line.t ? Math.min(nextStart, line.t + 8000) : line.t + 5000;
-  if (Array.isArray(line.w)) {
-    const points = line.w.map((point, i) => ({
-      start: point?.[0], text: point?.[1],
-      end: line.w[i + 1]?.[0] ?? Math.max(point?.[0] + 80, end),
-    }));
-    if (valid(points)) return points;
+// OpenCT PlayerLyrics: preserve real ends, coalesce repeated onsets, then
+// fall back to point timings only if the complete text still matches.
+function axis(raw, line, end, points) {
+  if (!Array.isArray(raw)) return [];
+  const words = [];
+  for (const item of raw) {
+    const time = points ? item?.[0] : item?.start;
+    const text = points ? item?.[1] : item?.text;
+    if (!Number.isFinite(time) || time < 0 || typeof text !== 'string' || !text) continue;
+    if (!points && (!Number.isFinite(item.end) || item.end <= time)) continue;
+    const start = Math.max(line.t || 0, time);
+    const last = words[words.length - 1];
+    if (last && start <= last.start) {
+      last.text += text;
+      if (!points) last.end = Math.max(last.end, item.end);
+    } else {
+      if (points && last) last.end = start;
+      words.push({ start, end: points ? Math.max(start + 80, end) : Math.max(start + 1, item.end), text });
+    }
   }
-  // Without word timestamps a single measured sweep covers the entire line.
-  return estimate ? [{ start: line.t, end, text: line.txt }] : [];
+  return words.map(word => word.text).join('') === line.txt ? words : [];
+}
+
+export function lyricWords(line, nextStart, estimate) {
+  const start = line.t || 0;
+  const end = nextStart > start ? Math.min(nextStart, start + 8000) : start + 5000;
+  const objects = axis(line.words, line, end, false);
+  if (objects.length) return objects;
+  const points = axis(line.w, line, end, true);
+  if (points.length || !estimate) return points;
+  // The native estimate advances one CJK glyph or Latin word at a time.
+  const tokens = line.txt.match(/[A-Za-z0-9]+(?:['’\-][A-Za-z0-9]+)*|[\s\S]/gu) || [];
+  const weights = tokens.map(text => Math.max(.35, text.trim().length));
+  const unit = Math.max(500, end - start) / Math.max(1, weights.reduce((a, b) => a + b, 0));
+  let cursor = start;
+  return tokens.map((text, i) => {
+    const from = Math.floor(cursor);
+    cursor += unit * weights[i];
+    return { text, start: from, end: Math.max(from + 1, Math.floor(cursor)) };
+  });
+}
+
+// Validate the actual axes before trusting wordLevel. This is run once per
+// response, never from the animation loop. Keep estimates out of real tracks.
+export function timedLyrics(data) {
+  if (!Array.isArray(data?.lines)) throw new TypeError('歌词格式无效');
+  const raw = data.lines.slice(0, 2000).filter(row => row &&
+    typeof row.txt === 'string' && row.txt.trim() && Number.isFinite(row.t) && row.t >= 0);
+  const hasTimestamps = data.hasTimestamps !== false;
+  let rows = raw;
+  if (hasTimestamps) {
+    const seen = new Set();
+    rows = raw.slice().sort((a, b) => a.t - b.t).filter(row => {
+      const key = row.t + '\u0000' + row.txt;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+  const timed = hasTimestamps && !data.instrumental;
+  const lines = rows.map((row, i) => {
+    const text = String(row.txt).slice(0, 4000);
+    const line = { ...row, txt: text };
+    if (!timed) return { ...line, words: [] };
+    const start = row.t, next = rows[i + 1]?.t;
+    const end = next > start ? Math.min(next, start + 8000) : start + 5000;
+    const objects = axis(line.words, line, end, false);
+    const points = objects.length ? [] : axis(line.w, line, end, true);
+    return { ...line, words: objects.length ? objects : points };
+  });
+  // A line-wide token is not evidence of word-level timing. Keep estimates
+  // out of real verbatim tracks, but preserve them when the platform supplied them.
+  const real = lines.filter(row => !row.wSynth && row.words.length > 1).length;
+  const wordLevel = !!real && (!!data.wordLevel || real >= Math.max(2, Math.floor(lines.length / 2)));
+  if (wordLevel) {
+    for (const line of lines) {
+      if (!line.wSynth) continue;
+      line.words = [];
+      delete line.w;
+      delete line.wSynth;
+    }
+  }
+  return { ...data, wordLevel, lines };
 }
 
 export class SweepCursor {
