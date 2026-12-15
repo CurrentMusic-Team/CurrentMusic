@@ -23,6 +23,8 @@ function discardQualityProbe() {
 }
 
 const songTraffic = createSongTraffic(api.reportSongTraffic);
+const HEART_BATCH = 20;
+const heartEligible = song => { const id = String(song?.ncm_id || ''); return id.startsWith('kg:') || /^[1-9]\d*$/.test(id); };
 window.addEventListener('pagehide', () => {
   songTraffic.sample(audio);
   if (player._prefetch?.el) songTraffic.sample(player._prefetch.el);
@@ -586,14 +588,50 @@ export const player = {
   _heartMiss: 0,          // 连续取不到新曲目的次数（上游异常时不无脑续）
   _heartErr: '',
 
+  heartEligible(song = this.meta) { return heartEligible(song); },
+
   setHeartMode(on) {
     this.heartMode = !!on;
     try { localStorage.setItem('cm.heart', this.heartMode ? '1' : '0'); } catch { /* 忽略 */ }
-    if (this.heartMode) { this._heartMiss = 0; this._heartErr = ''; }
+    if (this.heartMode) {
+      this._heartMiss = 0; this._heartErr = '';
+      this.playMode = 'order';
+      try { localStorage.setItem('cm.playMode', 'order'); } catch { /* 忽略 */ }
+    }
     emit('state');
     return this.heartMode;
   },
   toggleHeartMode() { return this.setHeartMode(!this.heartMode); },
+
+  /** App 同款顺序：顺序→列表→单曲→随机→顺序并开启心动；心动开启时再点退出到顺序。 */
+  cyclePlayMode() {
+    if (this.heartMode) { this.setHeartMode(false); this.setPlayMode('order'); toast('顺序播放'); return 'order'; }
+    if (this.playMode === 'order') { this.setPlayMode('list'); toast('列表循环'); return 'list'; }
+    if (this.playMode === 'list') { this.setPlayMode('one'); toast('单曲循环'); return 'one'; }
+    if (this.playMode === 'one') { this.setPlayMode('shuffle'); toast('随机播放'); return 'shuffle'; }
+    this.setPlayMode('order');
+    if (heartEligible(this.meta)) {
+      this.setHeartMode(true); toast('心动模式已开启');
+      this.heartExtend(this.meta).then(n => { if (!n) toast(this._heartErr || '暂时没取到续播推荐'); });
+    } else toast('顺序播放');
+    return 'order';
+  },
+
+  choosePlayMode(mode) {
+    if (this.heartMode) this.setHeartMode(false);
+    this.setPlayMode(mode);
+  },
+
+  /** 长按 / 菜单入口：开关心动，开启时立即切到顺序并补一批（不再等队列见底）。 */
+  async toggleHeart() {
+    if (!this.heartMode && !heartEligible(this.meta)) { toast('当前来源不支持心动模式'); return false; }
+    const on = this.setHeartMode(!this.heartMode);
+    if (!on) { toast('心动模式已关闭'); return false; }
+    toast('心动模式已开启');
+    const n = await this.heartExtend(this.meta);
+    if (!n) toast(this._heartErr || '暂时没取到续播推荐');
+    return true;
+  },
 
   _heartPidCache: null,
 
@@ -608,8 +646,14 @@ export const player = {
     const st = await api.bindStatus();                 // 项目专用入口（T3 那条不泛化转发）
     const uid = ((st || {}).profile || {}).uid;
     if (!uid) throw new Error('需要先绑定网易云账号');
-    const d = await api.ncm('/user/playlist', { uid, limit: 200 });
-    const liked = (d.playlist || []).find(x => x && !x.subscribed && Number(x.specialType) === 5);
+    let offset = 0, liked = null;
+    do {
+      const d = await api.ncm('/user/playlist', { uid, limit: 200, offset });
+      const rows = d.playlist || [];
+      liked = rows.find(x => x && !x.subscribed && Number(x.specialType) === 5) || null;
+      offset += rows.length;
+      if (liked || !rows.length || !d.more) break;
+    } while (offset < 5000);
     if (!liked) throw new Error('没找到「我喜欢的音乐」（心动模式只支持这个歌单类型）');
     this._heartPidCache = liked.id;
     return liked.id;
@@ -619,7 +663,7 @@ export const player = {
    * 取一批心动推荐（已剔除队内已有曲目）。公开：播客页要展示同一份列表，
    * 复用这里才能避免「pid 解析」与「songInfo 解包」两处各错一遍。
    */
-  async heartList(seedId, count = 10) {
+  async heartList(seedId, count = HEART_BATCH) {
     if (String(seedId).startsWith('kg:')) {
       const excludeIds = this.queue.filter(isKugouSong).slice(-100).map(track => track.kugou_id);
       const result = await kugouRequest('roaming.songs', { seedId: seedId.slice(3), excludeIds, limit: count });
@@ -631,17 +675,24 @@ export const player = {
     // 直接对 data 调 ncmSongs 会全部映射成空（原实现取不到数据的第二个原因）。
     const raw = (d.data || []).map(x => (x && x.songInfo) ? x.songInfo : x);
     const have = new Set(this.queue.map(x => x && String(x.ncm_id)));
-    return ncmSongs(raw).filter(x => x && x.ncm_id && !have.has(String(x.ncm_id))).slice(0, count);
+    const seen = new Set();
+    return ncmSongs(raw).filter(x => {
+      const id = x && String(x.ncm_id || '');
+      if (!id || have.has(id) || seen.has(id)) return false;
+      seen.add(id); return true;
+    }).slice(0, count);
   },
 
   /** 心动模式：以 seed（默认当前曲目）为种子续一批到队尾，返回新增条数。 */
   async heartExtend(seed) {
     if (this._heartBusy) return 0;
-    const id = ((seed || this.meta) || {}).ncm_id;
+    const song = seed || this.meta;
+    if (!heartEligible(song)) return 0;
+    const id = song.ncm_id;
     if (!id) return 0;
     this._heartBusy = true;
     try {
-      const fresh = await this.heartList(id);
+      const fresh = await this.heartList(id, HEART_BATCH);
       if (!fresh.length) { this._heartMiss++; this._heartErr = '上游没有返回新的续播推荐'; return 0; }
       this.queue.push(...fresh);
       this._heartMiss = 0; this._heartErr = '';
@@ -658,7 +709,7 @@ export const player = {
 
   /** 队列快见底就提前续（异步补齐，不阻塞切歌）。 */
   _heartEnsure() {
-    if (!this.heartMode || this._heartBusy || isBilibiliSong(this.meta)) return;
+    if (!this.heartMode || this._heartBusy || !heartEligible(this.meta)) return;
     if (this._heartMiss >= 3) return;                 // 连续失败：停手，不给上游刷请求
     if (this.queue.length - this.index > 3) return;   // 还够听
     this.heartExtend(this.meta);
@@ -667,11 +718,12 @@ export const player = {
   /** 以某首歌为种子开播心动模式（歌曲详情页 / 发现页 / 私人 FM 都走这里）。 */
   async startHeart(seed) {
     if (!seed || !seed.ncm_id) { toast('这首没有可用的曲目 ID'); return false; }
+    if (!heartEligible(seed)) { toast('当前来源不支持心动模式'); return false; }
     this.setHeartMode(true);
     this._heartMiss = 0; this._heartErr = '';
     let fresh = [];
     try {
-      fresh = await this.heartList(seed.ncm_id, 12);
+      fresh = await this.heartList(seed.ncm_id, HEART_BATCH);
     } catch (e) {
       toast((e && e.message) || '心动模式取歌失败');
       this.playList([seed], 0);

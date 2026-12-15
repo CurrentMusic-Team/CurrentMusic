@@ -25,17 +25,17 @@
 ## 界面预览
 
 <p align="center">
-  <a href="docs/screenshots/readme-web-home.png"><img src="docs/screenshots/readme-web-home.png" width="300" alt="CurrentMusic Web 手机首页，显示一键开听、每日推荐与排行榜"></a>
-  <a href="docs/screenshots/readme-web-player.png"><img src="docs/screenshots/readme-web-player.png" width="300" alt="CurrentMusic Web 手机播放页，显示潮汐线封面、音频进度和播放控制"></a>
+  <a href="docs/screenshots/readme-web-home.png"><img src="docs/screenshots/readme-web-home.png" width="300" alt="CurrentMusic Web 手机首页，显示每日推荐、私人 FM、心动模式与底部导航"></a>
+  <a href="docs/screenshots/readme-web-player.png"><img src="docs/screenshots/readme-web-player.png" width="300" alt="CurrentMusic Web 手机播放页，显示《水星记》封面、Material You 动态取色和合并后的播放模式按钮"></a>
 </p>
 
-<p align="center"><sub>当前 Web 界面 · 演示曲库 · 点击图片查看原图</sub></p>
+<p align="center"><sub>当前 Web 界面 · 真实公开曲目《水星记》· 点击图片查看原图</sub></p>
 
 <details>
 <summary>查看桌面播放页</summary>
 
 <p align="center">
-  <a href="docs/screenshots/readme-web-desktop.png"><img src="docs/screenshots/readme-web-desktop.png" width="840" alt="CurrentMusic Web 桌面播放页，左侧为封面和播放控制，右侧为歌词"></a>
+  <a href="docs/screenshots/readme-web-desktop.png"><img src="docs/screenshots/readme-web-desktop.png" width="840" alt="CurrentMusic Web 桌面播放页，左侧为《水星记》封面和播放控制，右侧为逐字歌词"></a>
 </p>
 
 </details>
@@ -50,10 +50,10 @@
 | 功能 | 支持能力 |
 | --- | --- |
 | **发现音乐** | 分类搜索、按歌词搜歌、每日推荐、排行榜、私人漫游与心动模式。 |
-| **播放与歌词** | 音质选择、自动音源回退、逐字歌词与翻译、音质资料、副歌跳转及版本推荐。 |
+| **播放与歌词** | 音质选择、自动音源回退、逐字歌词与翻译、音质资料、副歌跳转及版本推荐；播放顺序与心动模式合并为一个按钮（点击切换顺序，长按开关心动）。 |
 | **整理曲库** | 自建歌单、红心、收藏、最近播放和听歌统计，支持绑定网易云。 |
 | **一起听与分享** | 房间内同步播放和管理队列，生成歌曲链接、方块或沉浸式分享图。 |
-| **外观与交互** | 深浅主题、封面取色、玻璃效果、迷你播放器，以及手机和平板、桌面的响应式布局。在「设置 → 外观 → 界面风格」可选用 Aimo 设计。 |
+| **外观与交互** | 深浅主题、Material You 封面动态取色、玻璃效果、迷你播放器，以及手机和平板、桌面的响应式布局。在「设置 → 外观 → 界面风格」可选用 Aimo 设计。 |
 | **账号与交流** | 通行密钥、两步验证、社区动态、聊天室和可选 AI 助手。 |
 
 ## 项目实现原理

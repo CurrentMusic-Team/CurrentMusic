@@ -6,6 +6,7 @@ import { mdui } from './md.js';
 import { api, auth, decorScale, settings } from './api.js';
 import { levelBadge } from './level-badges.js';
 import { layoutRect, layoutScale } from './tablet-scale.js';
+import { argbFromHex, Scheme } from '@material/material-color-utilities';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -295,23 +296,27 @@ export function setColorSchemeKey(key) {
   try { document.dispatchEvent(new CustomEvent('cm-colorscheme-mode', { detail: { key } })); } catch { /* 旧内核 */ }
 }
 
+function colorRoleTriplets(hex) {
+  const source = argbFromHex(hex);
+  const out = {};
+  for (const [mode, scheme] of [['light', Scheme.light(source).toJSON()], ['dark', Scheme.dark(source).toJSON()]]) {
+    for (const [name, argb] of Object.entries(scheme)) {
+      const kebab = name.replace(/[A-Z]/g, c => '-' + c.toLowerCase());
+      out[`--cm-m3-${kebab}-${mode}`] = [argb >> 16 & 255, argb >> 8 & 255, argb & 255].join(', ');
+    }
+  }
+  return out;
+}
+
 export function applyColorScheme(hex, pal) {
   if (!hex) return;
   try { mdui.setColorScheme(hex); } catch { /* 部分内核 */ }
-  const st = document.documentElement.style;
-  st.setProperty('--cm-primary', hex);
-  // 深色档 + 强调色：播放页背景、缓冲条底衬、进度条等若继续用写死色，
-  // 换封面时就只有零散几处跟着变，观感割裂——这几个变量把取色"覆盖"到它们。
-  if (pal) {
-    if (pal.deep) st.setProperty('--cm-primary-deep', pal.deep);
-    if (pal.dark) st.setProperty('--cm-primary-dark', pal.dark);
-    if (pal.accent) st.setProperty('--cm-accent', pal.accent);
-    if (pal.accentDeep) st.setProperty('--cm-accent-deep', pal.accentDeep);
-  } else {
-    // 从动态取色切到固定配色时不能沿用上一张封面的强调色。
-    st.setProperty('--cm-accent', hex);
-    st.setProperty('--cm-accent-deep', hex);
-  }
+  const root = document.documentElement;
+  const st = root.style;
+  const roles = colorRoleTriplets(hex);
+  for (const [name, value] of Object.entries(roles)) st.setProperty(name, value);
+  root.dataset.colorScheme = getColorSchemeKey() === 'dynamic' ? 'dynamic' : 'fixed';
+  for (const name of ['--cm-primary', '--cm-primary-deep', '--cm-primary-dark', '--cm-accent', '--cm-accent-deep']) st.removeProperty(name);
   try { document.dispatchEvent(new CustomEvent('cm-colorscheme', { detail: { primary: hex } })); } catch { /* 旧内核 */ }
 }
 

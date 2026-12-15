@@ -25,17 +25,17 @@ Word-by-word lyrics · Cloud playlists · Listening rooms
 ## Screenshots
 
 <p align="center">
-  <a href="docs/screenshots/readme-web-home.png"><img src="docs/screenshots/readme-web-home.png" width="300" alt="Mobile Web home with quick play, daily recommendations, and charts"></a>
-  <a href="docs/screenshots/readme-web-player.png"><img src="docs/screenshots/readme-web-player.png" width="300" alt="Mobile Web player with Tide Line artwork, progress, and playback controls"></a>
+  <a href="docs/screenshots/readme-web-home.png"><img src="docs/screenshots/readme-web-home.png" width="300" alt="Mobile Web home with daily recommendations, Personal FM, Heartbeat mode, and bottom navigation"></a>
+  <a href="docs/screenshots/readme-web-player.png"><img src="docs/screenshots/readme-web-player.png" width="300" alt="Mobile Web player with the Mercury Records artwork, Material You dynamic colors, and the merged play-mode button"></a>
 </p>
 
-<p align="center"><sub>Current Web interface with a demo library. Click an image for the full size.</sub></p>
+<p align="center"><sub>Current Web interface with an actual public track and lyrics. Click an image for the full size.</sub></p>
 
 <details>
 <summary>Desktop player</summary>
 
 <p align="center">
-  <a href="docs/screenshots/readme-web-desktop.png"><img src="docs/screenshots/readme-web-desktop.png" width="840" alt="Desktop Web player with artwork and controls on the left and lyrics on the right"></a>
+  <a href="docs/screenshots/readme-web-desktop.png"><img src="docs/screenshots/readme-web-desktop.png" width="840" alt="Desktop Web player with Mercury Records artwork and controls on the left and word-by-word lyrics on the right"></a>
 </p>
 
 </details>
@@ -50,10 +50,10 @@ Word-by-word lyrics · Cloud playlists · Listening rooms
 | Area | What you can do |
 | --- | --- |
 | **Discovery** | Search by category or lyrics, browse daily recommendations and charts, and use Personal FM and Heartbeat mode. |
-| **Playback and lyrics** | Select audio quality, use automatic source fallback, see word-by-word lyrics and translations, view quality details, jump to a chorus, and find other track versions. |
+| **Playback and lyrics** | Select audio quality, use automatic source fallback, see word-by-word lyrics and translations, view quality details, jump to a chorus, and find other track versions. One merged button switches playback order on tap and toggles Heartbeat mode on hold. |
 | **Library** | Manage CurrentMusic playlists, likes, favorites, recent plays, and listening stats. Link a NetEase account for its library. |
 | **Listening rooms and sharing** | Play in sync with a room, manage its queue, and generate track links and square or immersive share images. |
-| **Appearance and interaction** | Use light or dark themes, artwork colors, glass effects, and a mini player across phone, tablet, and desktop layouts. Select Aimo under **Settings → Appearance → Interface style**. |
+| **Appearance and interaction** | Use light or dark themes, Material You dynamic colors generated from the current artwork, glass effects, and a mini player across phone, tablet, and desktop layouts. Select Aimo under **Settings → Appearance → Interface style**. |
 | **Accounts and community** | Use passkeys, two-factor verification, community posts, public chat, and the optional AI assistant. |
 
 ## Architecture

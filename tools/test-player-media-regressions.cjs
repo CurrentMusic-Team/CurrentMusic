@@ -60,7 +60,7 @@ for (let i = 0; i < sampleRate * seconds; i++) pcm.writeInt16LE(Math.round(32767
     await page.locator('.cm-mini-inner').click(); await page.locator('#plGlow').waitFor({ state: 'visible' });
     await page.waitForFunction(() => glowDraws > 2);
     assert.equal(await page.locator('.pl-waveform').count(), 0);
-    assert.equal(await page.locator('.pl-ctrl .pl-caption').count(), 6);
+    assert.equal(await page.locator('.pl-ctrl .pl-caption').count(), 5);
     assert(await page.evaluate(() => {
       const canvas = document.getElementById('plGlow');
       return canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data[3] > 0;
