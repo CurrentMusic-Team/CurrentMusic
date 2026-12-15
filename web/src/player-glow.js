@@ -103,35 +103,37 @@ export function createPlayerGlow(canvas, wave) {
     last = undefined;
   }
 
-  function draw(frame) {
-    if (!options.enabled || !width || !height || reduced.matches || !wave.ready) return clear();
+  function draw(frame, playing) {
+    if (!options.enabled || !width || !height || reduced.matches) return clear();
+    if (!playing && !painted) return false;
     const bins = wave.bins, rate = wave.sampleRate;
     if (!envelope || envelope.bytes.length !== bins || envelope.rate !== rate) {
       envelope = new GlowEnvelope(bins, rate);
     }
     const e = envelope;
-    if (!wave.read(e.bytes)) return clear();
+    const input = playing && wave.ready && wave.read(e.bytes) ? wave : null;
     const dt = last == null ? 1 / 60 : Math.max(.001, Math.min(.05, (frame - last) / 1000));
     last = frame;
-    e.spectrum(wave, dt, options, backgroundSpeed());
+    e.spectrum(input, dt, options, backgroundSpeed(), playing);
+    if (!playing && e.settled) return clear();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     painted = true;
-    if (e.luma < .002 && e.vocal < .002) return;
+
 
     // OpenCT expresses radii in fractions of the shorter drawing edge.
     const unit = Math.min(width, height);
-    const { amplitude: amp, opacity } = options;
-    const active = opacity * e.active;
+    const amp = options.amplitude;
+    const active = options.opacity * e.active;
     ctx.save();
     ctx.translate(left + width * (options.x ?? .5), top + height * options.y);
     ctx.scale(unit, unit);
     paint(ctx, halo, .31 + amp * (e.loud * .24 + e.bass * .12 + e.beat * .20 + e.vocal * .12 + e.pulse * .20),
-      Math.min(.5, (.06 + e.luma * .38 + e.vocal * .23) * opacity));
+      Math.min(.5, (.06 + e.luma * .38 + e.vocal * .23) * active));
     const orbit = .025 + amp * (e.mid * .10 + e.beat * .06);
     ctx.save();
     ctx.translate(Math.cos(e.orbit * TAU) * orbit, Math.sin(e.orbit * TAU) * orbit);
     paint(ctx, body, .25 + amp * (e.loud * .18 + e.mid * .18 + e.beat * .10),
-      Math.min(.38, (.04 + e.luma * .22 + e.mid * .10) * opacity));
+      Math.min(.38, (.04 + e.luma * .22 + e.mid * .10) * active));
     ctx.restore();
 
     ctx.rotate(e.phase * TAU);
@@ -171,6 +173,7 @@ export function createPlayerGlow(canvas, wave) {
         Math.min(.40, Math.min(1, progress / .18) * fade * strength * .38 * active));
     }
     ctx.restore();
+    return true;
   }
 
   function update() {

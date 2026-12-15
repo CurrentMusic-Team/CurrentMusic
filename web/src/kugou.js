@@ -18,12 +18,12 @@ export function kugouQuality(value) {
   return KUGOU_QUALITIES.some(item => item.key === saved) ? saved : 'auto';
 }
 
-export async function kugouRequest(operation, body) {
+export async function kugouRequest(operation, body, signal) {
   const base = settings.base, token = auth.token;
   const needsAuth = /^(playback|library|history|roaming)\./.test(operation) || ['discover.recommendations', 'track.comment.add'].includes(operation);
   const response = await call(operation === 'capabilities' ? 'GET' : 'POST',
     operation === 'capabilities' ? '/kugou/capabilities' : '/kugou/v1/' + operation,
-    { base, body, auth: needsAuth, keepalive: operation === 'history.record', redirect: 'error' });
+    { base, body, signal, auth: needsAuth, keepalive: operation === 'history.record', redirect: 'error' });
   if (base !== settings.base || token !== auth.token) throw new Error('账号或服务器已切换，请重试');
   return response;
 }

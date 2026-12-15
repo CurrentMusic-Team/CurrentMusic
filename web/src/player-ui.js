@@ -1,7 +1,8 @@
 // 播放器 UI：底部迷你条 + 全屏播放页（封面/歌词/进度/音质/点赞/收藏/加入歌单）。
 import { allLibraryItems, libraryCall, libraryPreferences, platformLabels, trackRef, writePlaylist } from './library-v2.js';
 import { mdui } from './md.js';
-import { LyricsClock, lyricWords } from './lyric-timeline.js';
+import { findVerbatim } from './lyric-match.js';
+import { LyricsClock, lyricWords, timedLyrics } from './lyric-timeline.js';
 import { createLyricSweep } from './lyric-sweep.js';
 import { createPlayerGlow } from './player-glow.js';
 import { api, auth, settings } from './api.js';
@@ -103,7 +104,7 @@ function playerVisualsVisible() {
 }
 function syncPlayerVisuals() {
   const visible = playerVisualsVisible();
-  overlay()?.classList.toggle('pl-background-paused', !visible);
+  overlay()?.classList.toggle('pl-background-paused', !visible || !player.isPlaying());
   if (!visible) {
     stopVisuals();
     if (springRaf) { cancelAnimationFrame(springRaf); springRaf = 0; }
@@ -252,7 +253,7 @@ on('time', () => {
       fullProgress?.update();
     }
   }
-  if (!visualFrame) {
+  if (!visualFrame || !player.isPlaying()) {
     syncLyric();
     if (playerVisualsVisible()) paintSweep(player.posMs());
   }
@@ -278,12 +279,13 @@ function paintLyricSource() {
   const label = lyricRequest?.failed ? '歌词加载失败' : !data ? '正在查找歌词…'
     : data.instrumental ? '纯音乐' : !lyricLines.length ? '暂无歌词'
       : [source, timing].filter(Boolean).join(' · ');
-  if (status) status.textContent = label;
+  const origin = data?.crossMatched ? '跨源补全 · ' + label : label;
+  if (status) status.textContent = origin;
   if (badge) {
     badge.hidden = !showLyricSource || !lyricLines.length || !data;
-    const estimated = timing === '逐行' && estimatedKaraoke && lyricKaraoke &&
+    const estimated = timing === '逐行' && estimatedKaraoke && !data?.instrumental && data?.hasTimestamps !== false &&
       ['bi', 'orig', 'orig-roma'].includes(lyricMode);
-    badge.textContent = badge.hidden ? '' : estimated ? label + ' · 估算动画' : label;
+    badge.textContent = badge.hidden ? '' : estimated ? origin + ' · 估算动画' : origin;
   }
 }
 
@@ -301,7 +303,8 @@ async function loadLyric() {
   if (!id) return;
   const owner = lyricOwner();
   const key = JSON.stringify([settings.base, owner, id, autoLyrics]);
-  if (lyricRequest?.key === key && !lyricRequest.failed) {
+  if (lyricRequest?.key === key && !lyricRequest.failed &&
+      (!lyricRequest.retryAt || Date.now() < lyricRequest.retryAt)) {
     if (!document.getElementById('plLyric')?.hasChildNodes()) renderLyric();
     syncLyric(true);
     return;
@@ -314,19 +317,34 @@ async function loadLyric() {
   lyricRequest = request;
   renderLyric();
   pushDesktopLyric(-1, true);
+  const current = () => request === lyricRequest && request.base === settings.base &&
+    player.meta?.ncm_id === id && lyricOwner() === owner;
+  const manual = lyricPreference(id).data;
   let data;
   try {
-    data = lyricPreference(id).data || await (isQqSong(song)
-      ? qqRequest('/lyric', { query: { id: song.qq_mid } })
-      : isBilibiliSong(song) ? Promise.resolve({ lines: [] })
-        : isKugouSong(song) ? kugouRequest('track.lyrics', { id: song.kugou_id }) : api.lyric(id, autoLyrics));
-    if (!Array.isArray(data?.lines)) throw new Error('歌词格式无效');
+    const raw = manual || (isBilibiliSong(song) ? { lines: [] }
+      : isQqSong(song) ? await qqRequest('/lyric', { query: { id: song.qq_mid } })
+        : isKugouSong(song) ? await kugouRequest('track.lyrics', { id: song.kugou_id })
+        : await api.lyric(id, autoLyrics));
+    data = timedLyrics(raw);
   } catch {
     request.failed = true;
-    data = undefined;
   }
-  if (request !== lyricRequest || request.base !== settings.base || lyricOwner() !== owner || player.meta?.ncm_id !== id) return;
+  if (!current()) return;
   request.data = data;
+  updateLyricRows();
+
+  // A slow alternate catalogue must not delay the first visible lyrics, nor
+  // overwrite a manual import, a different account or a later song selection.
+  if (!autoLyrics || manual || isBilibiliSong(song) || data?.instrumental || data?.wordLevel) return;
+  const better = await findVerbatim(song, data || { lines: [] }, current);
+  if (!current()) return;
+  if (!better) {
+    request.retryAt = Date.now() + 120000;
+    return;
+  }
+  request.data = better;
+  request.failed = false;
   updateLyricRows();
 }
 
@@ -346,14 +364,14 @@ const LYRIC_MODES = [
   { key: 'roma', label: '罗马音' },
   { key: 'orig-roma', label: '原文+罗马' },
 ];
-let lyricMode = localStorage.getItem('cm.lyricMode') || 'bi';
+let lyricMode = LYRIC_MODES.find(mode => mode.key === localStorage.getItem('cm.lyricMode'))?.key || 'bi';
 
 function lineParts(l) {
   const mode = lyricMode;
   let main = l.txt, sub = '';
   if (mode === 'trans') main = l.trans || l.txt;
   else if (mode === 'roma') main = l.roma || l.txt;
-  else if (mode === 'bi') sub = l.trans || '';
+  else if (mode === 'bi') sub = l.trans || l.roma || '';
   else if (mode === 'orig-roma') sub = l.roma || '';
   return { main: main || l.txt, sub };
 }
@@ -635,30 +653,39 @@ function selectSweep(row, index) {
   currentText = row?.querySelector('.lyr, .lp-lyric__text');
   const line = lyricLines[index];
   const original = lyricMode === 'bi' || lyricMode === 'orig' || lyricMode === 'orig-roma';
-  currentWords = lyricKaraoke && original && line && currentText?.textContent === line.txt &&
-    (estimatedKaraoke || !line.wSynth)
-    ? lyricWords(line, lyricLines[index + 1]?.t, estimatedKaraoke)
-    : [];
+  currentWords = [];
+  const data = lyricRequest?.data;
+  if (!original || !line || currentText?.textContent !== line.txt ||
+      data?.instrumental || data?.hasTimestamps === false) return;
+  if (line.words?.length && !line.wSynth) {
+    if (lyricKaraoke) currentWords = line.words;
+  } else if (estimatedKaraoke && !data?.wordLevel) {
+    currentWords = lyricWords(line, lyricLines[index + 1]?.t, true);
+  }
 }
 
 function paintSweep(time) {
   if (!currentWords.length || !currentText?.isConnected) return;
-  if (window.innerWidth >= 600 || playerView === 'lyric' || isSoaringBirdTheme() ||
-      currentText.closest('.pl-body')?.classList.contains('is-swiping')) {
-    sweep.paint(currentText, currentWords, time);
-  }
+  // Compact themes can show lyrics even on the cover page.
+  if (playerView === 'cover' && window.innerWidth < 600 && !isSoaringBirdTheme() &&
+      document.documentElement.dataset.uiPreset !== 'mplus' &&
+      !currentText.closest('.pl-body')?.classList.contains('is-swiping')) return;
+  sweep.paint(currentText, currentWords, time);
 }
 
 function drawVisuals(frame) {
   visualFrame = 0;
-  if (!playerVisualsVisible() || !player.isPlaying()) return;
-  if (lyricLines.length) {
+  if (!playerVisualsVisible()) return;
+  const playing = player.isPlaying();
+  if (playing && lyricLines.length) {
     const time = lyricClock.read(frame, readPosition, player.audio?.playbackRate || 1);
     syncLyric(false, time);
     paintSweep(time);
   }
-  glow?.draw(frame);
-  visualFrame = requestAnimationFrame(drawVisuals);
+  // Freeze the word cursor on pause, but let OpenCT's release and existing
+  // waves finish. Only a hidden/closed player should clear immediately.
+  const animating = glow?.draw(frame, playing);
+  if (playing || animating) visualFrame = requestAnimationFrame(drawVisuals);
 }
 
 function startVisuals() {
@@ -1051,7 +1078,7 @@ async function openFull() {
   // 翱翔鸟Music 使用独立的 Apple Music 歌词页布局。
   const sb = isSoaringBirdTheme();
   const backdrop = `<div class="pl-background" id="plBg" aria-hidden="true"><div class="pl-ambient"></div><canvas class="pl-glow" id="plGlow"></canvas></div>`;
-  ov.classList.toggle('pl-background-paused', !playerVisualsVisible());
+  ov.classList.toggle('pl-background-paused', !playerVisualsVisible() || !player.isPlaying());
   const qualityNow = visibleQuality();
   const modeNow = PLAY_MODES.find(x => x.key === player.playMode);
   const plAi = `<span class="pl-ai-btn" id="plAskAi" title="问 CurrentMusicAI"><span class="pl-ai-ava">${playerIcon('sparkles')}</span><b>问AI</b></span>`;
@@ -1583,8 +1610,8 @@ function openMoreDrawer() {
           <section class="cm-more-card">
             <div class="cm-more-h">${playerIcon('sparkles')}播放增强</div>
             <div class="cm-more-row">
-              <div><div class="cm-more-t">逐字歌词</div><div class="cm-more-s">随逐字时间轴点亮歌词</div></div>
-              <mdui-switch id="mKara" ${lyricKaraoke ? 'checked' : ''}></mdui-switch>
+              <div><div class="cm-more-t">逐字歌词</div><div class="cm-more-s">原文、双语或原文加罗马音模式下，按真实词轴点亮原文</div></div>
+              <mdui-switch id="mKara" aria-label="逐字歌词" ${lyricKaraoke ? 'checked' : ''}></mdui-switch>
             </div>
             <div class="cm-more-row">
               <div class="cm-more-t">逐行歌词估算逐字</div>
@@ -2029,9 +2056,10 @@ on('song', () => {
 });
 on('state', () => {
   setSongLoading(player.playPending ? player.meta?.ncm_id : null);
+  overlay()?.classList.toggle('pl-background-paused', !playerVisualsVisible() || !player.isPlaying());
   if (player.isPlaying()) startVisuals();
   else {
-    stopVisuals();
+    lyricClock.reset();
     syncLyric();
     paintSweep(player.posMs());
   }

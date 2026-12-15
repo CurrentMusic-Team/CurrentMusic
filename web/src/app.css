@@ -1054,7 +1054,10 @@ h2 .cm-ncmbadge { position: static; vertical-align: 4px; background: var(--cm-pr
   #playerOverlay .pl-ctrl .pl-btn { min-height: 38px; padding: 2px 0; }
   #playerOverlay .pl-caption { font-size: 10px; margin-top: 2px; }
 }
-.pl-lyric-line .lyr { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pl-lyric-line .lyr {
+  white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 700; line-height: 1.44;
+}
+.pl-lyric-line .lyr + .pl-lyric-trans { margin-top: 5px; line-height: 1.4; }
 .pl-seek-times { display: flex; justify-content: space-between; font-size: calc(11px * var(--cm-fs, 1));
   font-variant-numeric: tabular-nums; line-height: 1.2; color: rgba(255,255,255,.65); }
 .pl-seekbar { --playback-progress: 0%; --pl-seek-thickness: 5px; --pl-seek-active-thickness: 8px;
@@ -1148,24 +1151,11 @@ h2 .cm-ncmbadge { position: static; vertical-align: 4px; background: var(--cm-pr
 /* --depth 由 JS 弹簧滚动时按距中心距离写入（0.30 远 → 0.68 近），
  * .cur 行由 CSS 强制覆盖为 1（满亮），产生"聚焦"层次 */
 .pl-lyric-line {
-  opacity: var(--depth, .55);
+  opacity: var(--depth, .55); padding-block: 9px;
   cursor: pointer;
   transition: opacity .3s ease, transform .42s cubic-bezier(.22, 1, .36, 1);
 }
-.pl-lyric-line.cur {
-  opacity: 1;
-  transform: scale(1.028);
-  /* 当前行柔和辉光（呼吸感由动画驱动，替代静态 text-shadow） */
-  animation: curGlow 3.2s ease-in-out infinite;
-}
-@keyframes curGlow {
-  0%, 100% { text-shadow: 0 0 0 rgba(255,255,255,0); }
-  50%      { text-shadow: 0 0 10px rgba(255,255,255,.14); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .pl-lyric-line.cur { animation: none; }
-}
-
+.pl-lyric-line.cur { opacity: 1; transform: scale(1.028); }
 /* 歌词容器必须 position:relative：滚动定位用行元素相对此容器的 offsetTop 计算 */
 .pl-lyric {
   position: relative; flex: 1; min-height: 0; width: 100%; overflow-y: auto;

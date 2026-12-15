@@ -43,7 +43,7 @@ function measureWords(el, words) {
 
 function maskLayer(group, single) {
   const { left, top, right, bottom, rtl, segments } = group;
-  const fade = Math.min((bottom - top) * .28, (right - left) / 2);
+  const fade = Math.min((bottom - top) * .22, (right - left) / 2);
   const cursor = new SweepCursor(segments, fade);
   const origin = single ? 0 : left;
   const position = single ? '' : ' ' + left + 'px ' + top + 'px / ' +

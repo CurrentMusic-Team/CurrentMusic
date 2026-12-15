@@ -575,7 +575,7 @@ export const api = {
     { body: replyTo ? { content, replyTo } : { content }, auth: true }),
   postCommentDelete: (cid) => call('DELETE', `/posts/comments/${cid}`, { auth: true }),
   songDetail: (ids) => call('GET', `/ncm/song/detail?ids=${ids.slice(0, 100).join(',')}`),
-  lyric: (ncmId, auto = false) => call('GET', `/ncm/lyric?id=${encodeURIComponent(ncmId)}${auto ? '&strategy=auto' : ''}`),
+  lyric: (ncmId, auto = false, signal) => call('GET', `/ncm/lyric?id=${encodeURIComponent(ncmId)}${auto ? '&strategy=auto' : ''}`, { signal }),
   commentCount: (ncmId) => call('GET', `/ncm/comment-count?id=${ncmId}`),
   ncmPlaylist: (pid) => call('GET', `/ncm/playlist?id=${pid}`),
   daily: () => call('GET', '/daily', { auth: true }),
