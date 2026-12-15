@@ -1775,7 +1775,8 @@ export function openQueue() {
     const cur = diag.querySelector('.cm-queue-item.cur');
     if (!body || !cur) return;
     const br = body.getBoundingClientRect(), cr = cur.getBoundingClientRect();
-    body.scrollTop = Math.max(0, body.scrollTop + cr.top - br.top - (br.height - cr.height) / 2);
+    const target = Math.max(0, body.scrollTop + cr.top - br.top - (br.height - cr.height) / 2);
+    try { body.scrollTo({ top: target, behavior: 'instant' }); } catch { body.scrollTop = target; }
   };
   const centerSoon = () => requestAnimationFrame(() => requestAnimationFrame(centerCurrent));
   diag.addEventListener('opened', centerSoon);
