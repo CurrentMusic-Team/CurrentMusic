@@ -1,6 +1,7 @@
 // node tools/test-player-timing.mjs (Node 22)
 import assert from 'node:assert/strict';
 import { LyricsClock, SweepCursor, groupSweeps, lyricWords } from '../web/src/lyric-timeline.js';
+import { GLOW_DEFAULTS } from '../web/src/glow-preferences.js';
 import { GlowEnvelope } from '../web/src/glow-envelope.js';
 
 const clock = new LyricsClock();
@@ -52,6 +53,14 @@ for (const rate of [44100, 48000, 96000]) {
   for (let frame = 0; frame < 12; frame++) e.spectrum(wave, 1 / 60);
   assert(e.luma > .02 && e.vocal > 0 && e.beat > 0);
   for (let i = 0; i < 48; i++) assert(Number.isFinite(e.radius(i)));
+  assert(e.waves.some(w => w.progress > 0));
+  assert(Math.abs(e.radius(8) - (.30 + (e.radius(8, 1) - .30) / 2)) < 1e-8);
+  const instrumental = new GlowEnvelope(1024, rate);
+  instrumental.bytes.set(e.bytes);
+  const options = { ...GLOW_DEFAULTS, vocalBoost: 0 };
+  for (let frame = 0; frame < 12; frame++) instrumental.spectrum(wave, 1 / 60, options, 2);
+  assert.equal(instrumental.vocal, 0);
+  assert.equal(instrumental.phase, e.phase * 2);
   e.bytes.fill(0);
   for (let frame = 0; frame < 120; frame++) e.spectrum(wave, 1 / 60);
   assert(e.luma < .002 && e.vocal < .002 && e.pulse < .002);

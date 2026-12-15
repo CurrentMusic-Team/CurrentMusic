@@ -2118,7 +2118,7 @@ html[data-ui-preset="aimo"] .pl-lyric-line.cur {
 html[data-ui-preset="aimo"] .pl-lyric-trans {
   color: var(--aimo-text-secondary) !important;
   font-family: var(--aimo-font-sans);
-  font-size: calc(14px * var(--cm-fs, 1));
+  font-size: calc(var(--pl-fs, 19px) - 3px);
   font-weight: 400;
   opacity: 0.85 !important;
   margin-top: 4px;
