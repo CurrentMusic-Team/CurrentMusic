@@ -154,6 +154,14 @@ const assert = require('node:assert/strict');
       const el = document.querySelector('#plLyric .pl-lyric-line.cur .lyr');
       return (el?.style.maskImage || el?.style.webkitMaskImage || '').includes('linear-gradient');
     });
+    const wkMask = await wkPage.evaluate(() => {
+      const el = document.querySelector('#plLyric .pl-lyric-line.cur .lyr');
+      const computed = getComputedStyle(el);
+      return { inline: el.style.maskImage || el.style.webkitMaskImage || '',
+        computed: computed.maskImage || computed.webkitMaskImage || '' };
+    });
+    assert(wkMask.inline.includes('linear-gradient'));
+    assert(wkMask.computed.includes('linear-gradient'));
     assert.deepEqual(wkErrors, []);
     await wkContext.close();
 
