@@ -225,7 +225,7 @@ def _validate_normalized(payload, meta, allow_line=False):
             words = []
         if w:
             line["w"] = w
-            if len(w) >= 2 and not raw.get("wSynth") and w[0][0] < w[-1][0]:
+            if not raw.get("wSynth") and has_word_timing(line["txt"], w):
                 word_lines += 1
         if words:
             line["words"] = words
@@ -321,7 +321,8 @@ def normalize_provider_lyrics(payload, meta, allow_line=False):
             ]
             if len(words) >= 2:
                 line["w"] = [[s, tx] for s, _, tx in words]
-                word_lines += 1
+                if has_word_timing(line["txt"], line["w"]):
+                    word_lines += 1
         lines.append(line)
 
     if len(lines) < 2:
@@ -401,6 +402,14 @@ _LATIN_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ]")
 _CREDIT_HINT = re.compile(
     r"^\s*(?:作词|作詞|作曲|编曲|編曲|制作人|製作人|监制|監制|录音|錄音|混音|母带|母帶|"
     r"和声|和聲|配唱|出品|演唱|原唱|翻唱)\s*[:：]", re.I)
+
+
+def has_word_timing(text, words):
+    """At least two distinct lyric onsets, ignoring credits and blank tokens."""
+    if not text.strip() or _CREDIT_HINT.match(text):
+        return False
+    starts = [t for t, token in words if token.strip()]
+    return len(starts) >= 2 and starts[0] < starts[-1]
 
 
 def _script_kind(text):
@@ -694,8 +703,12 @@ def fetch(meta, allow_line=False, timeout=None, *, auto_base=None):
 def cache_ttl(result, *, auto=False):
     """只拿到网易云 LRC/估算轴时缩短缓存，给 LDDC 后续补词留出重试窗口。"""
     source = str((result or {}).get("source") or "")
-    if auto and enabled() and source != "ncm:inst" and (source != "lddc:qm" or not result.get("wordLevel")):
-        return max(600, SYNTH_RETRY_TTL)
+    if auto and enabled() and source != "ncm:inst":
+        # A timeout or a line-only match must not pin clients to estimates.
+        if not (result or {}).get("wordLevel"):
+            return 120
+        if source != "lddc:qm":
+            return max(600, SYNTH_RETRY_TTL)
     if (result or {}).get("isYrc") or source.startswith("lddc:") or source == "ncm:inst" or not enabled():
         return 7 * 86400
     return max(600, SYNTH_RETRY_TTL)

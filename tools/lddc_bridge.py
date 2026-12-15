@@ -24,6 +24,7 @@ import signal
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -268,6 +269,57 @@ def _try_source(src, meta, allow_line, deadline, reference=None):
     return fallback
 
 
+# A slow provider may outlive an HTTP request. Bound running and queued work
+# together, including requests abandoned after a higher-priority match.
+_workers = ThreadPoolExecutor(max_workers=16, thread_name_prefix="lyric-source")
+_capacity = threading.BoundedSemaphore(16)
+
+
+def _submit_source(src, meta, allow_line, deadline, reference):
+    if not _capacity.acquire(blocking=False):
+        return None
+    try:
+        job = _workers.submit(_try_source, src, meta, allow_line, deadline, reference)
+    except RuntimeError:  # service shutting down
+        _capacity.release()
+        return None
+    job.add_done_callback(lambda _: _capacity.release())
+    return job
+
+
+def _auto_lookup(sources, meta, allow_line, deadline, reference):
+    """Search concurrently but rank by verified timing, then provider order."""
+    jobs = []
+    for name in dict.fromkeys(sources):
+        src = _source(name)
+        if src is not None:
+            job = _submit_source(src, meta, allow_line, deadline, reference)
+            if job is not None:
+                jobs.append((name, job))
+
+    fallback = None
+    try:
+        for name, job in jobs:
+            # All jobs share one wall-clock deadline. Even after a timeout,
+            # inspect results already returned by lower-priority providers.
+            if not job.done():
+                wait([job], timeout=max(0, deadline - time.monotonic()))
+            if not job.done() or job.cancelled():
+                continue
+            try:
+                candidate = job.result()
+            except Exception as exc:  # isolate failure to this provider
+                log.warning("%s 自动取词失败：%s", name, type(exc).__name__)
+                continue
+            if candidate and candidate["wordLevel"]:
+                return candidate
+            fallback = fallback or candidate
+        return fallback
+    finally:
+        for _, job in jobs:
+            job.cancel()
+
+
 def lookup(body):
     title = str(body.get("title") or "").strip()[:200]
     artists = body.get("artists") or []
@@ -319,21 +371,19 @@ def lookup(body):
         sources = ("QM",) + tuple(name for name in sources if name != "QM" and not qq_only)
     elif qq_only:
         sources = ()
-    result = fallback = None
-    for name in sources:
-        if time.monotonic() >= deadline:
-            break
-        src = _source(name)
-        if not src:
-            continue
-        source_deadline = min(deadline, time.monotonic() + 3.5) if auto and name == "QM" and not qq_only else deadline
-        candidate = _try_source(src, meta, allow_line, source_deadline, reference)
-        if candidate and (not auto or candidate["wordLevel"]):
-            result = candidate
-            break
-        fallback = fallback or candidate
+    if auto:
+        result = _auto_lookup(sources, meta, allow_line, deadline, reference)
+    else:
+        result = None
+        for name in sources:
+            if time.monotonic() >= deadline:
+                break
+            src = _source(name)
+            if src is not None:
+                result = _try_source(src, meta, allow_line, deadline)
+                if result:
+                    break
 
-    result = result or fallback
     if not result:
         return {"ok": True, "found": False}
     result["ok"] = True

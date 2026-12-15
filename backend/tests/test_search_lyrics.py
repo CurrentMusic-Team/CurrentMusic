@@ -247,3 +247,26 @@ class LyricSearchRouteTests(unittest.TestCase):
         self.assertEqual(result['source'], 'ncm:lrc')
         self.assertFalse(result['wordLevel'])
         self.assertTrue(all('w' not in line and 'words' not in line for line in result['lines']))
+
+    def test_auto_lyric_does_not_treat_a_timed_credit_as_yrc(self):
+        upstream = document('[00:01.000]甲乙\n[00:02.000]丙丁')
+        upstream['yrc'] = {'lyric': '[0,900](0,400,0)作词：(400,400,0)某人\n'
+                                    '[1000,800](1000,800,0)甲乙\n[2000,800](2000,800,0)丙丁'}
+        kg = {'source': 'lddc:kg', 'wordLevel': True, 'lines': [
+            {'t': 1000, 'txt': '甲乙', 'w': [[1000, '甲'], [1400, '乙']]},
+            {'t': 2000, 'txt': '丙丁', 'w': [[2000, '丙'], [2400, '丁']]},
+        ]}
+        cm_db.cache_set('lyric:auto-v1:1', json.dumps({'source': 'ncm:lrc', 'wordLevel': False}), 600)
+        with (mock.patch.object(cm_ncm, 'call', return_value=upstream),
+              mock.patch.object(cm_ncm, 'song_detail', return_value=[{'ncm_id': 1}]),
+              mock.patch.object(cm_ncm.cm_lddc, 'enabled', return_value=True),
+              mock.patch.object(cm_ncm.cm_lddc, 'fetch', return_value=kg) as fetch):
+            status, result = self.call('GET', '/ncm/lyric?id=1&strategy=auto')
+            self.assertFalse(fetch.call_args.kwargs['auto_base']['wordLevel'])
+            self.assertEqual(status, 200)
+            self.assertEqual(result['source'], 'lddc:kg')
+            self.assertTrue(result['wordLevel'])
+            self.assertEqual(result['lines'][0]['w'], kg['lines'][0]['w'])
+            self.assertFalse(any(line.get('wSynth') for line in result['lines']))
+            self.assertEqual(cm_ncm.cm_lddc.cache_ttl({'source': 'ncm:lrc'}, auto=True), 120)
+            self.assertEqual(cm_ncm.cm_lddc.cache_ttl({'source': 'lddc:kg', 'wordLevel': False}, auto=True), 120)
