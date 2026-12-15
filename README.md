@@ -26,10 +26,10 @@
 
 <p align="center">
   <a href="docs/screenshots/readme-web-home.png"><img src="docs/screenshots/readme-web-home.png" width="300" alt="CurrentMusic Web 手机首页，显示每日推荐、私人 FM、心动模式与底部导航"></a>
-  <a href="docs/screenshots/readme-web-player.png"><img src="docs/screenshots/readme-web-player.png" width="300" alt="CurrentMusic Web 手机播放页，显示《水星记》封面、Material You 动态取色和合并后的播放模式按钮"></a>
+  <a href="docs/screenshots/readme-web-player.png"><img src="docs/screenshots/readme-web-player.png" width="300" alt="CurrentMusic Web 手机播放页，显示《水星记》封面、Material You 动态配色和播放控制"></a>
 </p>
 
-<p align="center"><sub>当前 Web 界面 · 真实公开曲目《水星记》· 点击图片查看原图</sub></p>
+<p align="center"><sub>当前 Web 界面 · 以公开曲目《水星记》为例 · 点击图片查看原图</sub></p>
 
 <details>
 <summary>查看桌面播放页</summary>
@@ -42,19 +42,19 @@
 
 ## 开始使用
 
-- **Web 播放器**可直接在浏览器打开。登录 CurrentMusic 后，可以播放歌曲并同步红心、收藏、歌单和搜索历史。按需绑定网易云账号，即可使用对应的歌单和推荐。
+- **Web 播放器**可在浏览器中直接打开。登录 CurrentMusic 后，可播放歌曲并同步红心、收藏、歌单和搜索历史；按需绑定网易云账号后，可使用对应的歌单和推荐。
 - **CurrentMusicX** 是社区维护的原生 Android 客户端。安装、兼容性和功能说明见其仓库。
 
 ## 功能一览
 
 | 功能 | 支持能力 |
 | --- | --- |
-| **发现音乐** | 分类搜索、按歌词搜歌、每日推荐、排行榜、私人漫游与心动模式。 |
-| **播放与歌词** | 音质选择、自动音源回退、逐字歌词与翻译、音质资料、副歌跳转及版本推荐；播放顺序与心动模式合并为一个按钮（点击切换顺序，长按开关心动）。 |
-| **整理曲库** | 自建歌单、红心、收藏、最近播放和听歌统计，支持绑定网易云。 |
-| **一起听与分享** | 房间内同步播放和管理队列，生成歌曲链接、方块或沉浸式分享图。 |
-| **外观与交互** | 深浅主题、Material You 封面动态取色、玻璃效果、迷你播放器，以及手机和平板、桌面的响应式布局。在「设置 → 外观 → 界面风格」可选用 Aimo 设计。 |
-| **账号与交流** | 通行密钥、两步验证、社区动态、聊天室和可选 AI 助手。 |
+| **发现音乐** | 按分类或歌词搜索，浏览每日推荐和排行榜，使用私人漫游与心动模式。 |
+| **播放与歌词** | 选择音质、自动回退音源，查看逐字歌词、翻译与音质资料，跳转副歌或查找同一歌曲的其他版本。播放顺序与心动模式共用一个按钮：点击切换顺序，长按切换心动模式。 |
+| **整理曲库** | 管理自建歌单、红心、收藏、最近播放和听歌统计，也可绑定网易云账号。 |
+| **一起听与分享** | 在听歌房间内同步播放、管理队列，生成歌曲链接、方形或沉浸式分享图。 |
+| **外观与交互** | 提供深浅主题、根据当前封面生成的 Material You 动态配色、玻璃效果与迷你播放器，并适配手机、平板和桌面。可在「设置 → 外观 → 界面风格」中启用 Aimo 设计。 |
+| **账号与交流** | 支持通行密钥、两步验证、社区动态、聊天室与可选的 AI 助手。 |
 
 ## 项目实现原理
 
@@ -166,7 +166,7 @@ npm --prefix api-docs run publish
 
 ## 参与贡献
 
-欢迎通过 Issue 反馈问题或提交 PR。提交前按改动范围运行构建与回归检查。后端测试使用临时数据库和数据目录。 [反馈问题](https://github.com/CurrentMusic-Team/CurrentMusic/issues) · [贡献指南](CONTRIBUTING.md) · [更新日志](CHANGELOG.md)
+欢迎通过 Issue 反馈问题或提交 PR。提交前按改动范围运行构建与回归检查。后端测试使用临时数据库和数据目录。[反馈问题](https://github.com/CurrentMusic-Team/CurrentMusic/issues) · [贡献指南](CONTRIBUTING.md) · [更新日志](CHANGELOG.md)
 
 <details>
 <summary>常用验证命令</summary>
