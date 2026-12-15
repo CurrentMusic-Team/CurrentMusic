@@ -92,7 +92,7 @@ const assert = require('node:assert/strict');
     await page.waitForFunction(() => {
       const d = document.querySelector('mdui-dialog[open]'); const b = d?.shadowRoot?.querySelector('[part=body]'), c = d?.querySelector('.cm-queue-item.cur');
       if (!b || !c) return false; const br = b.getBoundingClientRect(), cr = c.getBoundingClientRect();
-      return Math.abs((cr.top + cr.bottom) / 2 - (br.top + br.bottom) / 2) < 50;
+      return Math.abs((cr.top + cr.bottom) / 2 - (br.top + br.bottom) / 2) < 8;
     }).catch(() => {});
     const q = await page.evaluate(() => {
       const d = document.querySelector('mdui-dialog[open]');

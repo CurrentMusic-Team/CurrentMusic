@@ -2146,7 +2146,8 @@ export function openQueue() {
     const cur = list.querySelector('.cm-queue-item.cur');
     if (!body || !cur || !cur.isConnected) return;
     const br = body.getBoundingClientRect(), cr = cur.getBoundingClientRect();
-    body.scrollTop = Math.max(0, body.scrollTop + cr.top - br.top - (br.height - cr.height) / 2);
+    const target = Math.max(0, body.scrollTop + cr.top - br.top - (br.height - cr.height) / 2);
+    try { body.scrollTo({ top: target, behavior: 'instant' }); } catch { body.scrollTop = target; }
   };
   const action = (key, icon, label, disabled = false) =>
     `<button type="button" class="cm-queue-action" data-queue-action="${key}" aria-label="${label}" title="${label}" ${disabled ? 'disabled' : ''}>${playerIcon(icon)}</button>`;
