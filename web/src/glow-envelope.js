@@ -111,11 +111,14 @@ export class GlowEnvelope {
     this.loud = this.bass = this.luma = this.vocal = 0;
   }
 
-  spectrum(wave, dt, options = GLOW_DEFAULTS, speed = 1) {
+  spectrum(wave, dt, options = GLOW_DEFAULTS, speed = 1, playing = true) {
+    // A paused analyser can retain its last FFT indefinitely. Feed silence
+    // through the release filters without inserting silence into vocal history.
+    if (!wave) this.bytes.fill(0);
     const { sensitivity, vocalBoost } = options;
     const gain = .55 + sensitivity * 1.15;
     const { bytes, mag, edges, filtered, baseline, bands, fall, polar } = this;
-    if (this.minDb !== wave.minDb || this.maxDb !== wave.maxDb) {
+    if (wave && (this.minDb !== wave.minDb || this.maxDb !== wave.maxDb)) {
       this.minDb = wave.minDb;
       this.maxDb = wave.maxDb;
       const step = (this.maxDb - this.minDb) / 255;
@@ -130,7 +133,7 @@ export class GlowEnvelope {
       power += m * m;
     }
     const rms = Math.sqrt(power / 3.454);
-    this.vocal = approach(this.vocal, clamp(this.foreground.analyze(mag, dt) * vocalBoost * (1.25 + sensitivity * .85)), dt, 28, 9);
+    this.vocal = approach(this.vocal, clamp((wave ? this.foreground.analyze(mag, dt) : 0) * vocalBoost * (1.25 + sensitivity * .85)), dt, 28, 9);
     let flux = 0;
     for (let b = 0; b < 12; b++) {
       let peak = 0;
@@ -140,7 +143,7 @@ export class GlowEnvelope {
       const f = filtered[b] = approach(prev, clamp((db + 50) / 44) ** 1.38, dt, 22);
       flux += Math.max(0, f - prev) * (b <= 2 ? .62 : b <= 7 ? .26 : 0);
       baseline[b] = approach(baseline[b], f, dt, 1, 2.2);
-      const target = clamp(f * (.38 - .10 * sensitivity) + Math.max(0, f - baseline[b] * .74) * 1.20 * gain) ** 1.12;
+      const target = !wave ? 0 : clamp(f * (.38 - .10 * sensitivity) + Math.max(0, f - baseline[b] * .74) * 1.20 * gain) ** 1.12;
       if (target >= bands[b]) {
         bands[b] = approach(bands[b], target, dt, 26);
         fall[b] = 0;
@@ -159,12 +162,12 @@ export class GlowEnvelope {
     const high = (polar[7] + polar[8] + polar[9] + polar[10] + polar[11]) / 5;
     this.mid = approach(this.mid, mid, dt, 22, 6.5 + sensitivity * 2);
     this.high = approach(this.high, high, dt, 24, 7 + sensitivity * 2);
-    this.advance(dt, bass, loud, flux, sensitivity, gain, speed);
+    this.advance(dt, wave ? bass : 0, loud, flux, sensitivity, gain, speed, playing, !!wave);
   }
 
   // OpenCT motion rate .8. Beat is a critically
   // damped spring. Closely spaced accents and louder passages drive the ring.
-  advance(dt, bass, loud, flux, sensitivity, gain, speed) {
+  advance(dt, bass, loud, flux, sensitivity, gain, speed, playing, hasAudio) {
     const subRise = Math.max(0, bass - this.avgBass * .92);
     const rise = Math.max(0, loud - this.avgLoud * .92);
     this.avgBass = approach(this.avgBass, bass, dt, 3.8);
@@ -183,9 +186,9 @@ export class GlowEnvelope {
       this.velocity -= omega * (omega * this.beat + 2 * this.velocity) * dt / 2;
       this.beat = clamp(this.beat + this.velocity * dt / 2);
     }
-    this.loud = approach(this.loud, clamp(loud * (.50 - .12 * sensitivity) + rise * 1.9 * gain + this.beat * .32), dt, 24, 7 + sensitivity * 2.5);
-    this.bass = approach(this.bass, clamp(bass * (.45 - .10 * sensitivity) + subRise * 2 * gain + this.beat * .30), dt, 28, 7.5 + sensitivity * 2.5);
-    this.luma = approach(this.luma, loud * .46 + this.loud * .34 + this.beat * .22, dt, 9.5, 3.8);
+    this.loud = approach(this.loud, !hasAudio ? 0 : clamp(loud * (.50 - .12 * sensitivity) + rise * 1.9 * gain + this.beat * .32), dt, 24, 7 + sensitivity * 2.5);
+    this.bass = approach(this.bass, !hasAudio ? 0 : clamp(bass * (.45 - .10 * sensitivity) + subRise * 2 * gain + this.beat * .30), dt, 28, 7.5 + sensitivity * 2.5);
+    this.luma = approach(this.luma, !hasAudio ? 0 : loud * .46 + this.loud * .34 + this.beat * .22, dt, 9.5, 3.8);
     this.sinceAccent += dt;
     this.density *= Math.exp(-dt / .82);
     if (this.sinceAccent >= .155 && loud > .11 && (excess > .055 * dt * 60 || loud > this.avgLoud + .10)) {
@@ -194,17 +197,18 @@ export class GlowEnvelope {
     }
     this.passage = approach(this.passage, loud, dt, .55);
     const drive = Math.max(this.density, clamp((loud - this.passage) * 2.8 + (loud - .5) * 1.6));
-    this.pulse = approach(this.pulse, drive * clamp(this.beat * 1.55 + rise * 1.8), dt, 24, 10);
+    this.pulse = approach(this.pulse, !hasAudio ? 0 : drive * clamp(this.beat * 1.55 + rise * 1.8), dt, 24, 10);
     for (let i = 0; i < 3; i++) {
       const b = 3 + i * 2;
       const target = this.vocal * clamp(.3 + (this.filtered[b] + this.filtered[b + 1]) * .775);
       this.lobes[i] = approach(this.lobes[i], target, dt, 18);
     }
-    this.coronaLuma = approach(this.coronaLuma, this.loud * .28 + this.beat * .72, dt, 13, 4.6);
-    this.active = approach(this.active, 1, dt, 6);
-    this.phase = (this.phase + dt * .8 * speed * (.038 + drive * .055)) % 1;
-    this.orbit = (this.orbit + dt * .8 * speed / 11 * (.65 + this.loud * .70)) % 1;
-
+    this.coronaLuma = approach(this.coronaLuma, !hasAudio ? 0 : this.loud * .28 + this.beat * .72, dt, 13, 4.6);
+    this.active = approach(this.active, playing ? 1 : 0, dt, 6, 2.6);
+    if (playing) {
+      this.phase = (this.phase + dt * .8 * speed * (.038 + drive * .055)) % 1;
+      this.orbit = (this.orbit + dt * .8 * speed / 11 * (.65 + this.loud * .70)) % 1;
+    }
     this.waveCooldown -= dt;
     if (this.waveCooldown <= 0 && onset > .50 - sensitivity * .20 && loud > .09) {
       const [a, b] = this.waves;
@@ -217,6 +221,11 @@ export class GlowEnvelope {
       if (wave.progress > 0) wave.progress += dt * 1.45;
       if (wave.progress >= 1) wave.progress = 0;
     }
+  }
+
+  get settled() {
+    return this.active < .01 && this.loud < .004 && this.beat < .004 &&
+      this.luma < .004 && this.vocal < .004 && !this.waves.some(w => w.progress);
   }
 
   radius(i, amplitude = GLOW_DEFAULTS.amplitude) {

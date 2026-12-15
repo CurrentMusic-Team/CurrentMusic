@@ -137,9 +137,45 @@ for (let i = 0; i < sampleRate * seconds; i++) pcm.writeInt16LE(Math.round(32767
     // AudioContext can be rendering the previous volume for a few quanta.
     await page.waitForFunction(async () => Math.abs(await rms() / beforeRms - 1) < .05,
       null, { polling: 100, timeout: 3000 });
+    const glowAlpha = () => page.evaluate(() => {
+      const canvas = document.getElementById('plGlow');
+      if (!canvas?.width) return 0;
+      return canvas.getContext('2d').getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data[3];
+    });
+    const playingAlpha = await glowAlpha();
+    assert(playingAlpha > 8, `playing glow must be visible (${playingAlpha})`);
+    const playingDraws = await page.evaluate(() => glowDraws);
+    await page.evaluate(() => MiniTest.player.pause());
+    await page.waitForFunction(() => MiniTest.player.audio.paused);
+    await page.waitForTimeout(120);
+    const releaseAlpha = await glowAlpha();
+    assert(releaseAlpha > 0 && releaseAlpha < playingAlpha,
+      `pause must keep the glow while it releases (${playingAlpha} -> ${releaseAlpha})`);
+    assert((await page.evaluate(() => glowDraws)) > playingDraws + 2, 'pause must keep the release frames alive');
+    await page.waitForTimeout(250);
+    assert((await glowAlpha()) <= releaseAlpha, 'paused glow must keep fading');
+    await page.waitForFunction(() => {
+      const canvas = document.getElementById('plGlow');
+      return !canvas || canvas.getContext('2d').getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data[3] === 0;
+    }, null, { timeout: 5000 });
+    let settledDraws = null;
+    for (let attempt = 0; attempt < 30 && settledDraws == null; attempt++) {
+      const first = await page.evaluate(() => glowDraws);
+      await page.waitForTimeout(150);
+      if (await page.evaluate(() => glowDraws) === first) settledDraws = first;
+    }
+    assert.notEqual(settledDraws, null, 'glow loop must stop after settling');
+    await page.waitForTimeout(250);
+    assert.equal(await page.evaluate(() => glowDraws), settledDraws, 'settled glow must stop drawing');
+    await page.evaluate(() => MiniTest.player.play());
+    await page.waitForFunction(() => {
+      const canvas = document.getElementById('plGlow');
+      return canvas && canvas.getContext('2d').getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data[3] > 0;
+    }, null, { timeout: 5000 });
+    assert((await page.evaluate(() => glowDraws)) > settledDraws, 'resume must restart the glow');
     await page.evaluate(() => MiniTest.player.pause());
     assert.deepEqual(errors, []);
-    console.log('PASS real PCM: stable source/quality/volume/EQ/RMS, reactive glow and reduced motion, suspended covered animations, resumed glow' + (process.env.CM_HEADFUL ? ', actual background tab retains playback' : ''));
+    console.log('PASS real PCM: stable source/quality/volume/EQ/RMS, reactive glow, paused release and resume, reduced motion and covered animations' + (process.env.CM_HEADFUL ? ', actual background tab retains playback' : ''));
     await context.close();
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
