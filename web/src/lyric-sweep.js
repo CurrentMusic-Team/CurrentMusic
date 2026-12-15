@@ -41,13 +41,44 @@ function measureWords(el, words) {
   });
 }
 
+// Chrome < 120, Android System WebView and older Safari only expose the
+// prefixed longhands. Use those instead of the newer unprefixed `mask`
+// shorthand; when neither works, let the caller keep the active line lit.
+function findMaskStyle() {
+  if (typeof document === 'undefined' || typeof CSS === 'undefined' || typeof CSS.supports !== 'function') return null;
+  for (const prefix of ['mask', 'webkitMask']) {
+    const hyphen = prefix === 'mask' ? 'mask' : '-webkit-mask';
+    const names = {
+      image: prefix + 'Image', position: prefix + 'Position',
+      size: prefix + 'Size', repeat: prefix + 'Repeat',
+    };
+    const probe = document.createElement('span');
+    if (typeof probe.style[names.image] !== 'string' || typeof probe.style[names.position] !== 'string' ||
+        typeof probe.style[names.size] !== 'string' || typeof probe.style[names.repeat] !== 'string') continue;
+    try {
+      if (!CSS.supports(hyphen + '-image', 'linear-gradient(90deg, #000, rgba(0,0,0,.38))') ||
+          !CSS.supports(hyphen + '-position', '0px 0px') ||
+          !CSS.supports(hyphen + '-size', '100px 20px') ||
+          !CSS.supports(hyphen + '-repeat', 'no-repeat')) continue;
+    } catch { continue; }
+    probe.style[names.image] = 'linear-gradient(90deg, #000, rgba(0,0,0,.38))';
+    probe.style[names.position] = '0px 0px';
+    probe.style[names.size] = '100px 20px';
+    probe.style[names.repeat] = 'no-repeat';
+    if (probe.style[names.image] && probe.style[names.position] && probe.style[names.size] &&
+        probe.style[names.repeat] === 'no-repeat') return names;
+  }
+  return null;
+}
+
+const MASK = findMaskStyle();
+export const lyricSweepSupported = MASK !== null;
+
 function maskLayer(group, single) {
   const { left, top, right, bottom, rtl, segments } = group;
   const fade = Math.min((bottom - top) * .22, (right - left) / 2);
   const cursor = new SweepCursor(segments, fade);
   const origin = single ? 0 : left;
-  const position = single ? '' : ' ' + left + 'px ' + top + 'px / ' +
-    (right - left) + 'px ' + (bottom - top) + 'px no-repeat';
   const dim = 'rgba(0,0,0,.38)';
   const before = rtl ? dim : '#000', after = rtl ? '#000' : dim;
   let previous, value;
@@ -55,8 +86,12 @@ function maskLayer(group, single) {
     const center = cursor.center(time) - origin;
     if (center !== previous) {
       previous = center;
-      value = 'linear-gradient(90deg,' + before + ' ' + (center - fade).toFixed(2) +
-        'px,' + after + ' ' + (center + fade).toFixed(2) + 'px)' + position;
+      value = [
+        'linear-gradient(90deg,' + before + ' ' + (center - fade).toFixed(2) +
+          'px,' + after + ' ' + (center + fade).toFixed(2) + 'px)',
+        single ? '0px 0px' : left + 'px ' + top + 'px',
+        single ? 'auto' : (right - left) + 'px ' + (bottom - top) + 'px',
+      ];
     }
     return value;
   };
@@ -64,7 +99,8 @@ function maskLayer(group, single) {
 
 // One mask on the original text, not a second accessibility tree or a span per letter.
 export function createLyricSweep() {
-  const prop = 'mask' in document.documentElement.style ? 'mask' : 'webkitMask';
+  if (!MASK) return { paint() {}, reset() {} };
+  const props = [MASK.image, MASK.position, MASK.size, MASK.repeat];
   let active, layers, previous, width, height, lastTime;
   // Font scaling and split panels can reflow text without a window resize.
   const observer = window.ResizeObserver && new ResizeObserver(() => {
@@ -75,7 +111,7 @@ export function createLyricSweep() {
   });
   let activeWords;
   function reset() {
-    if (active) active.style[prop] = '';
+    if (active) for (const name of props) active.style[name] = '';
     observer?.disconnect();
     active = activeWords = layers = previous = null;
   }
@@ -93,9 +129,20 @@ export function createLyricSweep() {
       height = el.offsetHeight;
       observer?.observe(el);
     }
-    let value = layers[0](time);
-    for (let i = 1; i < layers.length; i++) value += ',' + layers[i](time);
-    if (value !== previous) active.style[prop] = previous = value;
+    const images = [], positions = [], sizes = [];
+    for (const layer of layers) {
+      const [image, position, size] = layer(time);
+      images.push(image);
+      positions.push(position);
+      sizes.push(size);
+    }
+    const values = [images.join(', '), positions.join(', '), sizes.join(', '),
+      images.map(() => 'no-repeat').join(', ')];
+    if (!previous) previous = ['', '', '', ''];
+    for (let i = 0; i < props.length; i++) {
+      if (previous[i] !== values[i]) active.style[props[i]] = values[i];
+    }
+    previous = values;
   }
   return { paint, reset };
 }

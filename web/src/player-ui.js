@@ -3,7 +3,7 @@ import { allLibraryItems, libraryCall, libraryPreferences, platformLabels, track
 import { mdui } from './md.js';
 import { findVerbatim } from './lyric-match.js';
 import { LyricsClock, lyricWords, timedLyrics } from './lyric-timeline.js';
-import { createLyricSweep } from './lyric-sweep.js';
+import { createLyricSweep, lyricSweepSupported } from './lyric-sweep.js';
 import { createPlayerGlow } from './player-glow.js';
 import { api, auth, settings } from './api.js';
 import { esc, toast, fmtDur, fmtCount, tierLabel, QUALITY_TIERS, getStatus, ensureStatus, isNcmLiked, ensureLikeState, toggleLikeDefault, dismissToasts, avatarHTML, skelComments, coverColors, getColorSchemeKey, applyColorScheme, setSongLoading } from './ui.js';
@@ -274,16 +274,18 @@ function paintLyricSource() {
   const data = lyricRequest?.data;
   const sources = { 'lddc:qm': 'QQ 音乐', 'lddc:kg': '酷狗音乐', 'lddc:ne': '网易云音乐',
     'lddc:lrclib': 'LRCLIB', 'ncm:yrc': '网易云音乐', 'ncm:lrc': '网易云音乐', 'qqmusic:lrc': 'QQ 音乐', 'kugou:krc': '酷狗概念版', 'kugou:lrc': '酷狗概念版' };
-  const timing = data?.wordLevel ? '逐字' : lyricLines.some(line => line.wSynth) ? '估算逐字' : '逐行';
+  const wordSource = !!data?.wordLevel || lyricLines.some(line => line.wSynth);
+  const timing = wordSource ? (lyricSweepSupported ? (data?.wordLevel ? '逐字' : '估算逐字') : '逐行') : '逐行';
   const source = data?.source?.startsWith('local:') ? '手动歌词' : sources[data?.source];
   const label = lyricRequest?.failed ? '歌词加载失败' : !data ? '正在查找歌词…'
     : data.instrumental ? '纯音乐' : !lyricLines.length ? '暂无歌词'
       : [source, timing].filter(Boolean).join(' · ');
-  const origin = data?.crossMatched ? '跨源补全 · ' + label : label;
+  let origin = data?.crossMatched ? '跨源补全 · ' + label : label;
+  if (!lyricSweepSupported && wordSource && data && !data.instrumental && lyricLines.length) origin += ' · 兼容模式';
   if (status) status.textContent = origin;
   if (badge) {
     badge.hidden = !showLyricSource || !lyricLines.length || !data;
-    const estimated = timing === '逐行' && estimatedKaraoke && !data?.instrumental && data?.hasTimestamps !== false &&
+    const estimated = lyricSweepSupported && !wordSource && timing === '逐行' && estimatedKaraoke && !data?.instrumental && data?.hasTimestamps !== false &&
       ['bi', 'orig', 'orig-roma'].includes(lyricMode);
     badge.textContent = badge.hidden ? '' : estimated ? origin + ' · 估算动画' : origin;
   }
@@ -655,7 +657,7 @@ function selectSweep(row, index) {
   const original = lyricMode === 'bi' || lyricMode === 'orig' || lyricMode === 'orig-roma';
   currentWords = [];
   const data = lyricRequest?.data;
-  if (!original || !line || currentText?.textContent !== line.txt ||
+  if (!lyricSweepSupported || !original || !line || currentText?.textContent !== line.txt ||
       data?.instrumental || data?.hasTimestamps === false) return;
   if (line.words?.length && !line.wSynth) {
     if (lyricKaraoke) currentWords = line.words;
@@ -665,7 +667,7 @@ function selectSweep(row, index) {
 }
 
 function paintSweep(time) {
-  if (!currentWords.length || !currentText?.isConnected) return;
+  if (!lyricSweepSupported || !currentWords.length || !currentText?.isConnected) return;
   // Compact themes can show lyrics even on the cover page.
   if (playerView === 'cover' && window.innerWidth < 600 && !isSoaringBirdTheme() &&
       document.documentElement.dataset.uiPreset !== 'mplus' &&
@@ -1610,12 +1612,12 @@ function openMoreDrawer() {
           <section class="cm-more-card">
             <div class="cm-more-h">${playerIcon('sparkles')}播放增强</div>
             <div class="cm-more-row">
-              <div><div class="cm-more-t">逐字歌词</div><div class="cm-more-s">原文、双语或原文加罗马音模式下，按真实词轴点亮原文</div></div>
-              <mdui-switch id="mKara" aria-label="逐字歌词" ${lyricKaraoke ? 'checked' : ''}></mdui-switch>
+              <div><div class="cm-more-t">逐字歌词</div><div class="cm-more-s">${lyricSweepSupported ? '原文、双语或原文加罗马音模式下，按真实词轴点亮原文' : '当前浏览器不支持逐字动画，已回退为逐行高亮'}</div></div>
+              <mdui-switch id="mKara" aria-label="逐字歌词" ${lyricKaraoke ? 'checked' : ''} ${lyricSweepSupported ? '' : 'disabled'}></mdui-switch>
             </div>
             <div class="cm-more-row">
-              <div class="cm-more-t">逐行歌词估算逐字</div>
-              <mdui-switch id="mEstimatedKara" aria-label="逐行歌词估算逐字" ${estimatedKaraoke ? 'checked' : ''}></mdui-switch>
+              <div><div class="cm-more-t">逐行歌词估算逐字</div>${lyricSweepSupported ? '' : '<div class="cm-more-s">当前浏览器不支持逐字动画</div>'}</div>
+              <mdui-switch id="mEstimatedKara" aria-label="逐行歌词估算逐字" ${estimatedKaraoke ? 'checked' : ''} ${lyricSweepSupported ? '' : 'disabled'}></mdui-switch>
             </div>
             <div class="cm-more-row">
               <div><div class="cm-more-t">歌词页自动隐藏播放控制</div><div class="cm-more-s">手机歌词视图 3 秒无操作后隐藏</div></div>

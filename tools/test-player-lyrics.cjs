@@ -129,6 +129,71 @@ const assert = require('node:assert/strict');
     assert.equal(await crossPage.locator('#plLyric .pl-lyric-line.cur .pl-lyric-trans').textContent(), '译0');
     assert.deepEqual(crossErrors, []);
     await crossContext.close();
-    console.log('PASS player lyrics: default QQ-first, line fallback, persisted toggle, stale request and cross-source verbatim match');
+
+    const qqVerbatim = { ...verbatim, source: 'lddc:qm' };
+
+    // Chrome < 120 and older Android System WebView expose the -webkit-mask
+    // longhands. They must still get the word-level sweep.
+    const wk = await fixture(browser, 1280, { initScript: () => {
+      const supports = CSS.supports.bind(CSS);
+      CSS.supports = (name, value) => !/^mask-(?:image|size|position|repeat)$/.test(name) && supports(name, value);
+      localStorage.setItem('cm.lyric.showSource', '1');
+      sessionStorage.setItem('cm.playerView', 'lyric');
+    } });
+    const { page: wkPage, context: wkContext, errors: wkErrors } = wk;
+    await wkPage.route(url => url.pathname === '/cm/ncm/lyric', route => route.fulfill({ json: qqVerbatim }));
+    await wkPage.evaluate(() => {
+      const p = MiniTest.player;
+      p.meta = { ...p.meta, ncm_id: 44, name: '前缀逐字', artists: '测试歌手', duration: 120000 };
+      MiniTest.notifyState();
+    });
+    await wkPage.locator('.cm-mini-inner').click();
+    await wkPage.waitForFunction(() => document.querySelector('#plLyricSource')?.textContent === 'QQ 音乐 · 逐字');
+    await wkPage.evaluate(() => { clock.posMs = 500; clock.playing = true; MiniTest.notifyState(); });
+    await wkPage.waitForFunction(() => {
+      const el = document.querySelector('#plLyric .pl-lyric-line.cur .lyr');
+      return (el?.style.maskImage || el?.style.webkitMaskImage || '').includes('linear-gradient');
+    });
+    assert.deepEqual(wkErrors, []);
+    await wkContext.close();
+
+    // No mask longhands at all (Via on an older WebView): keep the clear
+    // active-line highlight, do not claim word sync, and disable the switches.
+    const fb = await fixture(browser, 1280, { initScript: () => {
+      const supports = CSS.supports.bind(CSS);
+      CSS.supports = (name, value) => !/^(?:-webkit-)?mask-(?:image|size|position|repeat)$/.test(name) && supports(name, value);
+      localStorage.setItem('cm.lyric.showSource', '1');
+      sessionStorage.setItem('cm.playerView', 'lyric');
+    } });
+    const { page: fbPage, context: fbContext, errors: fbErrors } = fb;
+    await fbPage.route(url => url.pathname === '/cm/ncm/lyric', route => route.fulfill({ json: qqVerbatim }));
+    await fbPage.evaluate(() => {
+      const p = MiniTest.player;
+      p.meta = { ...p.meta, ncm_id: 45, name: '遮罩降级', artists: '测试歌手', duration: 120000 };
+      MiniTest.notifyState();
+    });
+    await fbPage.locator('.cm-mini-inner').click();
+    await fbPage.waitForFunction(() => document.querySelector('#plLyricSource')?.textContent ===
+      'QQ 音乐 · 逐行 · 兼容模式');
+    await fbPage.locator('#plLyric .pl-lyric-line.cur').waitFor();
+    const degraded = await fbPage.evaluate(() => {
+      const line = document.querySelector('#plLyric .pl-lyric-line.cur');
+      const text = line?.querySelector('.lyr');
+      return { text: text?.textContent, visible: !!line && line.getBoundingClientRect().width > 0,
+        mask: text?.style.maskImage || text?.style.webkitMaskImage || '',
+        computed: text ? getComputedStyle(text).maskImage : '' };
+    });
+    assert.equal(degraded.text, '第四句歌词');
+    assert.equal(degraded.visible, true);
+    assert.equal(degraded.mask, '');
+    assert.equal(degraded.computed, 'none');
+    await fbPage.locator('#plMore').click();
+    assert.equal(await fbPage.locator('#mKara').evaluate(el => el.disabled && el.hasAttribute('disabled')), true);
+    assert.equal(await fbPage.locator('#mEstimatedKara').evaluate(el => el.disabled && el.hasAttribute('disabled')), true);
+    assert((await fbPage.locator('#mKara').locator('xpath=ancestor::div[contains(@class,"cm-more-row")]').innerText())
+      .includes('已回退为逐行高亮'));
+    assert.deepEqual(fbErrors, []);
+    await fbContext.close();
+    console.log('PASS player lyrics: default QQ-first, line fallback, persisted toggle, stale request, cross-source match, webkit prefix and graceful no-mask fallback');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
