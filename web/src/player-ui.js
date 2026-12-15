@@ -49,6 +49,7 @@ function miniPlayIcon() {
 // 原始方括号。这里映射为语义等价的通用 emoji（选用 Chrome58 即可渲染的早期码位）。
 
 const overlay = () => document.getElementById('playerOverlay');
+let syncModeControls = () => {};
 
 // 主题「翱翔鸟Music」= 移植自独立项目 soaringbird-music 的 Apple Music 风格皮肤。
 // 所有该主题的样式都限定在 html[data-ui-preset="soaringbird"] 之下，其余皮肤不受影响。
@@ -205,14 +206,14 @@ function renderMini() {
     miniProgress = createMiniProgress(el.querySelector('.sb-pb__lcd .cm-mini-prog'), player);
     el.querySelector('#miniShuffle').onclick = e => {
       e.stopPropagation();
-      player.setPlayMode(player.playMode === 'shuffle' ? 'order' : 'shuffle');
+      player.choosePlayMode(player.playMode === 'shuffle' ? 'order' : 'shuffle');
     };
     el.querySelector('#miniPrev').onclick = e => { e.stopPropagation(); player.prev(); };
     el.querySelector('#miniPlay').onclick = e => { e.stopPropagation(); player.toggle(); };
     el.querySelector('#miniNext').onclick = e => { e.stopPropagation(); player.next(); };
     el.querySelector('#miniRepeat').onclick = e => {
       e.stopPropagation();
-      player.setPlayMode(player.playMode === 'one' ? 'order' : 'one');
+      player.choosePlayMode(player.playMode === 'one' ? 'order' : 'one');
     };
     const vol = el.querySelector('#miniVolume');
     vol.oninput = () => {
@@ -892,14 +893,16 @@ async function openFull() {
   ov.classList.toggle('pl-background-paused', !playerVisualsVisible() || !player.isPlaying());
   const qualityNow = player.urlInfo ? tierLabel(player.urlInfo.level) : tierLabel(settings.quality);
   const modeNow = PLAY_MODES.find(x => x.key === player.playMode);
+  const heartNow = player.heartMode && player.heartEligible(player.meta);
+  const modeLabelNow = heartNow ? '心动' : modeNow.label;
+  const modeTitleNow = heartNow ? '心动模式：长按关闭，点击退出到顺序播放' : `${modeNow.label}：点击切换播放顺序，长按开关心动模式`;
   const plAi = `<span class="pl-ai-btn" id="plAskAi" title="问 CurrentMusicAI"><span class="pl-ai-ava material-icons-outlined">auto_awesome</span><b>问AI</b></span>`;
   const plActions = `${plAi}${castIconHTML()}<span class="pl-btn" id="plMore" title="更多（歌词/背景/下载）"><span class="material-icons-outlined">more_vert</span></span>`;
   const plCtrlIcons = `
             <button type="button" class="pl-btn ${st.liked ? 'on' : ''}" id="plLike" title="选择收录到哪个我喜欢"><span class="material-icons-outlined">${st.liked ? 'favorite' : 'favorite_border'}</span><i class="cm-ncmdot" id="plNcmBadge" hidden></i><span class="pl-caption">喜欢</span></button>
             <button type="button" class="pl-btn" id="plAdd"><span class="material-icons-outlined">playlist_add</span><span class="pl-caption">加歌单</span></button>
             <button type="button" class="pl-btn" id="plComments" title="评论区"><span class="material-icons-outlined">forum</span><span class="pl-caption">评论</span></button>
-            <button type="button" class="pl-btn ${player.playMode !== 'order' ? 'on' : ''}" id="plMode" title="${modeNow.label}"><span class="material-icons-outlined">${modeNow.icon}</span><span class="pl-caption">${modeNow.label}</span></button>
-            <button type="button" class="pl-btn ${player.heartMode ? 'on' : ''}" id="plHeart" title="${player.heartMode ? '心动模式已开启：队列快见底自动续播（点击关闭）' : '心动模式：以当前曲目为种子持续智能续播（点击开启）'}"><span class="material-icons-outlined">auto_awesome</span><span class="pl-caption">心动</span></button>
+            <button type="button" class="pl-btn ${(heartNow || player.playMode !== 'order') ? 'on' : ''}" id="plMode" title="${modeTitleNow}" aria-label="${modeTitleNow}" aria-pressed="${heartNow}"><span class="material-icons-outlined">${heartNow ? 'auto_awesome' : modeNow.icon}</span><span class="pl-caption">${modeLabelNow}</span></button>
             <button type="button" class="pl-btn" id="plQueue" title="当前播放列表"><span class="material-icons-outlined">queue_music</span><span class="pl-caption">队列</span></button>`;
   const plStall = `<div class="pl-stall" id="plStall" hidden>
               <mdui-circular-progress style="width:13px;height:13px"></mdui-circular-progress>
@@ -913,8 +916,7 @@ async function openFull() {
     <button type="button" class="lp-menu__item" id="plLike"><span>喜欢</span><span class="lp-menu__ic material-icons-outlined">${st.liked ? 'favorite' : 'favorite_border'}</span><i class="cm-ncmdot" id="plNcmBadge" hidden></i></button>
     <button type="button" class="lp-menu__item" id="plAdd"><span>加入歌单</span><span class="lp-menu__ic material-icons-outlined">playlist_add</span></button>
     <button type="button" class="lp-menu__item" id="plComments"><span>评论</span><span class="lp-menu__ic material-icons-outlined">forum</span></button>
-    <button type="button" class="lp-menu__item ${player.playMode !== 'order' ? 'is-on' : ''}" id="plMode"><span>播放模式</span><em>${modeNow.label}</em><span class="lp-menu__ic material-icons-outlined">${modeNow.icon}</span></button>
-    <button type="button" class="lp-menu__item ${player.heartMode ? 'is-on' : ''}" id="plHeart"><span>心动模式</span><em>${player.heartMode ? '开' : '关'}</em><span class="lp-menu__ic material-icons-outlined">auto_awesome</span></button>
+    <button type="button" class="lp-menu__item ${(heartNow || player.playMode !== 'order') ? 'is-on' : ''}" id="plMode" aria-label="${modeTitleNow}" aria-pressed="${heartNow}"><span class="pl-mode-title">${heartNow ? '心动模式' : '播放模式'}</span><em>${heartNow ? '已开启' : modeNow.label}</em><span class="lp-menu__ic material-icons-outlined">${heartNow ? 'auto_awesome' : modeNow.icon}</span></button>
     <button type="button" class="lp-menu__item" id="plQueue"><span>播放队列</span><span class="lp-menu__ic material-icons-outlined">queue_music</span></button>
     <button type="button" class="lp-menu__item" id="plAskAi"><span>问 AI</span><span class="lp-menu__ic pl-ai-ava material-icons-outlined">auto_awesome</span></button>
     <div class="lp-menu__row" id="plCastSlot"><span>投屏</span>${castIconHTML()}</div>
@@ -1100,25 +1102,30 @@ async function openFull() {
   const shuffleBtn = ov.querySelector('#plShuffle');
   const repeatBtn = ov.querySelector('#plRepeat');
   const syncModeBtns = () => {
-    if (shuffleBtn) shuffleBtn.classList.toggle('is-on', player.playMode === 'shuffle');
-    if (repeatBtn) repeatBtn.classList.toggle('is-on', player.playMode === 'one');
+    const pm = PLAY_MODES.find(x => x.key === player.playMode) || PLAY_MODES[0];
+    const heart = player.heartMode && player.heartEligible(player.meta);
+    if (shuffleBtn) shuffleBtn.classList.toggle('is-on', player.playMode === 'shuffle' && !heart);
+    if (repeatBtn) repeatBtn.classList.toggle('is-on', player.playMode === 'one' && !heart);
     const mb = ov.querySelector('#plMode');
     if (!mb) return;
-    const pm = PLAY_MODES.find(x => x.key === player.playMode);
-    mb.classList.toggle('on', pm.key !== 'order');
-    mb.classList.toggle('is-on', pm.key !== 'order');
-    mb.title = pm.label;
-    const ic = mb.querySelector('.material-icons-outlined');
-    if (ic) ic.textContent = pm.icon;
-    const em = mb.querySelector('em');
-    if (em) em.textContent = pm.label;
+    mb.classList.toggle('on', heart || pm.key !== 'order');
+    mb.classList.toggle('is-on', heart || pm.key !== 'order');
+    mb.setAttribute('aria-pressed', String(heart));
+    const title = heart ? '心动模式：长按关闭，点击退出到顺序播放' : `${pm.label}：点击切换播放顺序，长按开关心动模式`;
+    mb.title = title; mb.setAttribute('aria-label', title);
+    const ic = mb.querySelector('.material-icons-outlined'); if (ic) ic.textContent = heart ? 'auto_awesome' : pm.icon;
+    const cap = mb.querySelector('.pl-caption'); if (cap) cap.textContent = heart ? '心动' : pm.label;
+    const em = mb.querySelector('em'); if (em) em.textContent = heart ? '已开启' : pm.label;
+    const mt = mb.querySelector('.pl-mode-title'); if (mt) mt.textContent = heart ? '心动模式' : '播放模式';
+    injectSlot(mb, heart ? 'sparkles' : pm.aimoIcon);
   };
+  syncModeControls = syncModeBtns;
   if (shuffleBtn) shuffleBtn.onclick = () => {
-    player.setPlayMode(player.playMode === 'shuffle' ? 'list' : 'shuffle');
+    player.choosePlayMode(player.playMode === 'shuffle' ? 'list' : 'shuffle');
     syncModeBtns(); toast(PLAY_MODES.find(x => x.key === player.playMode).label);
   };
   if (repeatBtn) repeatBtn.onclick = () => {
-    player.setPlayMode(player.playMode === 'one' ? 'list' : 'one');
+    player.choosePlayMode(player.playMode === 'one' ? 'list' : 'one');
     syncModeBtns(); toast(PLAY_MODES.find(x => x.key === player.playMode).label);
   };
   // 音量（参考页底部一条 4px 细线）
@@ -1127,11 +1134,9 @@ async function openFull() {
     const paintVol = () => vol.style.setProperty('--vol', (Number(vol.value) * 100) + '%');
     paintVol();
     vol.addEventListener('input', () => {
-      const v = Number(vol.value);
-      paintVol();
+      const v = Number(vol.value); paintVol();
       try { localStorage.setItem('cm.volume', String(v)); } catch { /* 隐私模式 */ }
-      const a = player.audio;
-      if (a) { try { a.volume = v; } catch { /* iOS 只读 */ } }
+      const a = player.audio; if (a) { try { a.volume = v; } catch { /* iOS 只读 */ } }
     });
     vol.addEventListener('click', e => e.stopPropagation());
   }
@@ -1141,8 +1146,8 @@ async function openFull() {
   const bodyEl = ov.querySelector('.pl-body');
   if (!sb) bodyEl.addEventListener('click', e => {
     if (window.matchMedia('(min-width: 600px)').matches) return;
-    if (e.target.closest('.pl-ctrl, .pl-progress-stack, .pl-transport')) return;      // 控制区不触发
-    if (e.target.closest('.pl-lyric-line')) return;                          // 歌词行点击=跳播
+    if (e.target.closest('.pl-ctrl, .pl-progress-stack, .pl-transport')) return;
+    if (e.target.closest('.pl-lyric-line')) return;
     setPlayerView(playerView === 'cover' ? 'lyric' : 'cover');
   });
 
@@ -1150,39 +1155,30 @@ async function openFull() {
   ov.querySelector('#plPrev').onclick = () => player.prev();
   ov.querySelector('#plNext').onclick = () => player.next();
   const modeBtn = ov.querySelector('#plMode');
-  injectSlot(modeBtn, modeNow.aimoIcon);
-  modeBtn.onclick = () => {
-    const idx = PLAY_MODES.findIndex(x => x.key === player.playMode);
-    const next = PLAY_MODES[(idx + 1) % PLAY_MODES.length];
-    player.setPlayMode(next.key);
-    if (sb) { syncModeBtns(); }
-    else {
-      modeBtn.classList.toggle('on', next.key !== 'order');
-      modeBtn.title = next.label;
-      modeBtn.querySelector('.pl-caption').textContent = next.label;
-      modeBtn.querySelector('.material-icons-outlined').textContent = next.icon;
-      injectSlot(modeBtn, next.aimoIcon);
+  injectSlot(modeBtn, heartNow ? 'sparkles' : modeNow.aimoIcon);
+  let modeHold = 0, modeHoldLong = false, modeHoldX = 0, modeHoldY = 0;
+  const cancelModeHold = () => { if (modeHold) clearTimeout(modeHold); modeHold = 0; };
+  const longPressHeart = async () => { modeHold = 0; modeHoldLong = true; await player.toggleHeart(); syncModeBtns(); };
+  modeBtn.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    cancelModeHold(); modeHoldLong = false; modeHoldX = e.clientX; modeHoldY = e.clientY;
+    modeHold = setTimeout(longPressHeart, 520);
+  });
+  modeBtn.addEventListener('pointermove', e => { if (modeHold && Math.hypot(e.clientX - modeHoldX, e.clientY - modeHoldY) > 8) cancelModeHold(); });
+  modeBtn.addEventListener('pointerup', cancelModeHold);
+  modeBtn.addEventListener('pointercancel', cancelModeHold);
+  modeBtn.addEventListener('pointerleave', cancelModeHold);
+  modeBtn.addEventListener('contextmenu', e => { e.preventDefault(); cancelModeHold(); if (player.heartMode || player.heartEligible(player.meta)) player.toggleHeart().then(syncModeBtns); });
+  modeBtn.addEventListener('keydown', e => {
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      e.preventDefault(); if (player.heartMode || player.heartEligible(player.meta)) player.toggleHeart().then(syncModeBtns);
     }
-    toast(next.label);
-  };
-  // 心动模式开关：开了就立即补一批（队列够长时也会等到快见底才续）
-  const heartBtn = ov.querySelector('#plHeart');
-  heartBtn.onclick = async () => {
-    const on = player.toggleHeartMode();
-    heartBtn.classList.toggle('on', on);
-    heartBtn.classList.toggle('is-on', on);
-    const em = heartBtn.querySelector('em');
-    if (em) em.textContent = on ? '开' : '关';
-    heartBtn.title = on
-      ? '心动模式已开启：队列快见底自动续播（点击关闭）'
-      : '心动模式：以当前曲目为种子持续智能续播（点击开启）';
-    if (!on) { toast('心动模式已关闭'); return; }
-    toast('心动模式已开启');
-    if (player.queue.length - player.index <= 3) {
-      const n = await player.heartExtend();
-      if (!n) toast(player._heartErr || '暂时没取到续播推荐');
-    }
-  };
+  });
+  modeBtn.addEventListener('click', e => {
+    if (modeHoldLong) { e.preventDefault(); e.stopPropagation(); modeHoldLong = false; return; }
+    player.cyclePlayMode(); syncModeBtns();
+  });
+  syncModeBtns();
   ov.querySelector('#plQueue').onclick = openQueue;
   if (fullProgress) fullProgress.destroy();
   fullProgress = createPlayerProgress(ov.querySelector('#plSeekbar'), player,
@@ -1629,7 +1625,7 @@ window.addEventListener('cm-likechange', event => {
 
 function syncKugouControls(ov, track) {
   const display = isKugouSong(track) || isBilibiliSong(track) ? 'none' : '';
-  for (const id of ['plAdd', 'plLike', 'plStar', 'plHeart', 'plComments']) {
+  for (const id of ['plAdd', 'plLike', 'plStar', 'plComments']) {
     const node = ov.querySelector('#' + id);
     if (node) node.style.display = isBilibiliSong(track) ? 'none' : '';
   }
@@ -1697,6 +1693,7 @@ on('song', () => {
 });
 on('state', () => {
   setSongLoading(player.playPending ? player.meta?.ncm_id : null);
+  syncModeControls();
   overlay()?.classList.toggle('pl-background-paused', !playerVisualsVisible() || !player.isPlaying());
   if (player.isPlaying()) startVisuals();
   else {
@@ -1740,6 +1737,7 @@ async function qualityMenu() {
     body: `<div class="cm-qm">${items}</div>`,
     actions: [{ text: '关闭' }],
   });
+  diag.classList.add('cm-glass-dialog');
   setTimeout(() => {
     diag.querySelectorAll('.cm-qm-item[data-v]').forEach(it => {
       it.onclick = () => {
@@ -1771,15 +1769,22 @@ export function openQueue() {
       </div>`).join('')}</div>`,
     actions: [{ text: '关闭' }],
   });
+  diag.classList.add('cm-queue-dialog', 'cm-glass-dialog');
+  const centerCurrent = () => {
+    const body = diag.shadowRoot?.querySelector('[part="body"]');
+    const cur = diag.querySelector('.cm-queue-item.cur');
+    if (!body || !cur) return;
+    const br = body.getBoundingClientRect(), cr = cur.getBoundingClientRect();
+    body.scrollTop = Math.max(0, body.scrollTop + cr.top - br.top - (br.height - cr.height) / 2);
+  };
+  const centerSoon = () => requestAnimationFrame(() => requestAnimationFrame(centerCurrent));
+  diag.addEventListener('opened', centerSoon);
   setTimeout(() => {
     diag.querySelectorAll('.cm-queue-item').forEach(it => {
-      it.onclick = () => {
-        player.playAt(+it.dataset.i);
-        diag.open = false;
-      };
+      it.onclick = () => { player.playAt(+it.dataset.i); diag.open = false; };
     });
-    const cur = diag.querySelector('.cm-queue-item.cur');
-    if (cur) cur.scrollIntoView({ block: 'center' });
+    centerSoon(); setTimeout(centerSoon, 120); setTimeout(centerSoon, 320);
+    document.dispatchEvent(new Event('cm-layout'));
   }, 0);
 }
 

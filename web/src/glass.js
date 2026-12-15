@@ -187,7 +187,8 @@ const CMX_TARGETS = [
   { sel: '#bottomNav',     id: 'cmxLensNav',  radius: 'css', bevel: 24, maxd: 13, blur: 4,
     media: '(max-width: 899px)' },
   { sel: '.cm-mini-inner', id: 'cmxLensMini', radius: 'css', bevel: 20, maxd: 11, blur: 4,
-    media: '(max-width: 899px)' },
+    media: '(max-width: 899px)' },  { sel: 'mdui-dialog.cm-glass-dialog', id: 'cmxLensDialog', radius: 24, bevel: 18, maxd: 12,
+    panel: true },
 ];
 const TARGETS_BY_PRESET = { frost: TARGETS, cmx: CMX_TARGETS };
 

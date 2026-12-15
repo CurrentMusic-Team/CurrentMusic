@@ -37,3 +37,9 @@ jobs:
             timeout 80 node tools/test-player-$test.cjs || status=1
           done
           exit $status
+      - name: Web polish regressions
+        env:
+          CM_PLAYWRIGHT_MODULE: /tmp/driver/node_modules/playwright
+        run: |
+          export CM_CHROMIUM_EXECUTABLE=$(which google-chrome)
+          timeout 80 node tools/test-web-polish.cjs
