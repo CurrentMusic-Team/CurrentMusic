@@ -112,7 +112,10 @@ window.__cmHttpDone = function (id, status, body) {
   else p.reject(Object.assign(new Error((data && data.error) || `HTTP ${status}`), { status, code: data?.code }));
 };
 
-async function rawRequest(method, url, headers, body, keepalive = false, redirect) {
+async function rawRequest(method, url, headers, body, keepalive = false, redirect, signal) {
+  if (signal?.aborted) {
+    const error = new Error('已取消'); error.name = 'AbortError'; throw error;
+  }
   if (bridged && typeof body === 'string' && redirect !== 'error') {
     return new Promise((resolve, reject) => {
       const id = 'r' + (++seq);
@@ -121,7 +124,7 @@ async function rawRequest(method, url, headers, body, keepalive = false, redirec
     });
   }
   const requestHeaders = { ...(body && typeof body === 'string' ? { 'Content-Type': 'application/json' } : {}), ...(headers || {}) };
-  const r = await fetch(url, { method, headers: requestHeaders, body: body || undefined, keepalive, redirect });
+  const r = await fetch(url, { method, headers: requestHeaders, body: body || undefined, keepalive, redirect, signal });
   let data = null;
   try { data = await r.json(); } catch { /* 空体 */ }
   if (r.ok) return data;
@@ -131,7 +134,7 @@ async function rawRequest(method, url, headers, body, keepalive = false, redirec
 let onAuthExpired = null;
 export function setAuthExpiredHandler(fn) { onAuthExpired = fn; }
 
-export async function call(method, path, { body, file, auth: needAuth = false, keepalive = false, base = settings.base, redirect } = {}) {
+export async function call(method, path, { body, file, auth: needAuth = false, keepalive = false, base = settings.base, redirect, signal } = {}) {
   const headers = {};
   // 记录“请求发出时是否带过 token”：只有带过 token 的 401 才是会话失效；
   // 游客（本来就没登录）的 401 交给播放等入口自行引导登录，不能报“登录已失效”。
@@ -139,7 +142,7 @@ export async function call(method, path, { body, file, auth: needAuth = false, k
   if (hadToken) headers.Authorization = 'Bearer ' + auth.token;
   const payload = file || (body !== undefined ? JSON.stringify(body) : '');
   try {
-    return await rawRequest(method, base + path, headers, payload, keepalive, redirect);
+    return await rawRequest(method, base + path, headers, payload, keepalive, redirect, signal);
   } catch (e) {
     // 401 有两种来源：项目会话失效（该提示重新登录）与「尚未绑定网易云」（该引导去绑定）。
     // 后者按状态码一律当成会话失效会误报「登录已失效」，所以按文案区分。
@@ -449,8 +452,8 @@ export const api = {
   // type 可指定 'song'/'artist'/'album'/'playlist'：只请求需要的类型。
   // 上游各类型耗时差异大（歌手曾达 6s+），而搜索页默认展示「单曲」，
   // 因此按类型分开取，首屏不必等其它类型。省略 type 则返回全部类型（旧行为）。
-  search: (keywords, offset = 0, limit = 30, type = '') => call('GET',
-    `/ncm/search?keywords=${encodeURIComponent(keywords)}&offset=${offset}&limit=${limit}${type ? `&type=${type}` : ''}`),
+  search: (keywords, offset = 0, limit = 30, type = '', opts = {}) => call('GET',
+    `/ncm/search?keywords=${encodeURIComponent(keywords)}&offset=${offset}&limit=${limit}${type ? `&type=${type}` : ''}`, { signal: opts?.signal }),
   album: (id) => call('GET', `/ncm/album?id=${id}`),
   artistAlbums: (id, offset = 0, limit = 30) => call('GET', `/ncm/artist/albums?id=${id}&offset=${offset}&limit=${limit}`),
   artist: (id, offset = 0, limit = 100) => call('GET', `/ncm/artist?id=${id}&offset=${offset}&limit=${limit}`),
@@ -495,7 +498,7 @@ export const api = {
     { body: replyTo ? { content, replyTo } : { content }, auth: true }),
   postCommentDelete: (cid) => call('DELETE', `/posts/comments/${cid}`, { auth: true }),
   songDetail: (ids) => call('GET', `/ncm/song/detail?ids=${ids.slice(0, 100).join(',')}`),
-  lyric: (ncmId, auto = false) => call('GET', `/ncm/lyric?id=${encodeURIComponent(ncmId)}${auto ? '&strategy=auto' : ''}`),
+  lyric: (ncmId, auto = false, signal) => call('GET', `/ncm/lyric?id=${encodeURIComponent(ncmId)}${auto ? '&strategy=auto' : ''}`, { signal }),
   commentCount: (ncmId) => call('GET', `/ncm/comment-count?id=${ncmId}`),
   ncmPlaylist: (pid) => call('GET', `/ncm/playlist?id=${pid}`),
   daily: () => call('GET', '/daily', { auth: true }),
