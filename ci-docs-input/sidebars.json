@@ -1,0 +1,484 @@
+{
+  "handbook": [
+    {
+      "type": "category",
+      "label": "开始接入",
+      "collapsed": false,
+      "items": [
+        {
+          "type": "doc",
+          "id": "overview",
+          "label": "概览"
+        },
+        {
+          "type": "doc",
+          "id": "quickstart",
+          "label": "快速开始"
+        },
+        {
+          "type": "doc",
+          "id": "conventions",
+          "label": "认证、错误与请求约定"
+        },
+        {
+          "type": "doc",
+          "id": "endpoints",
+          "label": "接口完整索引"
+        }
+      ]
+    },
+    {
+      "type": "category",
+      "label": "自有后端接口",
+      "collapsed": true,
+      "items": [
+        {
+          "type": "doc",
+          "id": "backend-0",
+          "label": "CurrentTV 影视 · 4 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-1",
+          "label": "YouTube Music · 4 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-2",
+          "label": "一起听房间 · 31 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-3",
+          "label": "个人资料 · 13 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-4",
+          "label": "公告 · 7 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-5",
+          "label": "分享 · 20 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-6",
+          "label": "动态 · 8 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-7",
+          "label": "哔哩哔哩 · 4 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-8",
+          "label": "外接音乐服务 · 3 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-9",
+          "label": "头像挂件 · 3 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-10",
+          "label": "客户端与资源 · 22 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-11",
+          "label": "平台与其他接口 · 29 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-12",
+          "label": "搜索历史 · 4 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-13",
+          "label": "播放历史 · 2 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-14",
+          "label": "收藏与红心 · 4 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-15",
+          "label": "服务状态邮件 · 2 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-16",
+          "label": "服务用量 · 2 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-17",
+          "label": "歌单 · 7 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-18",
+          "label": "用户与社交 · 10 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-19",
+          "label": "私人漫游 · 3 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-20",
+          "label": "管理接口 · 36 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-21",
+          "label": "线路测速 · 3 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-23",
+          "label": "聊天与 AI · 12 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-24",
+          "label": "账号与认证 · 30 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-25",
+          "label": "通行证与应用授权 · 21 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-27",
+          "label": "音乐与媒体 · 17 项"
+        },
+        {
+          "type": "doc",
+          "id": "backend-28",
+          "label": "曲库与聚合歌单 · 17 项"
+        }
+      ]
+    },
+    {
+      "type": "category",
+      "label": "接入专题",
+      "collapsed": true,
+      "items": [
+        {
+          "type": "doc",
+          "id": "guide-comment-blocks-api",
+          "label": "帖子评论黑名单"
+        },
+        {
+          "type": "doc",
+          "id": "guide-community-api",
+          "label": "个人主页、横幅与帖子"
+        },
+        {
+          "type": "doc",
+          "id": "guide-user-levels-api",
+          "label": "用户等级、试炼与发现排序"
+        },
+        {
+          "type": "doc",
+          "id": "guide-admin-overview-api",
+          "label": "管理台用户来源统计"
+        },
+        {
+          "type": "doc",
+          "id": "guide-admin-status-access-api",
+          "label": "管理台服务事件与账号权限"
+        },
+        {
+          "type": "doc",
+          "id": "guide-usage-api",
+          "label": "API 调用与歌曲流量"
+        },
+        {
+          "type": "doc",
+          "id": "guide-song-insights-api",
+          "label": "歌曲音质、副歌与其他版本"
+        },
+        {
+          "type": "doc",
+          "id": "guide-bilibili-lyrics-api",
+          "label": "哔哩哔哩 LDDC 歌词匹配"
+        },
+        {
+          "type": "doc",
+          "id": "guide-search-history-api",
+          "label": "账号搜索历史与多端同步"
+        },
+        {
+          "type": "doc",
+          "id": "guide-search-lyrics-api",
+          "label": "歌词搜索与命中前后文"
+        },
+        {
+          "type": "doc",
+          "id": "guide-search-catalog",
+          "label": "搜索地区与公开曲库补充"
+        },
+        {
+          "type": "doc",
+          "id": "guide-ncm-comments-api",
+          "label": "网易云评论排序、回复与点赞"
+        },
+        {
+          "type": "doc",
+          "id": "guide-qq-music-api",
+          "label": "QQ 音乐接入与能力对照"
+        },
+        {
+          "type": "doc",
+          "id": "guide-playback-sources",
+          "label": "播放音源与灰色曲目匹配"
+        },
+        {
+          "type": "doc",
+          "id": "guide-passkeys-api",
+          "label": "通行密钥登录与绑定"
+        },
+        {
+          "type": "doc",
+          "id": "guide-two-factor-api",
+          "label": "登录两步验证"
+        },
+        {
+          "type": "doc",
+          "id": "guide-passport-api",
+          "label": "通行证完整接入"
+        },
+        {
+          "type": "doc",
+          "id": "guide-password-api",
+          "label": "密码找回与修改"
+        },
+        {
+          "type": "doc",
+          "id": "guide-lyrics-api",
+          "label": "歌词与逐字轴"
+        },
+        {
+          "type": "doc",
+          "id": "guide-private-roaming-api",
+          "label": "私人漫游"
+        },
+        {
+          "type": "doc",
+          "id": "guide-play-history-sync",
+          "label": "网易云听歌历史同步"
+        },
+        {
+          "type": "doc",
+          "id": "guide-social-api",
+          "label": "社交对话、好友与群组"
+        },
+        {
+          "type": "doc",
+          "id": "guide-currentmusic-ai",
+          "label": "聊天 AI、SSE 与模型管理"
+        },
+        {
+          "type": "doc",
+          "id": "guide-chat-api",
+          "label": "聊天室消息、SSE 与互动"
+        },
+        {
+          "type": "doc",
+          "id": "guide-feedback-api",
+          "label": "意见反馈与 CurrentMusicX Issues"
+        },
+        {
+          "type": "doc",
+          "id": "guide-x-releases-api",
+          "label": "CurrentMusicX CI 更新元数据"
+        },
+        {
+          "type": "doc",
+          "id": "guide-share-api",
+          "label": "分享元数据与图片"
+        },
+        {
+          "type": "doc",
+          "id": "guide-engine-badge-api",
+          "label": "流声引擎署名徽章"
+        },
+        {
+          "type": "doc",
+          "id": "guide-status-mail-api",
+          "label": "服务状态邮件退订"
+        },
+        {
+          "type": "doc",
+          "id": "guide-lx-music-source",
+          "label": "落雪音乐自定义音源"
+        },
+        {
+          "type": "doc",
+          "id": "guide-audio-sources-api",
+          "label": "自研音源导入与取链"
+        },
+        {
+          "type": "doc",
+          "id": "guide-music-service-api",
+          "label": "外接音乐服务协议"
+        },
+        {
+          "type": "doc",
+          "id": "guide-aggregate-library-api",
+          "label": "聚合歌单与多端同步"
+        },
+        {
+          "type": "doc",
+          "id": "guide-realip",
+          "label": "RealIP 规则"
+        },
+        {
+          "type": "doc",
+          "id": "guide-third-party-ncm-sync",
+          "label": "第三方客户端绑定同步"
+        },
+        {
+          "type": "doc",
+          "id": "guide-donations-api",
+          "label": "官方捐赠与第三方接入"
+        },
+        {
+          "type": "doc",
+          "id": "guide-rooms-design",
+          "label": "一起听房间 API 与同步协议"
+        },
+        {
+          "type": "doc",
+          "id": "guide-network-lines-api",
+          "label": "线路测速"
+        }
+      ]
+    },
+    {
+      "type": "category",
+      "label": "网易云音乐 API",
+      "collapsed": true,
+      "items": [
+        {
+          "type": "doc",
+          "id": "guide-netease-music-api",
+          "label": "接入指南与接口清单"
+        },
+        {
+          "type": "doc",
+          "id": "backend-22",
+          "label": "网易云绑定与同步专用路由 · 19 项"
+        },
+        {
+          "type": "doc",
+          "id": "netease-t0",
+          "label": "T0 · 175 条登记"
+        },
+        {
+          "type": "doc",
+          "id": "netease-t1",
+          "label": "T1 · 135 条登记"
+        },
+        {
+          "type": "doc",
+          "id": "netease-t2",
+          "label": "T2 · 93 条登记"
+        },
+        {
+          "type": "doc",
+          "id": "netease-t3",
+          "label": "T3 · 18 条登记"
+        }
+      ]
+    },
+    {
+      "type": "category",
+      "label": "酷狗概念版 API",
+      "collapsed": true,
+      "items": [
+        {
+          "type": "doc",
+          "id": "guide-kugou-concept-api",
+          "label": "接入指南与接口清单"
+        },
+        {
+          "type": "doc",
+          "id": "backend-26",
+          "label": "酷狗概念版专用路由 · 7 项"
+        }
+      ]
+    },
+    {
+      "type": "category",
+      "label": "哔哩哔哩 API",
+      "collapsed": true,
+      "items": [
+        {
+          "type": "doc",
+          "id": "guide-bilibili-api",
+          "label": "接入指南与接口清单"
+        }
+      ]
+    },
+    {
+      "type": "category",
+      "label": "YouTube Music API",
+      "collapsed": true,
+      "items": [
+        {
+          "type": "doc",
+          "id": "guide-ytmusic-api",
+          "label": "接入指南与接口清单"
+        }
+      ]
+    },
+    {
+      "type": "category",
+      "label": "CurrentTV 影视 API",
+      "collapsed": true,
+      "items": [
+        {
+          "type": "doc",
+          "id": "guide-currenttv-api",
+          "label": "接入指南与接口清单"
+        }
+      ]
+    },
+    {
+      "type": "category",
+      "label": "QQ 音乐侧",
+      "collapsed": true,
+      "items": [
+        {
+          "type": "doc",
+          "id": "qqmusic",
+          "label": "QQ 音乐接口清单"
+        }
+      ]
+    },
+    {
+      "type": "category",
+      "label": "维护",
+      "collapsed": true,
+      "items": [
+        {
+          "type": "doc",
+          "id": "about",
+          "label": "来源、许可与更新"
+        }
+      ]
+    }
+  ]
+}

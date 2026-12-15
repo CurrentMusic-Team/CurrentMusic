@@ -1,0 +1,36 @@
+name: Build deployed API documentation
+on:
+  push:
+    branches: [ci/auto-lyrics-docs-1215]
+permissions:
+  contents: read
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: api-docs/package-lock.json
+      - run: python3 tools/check-open-source.py
+      - run: npm --prefix api-docs ci
+      - name: Rebuild deployed guide set with updated lyric policy
+        run: |
+          mkdir -p api-docs/.generated
+          cp -r ci-docs-input/{content,sidebars.json} api-docs/.generated/
+          sed -i 's/{{CM_AUTH_EXAMPLE}}/YOUR_CURRENTMUSIC_TOKEN/g' api-docs/.generated/content/*.md
+          cp docs/passkeys-api.md api-docs/.generated/content/guide-passkeys-api.md
+          cp -r ci-docs-input/{licenses,build-info.json,manifest.json,music-service*.json} api-docs/static/
+          node api-docs/build.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lyrics-docs-live
+          path: api-docs/build/
+          retention-days: 3
