@@ -37,6 +37,7 @@ export function openLyricManager(song, { current, data, changed }) {
     </div>`,
     actions: [{ text: '关闭' }],
   });
+  dialog.classList.add('cm-glass-dialog');
   const $ = selector => dialog.querySelector(selector);
   const status = $('#lyricManageStatus');
   const offset = $('#lyricOffset');
