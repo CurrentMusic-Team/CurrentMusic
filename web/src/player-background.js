@@ -160,6 +160,7 @@ export function openPlayerBackground(getCover) {
     </div>`,
     actions: [{ text: '完成' }],
   });
+  diag.classList.add('cm-glass-dialog');
   setTimeout(() => {
     if (!diag.open) return;
     bindGlowControls(diag);

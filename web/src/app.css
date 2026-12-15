@@ -6215,3 +6215,158 @@ html[data-ui-preset="soaringbird"] .cm-empty { color: var(--sb-text-2); }
   color: inherit;
   font: inherit;
 }
+
+/* ===== Material You dynamic color roles =====
+   All control colors come from the single cover seed through MD3 tonal roles.
+   These rules beat per-skin !important palettes only when a scheme is active. */
+:root[data-color-scheme],
+:root[data-color-scheme][data-ui-preset] {
+  --mdui-color-primary: var(--cm-m3-primary-light) !important;
+  --mdui-color-on-primary: var(--cm-m3-on-primary-light) !important;
+  --mdui-color-primary-container: var(--cm-m3-primary-container-light) !important;
+  --mdui-color-on-primary-container: var(--cm-m3-on-primary-container-light) !important;
+  --mdui-color-secondary: var(--cm-m3-secondary-light) !important;
+  --mdui-color-secondary-container: var(--cm-m3-secondary-container-light) !important;
+  --mdui-color-on-secondary-container: var(--cm-m3-on-secondary-container-light) !important;
+  --mdui-color-tertiary: var(--cm-m3-tertiary-light) !important;
+  --mdui-color-tertiary-container: var(--cm-m3-tertiary-container-light) !important;
+  --mdui-color-on-tertiary-container: var(--cm-m3-on-tertiary-container-light) !important;
+  --cm-primary: rgb(var(--cm-m3-primary-light)) !important;
+  --cm-primary-deep: rgb(var(--cm-m3-primary-light)) !important;
+  --cm-primary-dark: rgb(var(--cm-m3-primary-light)) !important;
+  --cm-accent: rgb(var(--cm-m3-tertiary-light)) !important;
+  --cm-accent-deep: rgb(var(--cm-m3-tertiary-light)) !important;
+}
+:root[data-color-scheme].mdui-theme-dark,
+:root[data-color-scheme][data-ui-preset].mdui-theme-dark {
+  --mdui-color-primary: var(--cm-m3-primary-dark) !important;
+  --mdui-color-on-primary: var(--cm-m3-on-primary-dark) !important;
+  --mdui-color-primary-container: var(--cm-m3-primary-container-dark) !important;
+  --mdui-color-on-primary-container: var(--cm-m3-on-primary-container-dark) !important;
+  --mdui-color-secondary: var(--cm-m3-secondary-dark) !important;
+  --mdui-color-secondary-container: var(--cm-m3-secondary-container-dark) !important;
+  --mdui-color-on-secondary-container: var(--cm-m3-on-secondary-container-dark) !important;
+  --mdui-color-tertiary: var(--cm-m3-tertiary-dark) !important;
+  --mdui-color-tertiary-container: var(--cm-m3-tertiary-container-dark) !important;
+  --mdui-color-on-tertiary-container: var(--cm-m3-on-tertiary-container-dark) !important;
+  --cm-primary: rgb(var(--cm-m3-primary-dark)) !important;
+  --cm-primary-deep: rgb(var(--cm-m3-primary-dark)) !important;
+  --cm-primary-dark: rgb(var(--cm-m3-primary-dark)) !important;
+  --cm-accent: rgb(var(--cm-m3-tertiary-dark)) !important;
+  --cm-accent-deep: rgb(var(--cm-m3-tertiary-dark)) !important;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-color-scheme].mdui-theme-auto,
+  :root[data-color-scheme][data-ui-preset].mdui-theme-auto {
+    --mdui-color-primary: var(--cm-m3-primary-dark) !important;
+    --mdui-color-on-primary: var(--cm-m3-on-primary-dark) !important;
+    --mdui-color-primary-container: var(--cm-m3-primary-container-dark) !important;
+    --mdui-color-on-primary-container: var(--cm-m3-on-primary-container-dark) !important;
+    --mdui-color-secondary: var(--cm-m3-secondary-dark) !important;
+    --mdui-color-secondary-container: var(--cm-m3-secondary-container-dark) !important;
+    --mdui-color-on-secondary-container: var(--cm-m3-on-secondary-container-dark) !important;
+    --mdui-color-tertiary: var(--cm-m3-tertiary-dark) !important;
+    --mdui-color-tertiary-container: var(--cm-m3-tertiary-container-dark) !important;
+    --mdui-color-on-tertiary-container: var(--cm-m3-on-tertiary-container-dark) !important;
+    --cm-primary: rgb(var(--cm-m3-primary-dark)) !important;
+    --cm-primary-deep: rgb(var(--cm-m3-primary-dark)) !important;
+    --cm-primary-dark: rgb(var(--cm-m3-primary-dark)) !important;
+    --cm-accent: rgb(var(--cm-m3-tertiary-dark)) !important;
+    --cm-accent-deep: rgb(var(--cm-m3-tertiary-dark)) !important;
+  }
+}
+
+/* The player is an always-dark surface: use the dark tonal palette there,
+   regardless of the page theme, so active icons and the play button keep contrast. */
+:root[data-color-scheme] #playerOverlay {
+  --cm-primary: rgb(var(--cm-m3-primary-dark)) !important;
+  --cm-accent: rgb(var(--cm-m3-tertiary-dark)) !important;
+  --pl-seek-color: rgb(var(--cm-m3-primary-dark));
+}
+:root[data-color-scheme] #playerOverlay .pl-btn { color: rgb(var(--cm-m3-on-surface-dark)); }
+:root[data-color-scheme] #playerOverlay .pl-btn.on { color: rgb(var(--cm-m3-primary-dark)) !important; }
+:root[data-color-scheme] #playerOverlay .pl-quality {
+  color: rgb(var(--cm-m3-on-surface-variant-dark)) !important;
+  background: rgb(var(--cm-m3-surface-container-dark)) !important;
+  border-color: rgb(var(--cm-m3-outline-variant-dark)) !important;
+}
+:root[data-color-scheme] #playerOverlay .pl-seekbar {
+  --pl-seek-ink: rgb(var(--cm-m3-primary-dark)) !important;
+  --pl-seek-focus: rgb(var(--cm-m3-primary-dark)) !important;
+  --pl-seek-background: rgb(var(--cm-m3-surface-container-highest-dark)) !important;
+  --pl-seek-buffer: rgb(var(--cm-m3-outline-dark)) !important;
+}
+:root[data-color-scheme] #playerOverlay .pl-progress-stack {
+  --pl-seek-background: rgb(var(--cm-m3-surface-container-highest-dark)) !important;
+  --pl-seek-buffer: rgb(var(--cm-m3-outline-dark)) !important;
+}
+:root[data-color-scheme][data-ui-preset="mplus"] #playerOverlay #plPlay {
+  color: rgb(var(--cm-m3-on-primary-dark)) !important;
+  background: rgb(var(--cm-m3-primary-dark)) !important;
+}
+
+/* Queue dialog: fit the dialog content box on phones and keep the current row centered. */
+.cm-queue { width: min(100%, 420px); max-width: 100%; min-width: 0; margin-inline: auto; }
+.cm-queue-dialog::part(panel) {
+  width: min(540px, calc(100vw - 24px)) !important;
+  max-width: min(540px, calc(100vw - 24px)) !important;
+  max-height: min(78dvh, 680px) !important;
+  overflow: hidden;
+}
+.cm-queue-dialog::part(body) { overflow-y: auto; overscroll-behavior: contain; }
+.cm-queue-dialog .cm-queue-head { position: sticky; top: 0; z-index: 2; background: inherit; }
+.cm-queue-item { min-width: 0; max-width: 100%; }
+.cm-queue-play .q-main { min-width: 0; flex: 1; }
+.cm-queue-play .q-name, .cm-queue-play .q-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* CMX: opt-in liquid glass for player dialogs (queue, quality, sleep, background, lyric manager). */
+html[data-ui-preset="cmx"] mdui-dialog.cm-glass-dialog::part(panel) {
+  background: color-mix(in srgb, var(--cmx-surface, #fbf8fe) 76%, transparent) !important;
+  border: 1px solid rgba(255, 255, 255, .62);
+  border-radius: 28px !important;
+  box-shadow: 0 22px 70px rgba(31, 41, 55, .24), inset 0 1px 0 rgba(255, 255, 255, .85) !important;
+  -webkit-backdrop-filter: var(--frs-lens, blur(18px) saturate(160%));
+  backdrop-filter: var(--frs-lens, blur(18px) saturate(160%));
+}
+html.mdui-theme-dark[data-ui-preset="cmx"] mdui-dialog.cm-glass-dialog::part(panel) {
+  background: color-mix(in srgb, #211f26 78%, transparent) !important;
+  border-color: rgba(255, 255, 255, .12);
+  box-shadow: 0 22px 70px rgba(0, 0, 0, .52), inset 0 1px 0 rgba(255, 255, 255, .14) !important;
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html[data-ui-preset="cmx"] mdui-dialog.cm-glass-dialog::part(panel) { background: var(--cmx-surface, #fbf8fe) !important; }
+  html.mdui-theme-dark[data-ui-preset="cmx"] mdui-dialog.cm-glass-dialog::part(panel) { background: #211f26 !important; }
+}
+
+/* Detail pages: keep metadata beside the cover and let actions take a full row on phones. */
+.cm-detail-head { align-items: flex-start; }
+.cm-detail-head > div:not(.cm-detail-cover):not(.cm-artist-bigava) { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 599px) {
+  .cm-detail-head {
+    display: grid; grid-template-columns: 88px minmax(0, 1fr); column-gap: 12px; row-gap: 6px;
+    padding: 6px 0 16px; align-items: start;
+  }
+  .cm-detail-head > .cm-detail-cover,
+  .cm-detail-head > .cm-artist-bigava {
+    width: 88px !important; height: 88px !important; min-width: 88px; min-height: 88px;
+    grid-column: 1; grid-row: 1; border-radius: 20px; overflow: hidden;
+  }
+  .cm-detail-head > div:not(.cm-detail-cover):not(.cm-artist-bigava) { display: contents; }
+  .cm-detail-head h2, .cm-detail-head h1 {
+    grid-column: 2; grid-row: 1; align-self: start; min-width: 0; margin: 0;
+    font-size: calc(21px * var(--cm-fs, 1)); line-height: 1.28; overflow-wrap: anywhere;
+  }
+  .cm-detail-head .cm-detail-sub { grid-column: 2; min-width: 0; margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+  .cm-detail-head .cm-detail-actions {
+    grid-column: 1 / -1; margin-top: 5px; display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center;
+  }
+  .cm-detail-head .cm-detail-actions > * + * { margin-left: 0; }
+  .cm-detail-head .cm-detail-actions mdui-button { flex: 0 1 auto; max-width: 100%; }
+}
+@media (min-width: 600px) and (max-width: 899px) {
+  .cm-songs { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 900px) {
+  .cm-song { min-width: 0; }
+  .cm-songs { grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr)); column-gap: 10px; }
+}
