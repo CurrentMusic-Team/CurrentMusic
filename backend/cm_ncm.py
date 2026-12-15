@@ -1055,8 +1055,12 @@ def lyric(ncm_id, *, auto=False):
     raw = yrc_raw or lrc_raw
     parsed = [l for l in _parse_lines_ex(raw) if l[1] or l[0] == 0]
     # YRC 字段偶尔只返回元数据/残缺行：不要让残缺 YRC 把完整 LRC 遮掉。
-    yrc_usable = any(len(words) >= 2 and words[0][0] < words[-1][0] for _, _, words in parsed)
-    if yrc_raw and ((lrc_raw and len(parsed) < 2) or (auto and not yrc_usable)):
+    yrc_usable = any(words and any(str(word[1]).strip() for word in words) for _, _, words in parsed)
+    if auto:
+        # Never restrict the bridge to QQ on the strength of a timed credit
+        # or a single timestamp covering the entire line.
+        yrc_usable = any(cm_lddc.has_word_timing(text, words) for _, text, words in parsed)
+    if yrc_raw and ((lrc_raw and len(parsed) < 2) or not yrc_usable):
         if lrc_raw:
             raw = lrc_raw
             parsed = [l for l in _parse_lines_ex(raw) if l[1] or l[0] == 0]

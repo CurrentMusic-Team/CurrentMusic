@@ -5475,7 +5475,7 @@ def route(handler, method):
     if path == "/ncm/lyric" and method == "GET":
         ncm_id = int(q.get("id") or 0)
         auto = q.get("strategy") == "auto"
-        version = "auto-v1" if auto else cm_ncm.LYRIC_CACHE_VERSION
+        version = "auto-v2" if auto else cm_ncm.LYRIC_CACHE_VERSION
         key = f"lyric:{version}:{ncm_id}"
         cached = cm_db.cache_get(key)
         if cached:

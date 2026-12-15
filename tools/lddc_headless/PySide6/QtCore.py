@@ -3,6 +3,11 @@ class QObject:
     def __init__(self, *args, **kwargs):
         pass
 
+    @staticmethod
+    def tr(text, *args):
+        # Headless LDDC formats provider exceptions through QObject.tr.
+        return text
+
 
 class _Signal:
     def __init__(self, *types):
