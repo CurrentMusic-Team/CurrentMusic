@@ -41,7 +41,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
 
-    private static final String TAG = "CurrentMusic";
+    private static final String TAG = "CMWA";
     private static final String LOCAL_HOST = "cm.local";
     private static final String START_URL = "https://cm.local/index.html";
     private static final int REQ_FILE = 42;
@@ -453,6 +453,7 @@ public class MainActivity extends Activity {
             case "json": return "application/json";
             case "woff2": return "font/woff2";
             case "ico": return "image/x-icon";
+            case "wasm": return "application/wasm";
             default: return "application/octet-stream";
         }
     }
@@ -837,14 +838,14 @@ public class MainActivity extends Activity {
                     if (b64.startsWith("data:") && comma > 0) b64 = b64.substring(comma + 1);
                     byte[] data = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
                     String name = (fileName == null || fileName.isEmpty())
-                            ? "CurrentMusic-share.jpg"
+                            ? "CMWA-share.jpg"
                             : fileName.replaceAll("[\\\\/:*?\"<>|]", "_");
                     if (Build.VERSION.SDK_INT >= 29) {
                         android.content.ContentValues v = new android.content.ContentValues();
                         v.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name);
                         v.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
                         v.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,
-                                android.os.Environment.DIRECTORY_PICTURES + "/CurrentMusic");
+                                android.os.Environment.DIRECTORY_PICTURES + "/CMWA");
                         Uri uri = getContentResolver().insert(
                                 android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
                         if (uri == null) throw new IOException("无法创建图片");
@@ -854,7 +855,7 @@ public class MainActivity extends Activity {
                         }
                     } else {
                         java.io.File base = getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES);
-                        java.io.File dir = new java.io.File(base, "CurrentMusic");
+                        java.io.File dir = new java.io.File(base, "CMWA");
                         if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建目录");
                         java.io.File f = new java.io.File(dir, name);
                         try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) { out.write(data); }
@@ -1027,7 +1028,7 @@ public class MainActivity extends Activity {
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(6000);
             conn.setReadTimeout(6000);
-            conn.setRequestProperty("User-Agent", "CurrentMusic/" + appVersionName());
+            conn.setRequestProperty("User-Agent", "CMWA/" + appVersionName());
             conn.setRequestProperty("Accept", "*/*");
             int code = conn.getResponseCode();
             if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
@@ -1070,7 +1071,7 @@ public class MainActivity extends Activity {
     private void startApkDownload(String url, String fileName) {
         try {
             String name = (fileName == null || fileName.isEmpty())
-                    ? "CurrentMusic-update.apk" : fileName.replaceAll("[\\/:*?\"<>|]", "_");
+                    ? "CMWA-update.apk" : fileName.replaceAll("[\\/:*?\"<>|]", "_");
             android.app.DownloadManager.Request req = new android.app.DownloadManager.Request(
                     android.net.Uri.parse(url));
             req.setTitle("下载安装包");
@@ -1155,11 +1156,11 @@ public class MainActivity extends Activity {
         try {
             String safeName = fileName.replaceAll("[\\\\/:*?\"<>|]", "_");
             String safeDir = (subDir == null || subDir.trim().isEmpty())
-                    ? "CurrentMusic" : subDir.replaceAll("[\\\\/:*?\"<>|]", "_");
+                    ? "CMWA" : subDir.replaceAll("[\\\\/:*?\"<>|]", "_");
             android.app.DownloadManager.Request req = new android.app.DownloadManager.Request(
                     android.net.Uri.parse(url));
             req.setTitle(safeName);
-            req.setDescription("CurrentMusic 下载");
+            req.setDescription("CMWA 下载");
             req.setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             req.setDestinationInExternalPublicDir(
                     android.os.Environment.DIRECTORY_MUSIC, "/" + safeDir + "/" + safeName);
@@ -1251,7 +1252,7 @@ public class MainActivity extends Activity {
                 finishAndRemoveTask();
             } else {
                 lastBack = now;
-                Toast.makeText(this, "再按一次退出 CurrentMusic", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "再按一次退出 CMWA", Toast.LENGTH_SHORT).show();
             }
         });
     }

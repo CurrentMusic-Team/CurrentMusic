@@ -34,7 +34,7 @@ import java.util.concurrent.Executors;
  */
 public class PlaybackService extends Service {
 
-    private static final String CHANNEL_ID = "currentmusic_playback";
+    private static final String CHANNEL_ID = "cmwa_playback";
     private static final int NOTI_ID = 100;
     static final String ACTION_PLAY = "cm.action.PLAY";
     static final String ACTION_PAUSE = "cm.action.PAUSE";
@@ -48,7 +48,7 @@ public class PlaybackService extends Service {
     private final Handler main = new Handler(Looper.getMainLooper());
 
     // 当前媒体状态（服务未运行时桥调用先落静态字段，启动后首次通知即带上）
-    private String title = "CurrentMusic", artist = "", album = "";
+    private String title = "CMWA", artist = "", album = "";
     private long durationMs = 0;
     private boolean playing = false;
     private long positionMs = 0;
@@ -69,7 +69,7 @@ public class PlaybackService extends Service {
             ch.setShowBadge(false);
             nm.createNotificationChannel(ch);
         }
-        ms = new MediaSession(this, "CurrentMusic");
+        ms = new MediaSession(this, "CMWA");
         ms.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() { MainActivity.runJs("window.__cmPlayer&&window.__cmPlayer.player.play()"); }
             @Override public void onPause() { MainActivity.runJs("window.__cmPlayer&&window.__cmPlayer.player.pause()"); }
@@ -107,7 +107,7 @@ public class PlaybackService extends Service {
         startForeground(NOTI_ID, buildNotification());
         if (wl == null) {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-            wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CurrentMusic:playback");
+            wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CMWA:playback");
             wl.setReferenceCounted(false);
         }
         acquireLock();
@@ -140,7 +140,7 @@ public class PlaybackService extends Service {
 
     // 服务未启动时（首播竞态：mediaMeta 先于 keepAlive 的 startService 到达）暂存，
     // onCreate 后恢复，首条通知即带正确曲目
-    private static String pTitle = "CurrentMusic", pArtist = "", pAlbum = "", pPic = "";
+    private static String pTitle = "CMWA", pArtist = "", pAlbum = "", pPic = "";
     private static long pDur = 0;
     private static boolean pPlaying = false;
     private static long pPos = 0;
@@ -198,7 +198,7 @@ public class PlaybackService extends Service {
     }
 
     private void applyMediaInfo(String t, String a, String al, long dur, String pic) {
-        title = t == null || t.isEmpty() ? "CurrentMusic" : t;
+        title = t == null || t.isEmpty() ? "CMWA" : t;
         artist = a == null ? "" : a;
         album = al == null ? "" : al;
         durationMs = Math.max(0, dur);
@@ -314,7 +314,7 @@ public class PlaybackService extends Service {
             c = (HttpURLConnection) new URL(u).openConnection();
             c.setConnectTimeout(6000);
             c.setReadTimeout(6000);
-            c.setRequestProperty("User-Agent", "CurrentMusic/1.0");
+            c.setRequestProperty("User-Agent", "CMWA/1.0");
             try (InputStream in = c.getInputStream()) {
                 return BitmapFactory.decodeStream(in);
             }

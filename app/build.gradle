@@ -10,7 +10,7 @@ android {
     compileSdkMinor 0
 
     defaultConfig {
-        applicationId 'com.rcst20.currentmusic'
+        applicationId providers.gradleProperty('cmApplicationId').getOrElse('com.rcst20.cmwa')
         minSdk 24
         targetSdk 34
         versionCode providers.gradleProperty('cmVersionCode').getOrElse(webVersion[2]).toInteger()

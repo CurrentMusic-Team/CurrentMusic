@@ -1,0 +1,50 @@
+name: CMWA Android Build
+
+on:
+  push:
+    branches: [ci/cmwa-android-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build CMWA Unsigned APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Install Android SDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager 'platforms;android-37.0' 'build-tools;35.0.0'
+      - name: Verify WebView assets
+        run: |
+          for f in app/src/main/assets/www/index.html app/src/main/assets/www/app.js app/src/main/assets/www/app.css; do
+            test -s "$f"
+          done
+      - name: Build release unsigned APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :app:assembleRelease \
+            -PcmApplicationId=com.rcst20.cmwa \
+            -PcmVersionName=1.28.88 \
+            -PcmVersionCode=180
+      - name: Upload unsigned APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cmwa-unsigned-apk
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 7

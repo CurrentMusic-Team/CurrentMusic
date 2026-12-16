@@ -41,7 +41,7 @@ final class DesktopLyricsOverlay {
     static final String KEY_ENABLED = "desktop_lyrics_enabled";
     private static final String KEY_X = "desktop_lyrics_x";
     private static final String KEY_Y = "desktop_lyrics_y";
-    private static final String TAG = "CurrentMusicLyrics";
+    private static final String TAG = "CMWALyrics";
     private static final int COLOR_BG_TOP = 0xF216181E;
     private static final int COLOR_BG_BOTTOM = 0xE60B0D11;
     private static final int COLOR_CURRENT = Color.WHITE;
@@ -176,7 +176,7 @@ final class DesktopLyricsOverlay {
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                 | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED;
         lp.gravity = Gravity.TOP | Gravity.START;
-        lp.setTitle("CurrentMusic 桌面歌词");
+        lp.setTitle("CMWA 桌面歌词");
         lp.width = width;
         lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
         float sx = prefs(service).getFloat(KEY_X, .5f);
@@ -203,7 +203,7 @@ final class DesktopLyricsOverlay {
         box.setPadding(padH, padV, padH, padV);
         box.setClickable(true);
         box.setFocusable(false);
-        box.setContentDescription("桌面歌词：拖动调整位置，点击回到 CurrentMusic");
+        box.setContentDescription("桌面歌词：拖动调整位置，点击回到 CMWA");
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[]{COLOR_BG_TOP, COLOR_BG_BOTTOM});
         bg.setCornerRadius(dp(24));
