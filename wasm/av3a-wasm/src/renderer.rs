@@ -6,6 +6,8 @@ use avs3a::metadata::{DynamicObjectPosition, FrameMetadata, MetadataGainUnit};
 
 const MAX_DELAY: usize = 128;
 const MAX_SOURCES: usize = 32;
+const LIM_LOOKAHEAD: usize = 64;
+const LIM_CEILING: f32 = 0.94;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RenderMode {
@@ -51,6 +53,11 @@ pub struct SpatialRenderer {
     cross_l: [f32; MAX_DELAY],
     cross_r: [f32; MAX_DELAY],
     cross_pos: usize,
+    lim_l: [f32; LIM_LOOKAHEAD],
+    lim_r: [f32; LIM_LOOKAHEAD],
+    lim_peaks: [f32; LIM_LOOKAHEAD],
+    lim_pos: usize,
+    lim_gain: f32,
 }
 
 impl SpatialRenderer {
@@ -62,6 +69,11 @@ impl SpatialRenderer {
             cross_l: [0.0; MAX_DELAY],
             cross_r: [0.0; MAX_DELAY],
             cross_pos: 0,
+            lim_l: [0.0; LIM_LOOKAHEAD],
+            lim_r: [0.0; LIM_LOOKAHEAD],
+            lim_peaks: [0.0; LIM_LOOKAHEAD],
+            lim_pos: 0,
+            lim_gain: 1.0,
         }
     }
 
@@ -70,6 +82,28 @@ impl SpatialRenderer {
         self.cross_l = [0.0; MAX_DELAY];
         self.cross_r = [0.0; MAX_DELAY];
         self.cross_pos = 0;
+        self.lim_l = [0.0; LIM_LOOKAHEAD];
+        self.lim_r = [0.0; LIM_LOOKAHEAD];
+        self.lim_peaks = [0.0; LIM_LOOKAHEAD];
+        self.lim_pos = 0;
+        self.lim_gain = 1.0;
+    }
+
+    #[inline]
+    fn process_limiter(&mut self, in_l: f32, in_r: f32, attack_a: f32, release_a: f32) -> (f32, f32) {
+        let dl = self.lim_l[self.lim_pos];
+        let dr = self.lim_r[self.lim_pos];
+        self.lim_l[self.lim_pos] = in_l;
+        self.lim_r[self.lim_pos] = in_r;
+        self.lim_peaks[self.lim_pos] = in_l.abs().max(in_r.abs());
+        self.lim_pos = (self.lim_pos + 1) % LIM_LOOKAHEAD;
+
+        let win_peak = self.lim_peaks.iter().copied().fold(0.0_f32, f32::max);
+        let target = if win_peak > LIM_CEILING { LIM_CEILING / win_peak } else { 1.0 };
+        let coeff = if target < self.lim_gain { attack_a } else { release_a };
+        self.lim_gain = self.lim_gain * coeff + target * (1.0 - coeff);
+
+        (safety_ceiling(dl * self.lim_gain), safety_ceiling(dr * self.lim_gain))
     }
 
     pub fn render(
@@ -88,24 +122,35 @@ impl SpatialRenderer {
         }
 
         let inv_scale = 1.0_f32 / FLOAT_FULL_SCALE;
+        let attack_a = (-1.0 / (0.00035 * self.sample_rate)).exp();
+        let release_a = (-1.0 / (0.120 * self.sample_rate)).exp();
+
         if config.profile == CodecProfile::ChannelBased && config.channel_config == Some(ChannelConfig::Mono) {
             for t in 0..frames {
-                let s = soft_limit(interleaved[t] * inv_scale);
-                out[t * 2] = s;
-                out[t * 2 + 1] = s;
+                let s = interleaved[t] * inv_scale;
+                let (ol, or) = self.process_limiter(s, s, attack_a, release_a);
+                out[t * 2] = ol;
+                out[t * 2 + 1] = or;
             }
             return;
         }
         if config.profile == CodecProfile::ChannelBased && config.channel_config == Some(ChannelConfig::Stereo) {
             for t in 0..frames {
-                out[t * 2] = soft_limit(interleaved[t * 2] * inv_scale);
-                out[t * 2 + 1] = soft_limit(interleaved[t * 2 + 1] * inv_scale);
+                let (ol, or) = self.process_limiter(
+                    interleaved[t * 2] * inv_scale,
+                    interleaved[t * 2 + 1] * inv_scale,
+                    attack_a,
+                    release_a,
+                );
+                out[t * 2] = ol;
+                out[t * 2 + 1] = or;
             }
             return;
         }
 
         let mut layout: [(f32, f32, f32, bool); MAX_SOURCES] = [(0.0, 0.0, 0.0, false); MAX_SOURCES];
         fill_source_positions(config, meta, &mut layout);
+        let mix_norm = compute_mix_norm(config);
 
         let bed_ch = usize::from(config.bed_channels);
         if self.mode == RenderMode::Stereo {
@@ -117,18 +162,19 @@ impl SpatialRenderer {
                     if gain == 0.0 {
                         continue;
                     }
-                    let s = sample_raw * inv_scale * gain;
+                    let s = sample_raw * inv_scale * gain * mix_norm;
                     if is_lfe {
-                        l += s * 0.5;
-                        r += s * 0.5;
+                        l += s * 0.35;
+                        r += s * 0.35;
                     } else {
                         let (gl, gr) = stereo_pan_gains(az, el, i < bed_ch);
                         l += s * gl;
                         r += s * gr;
                     }
                 }
-                out[t * 2] = soft_limit(l);
-                out[t * 2 + 1] = soft_limit(r);
+                let (ol, or) = self.process_limiter(l, r, attack_a, release_a);
+                out[t * 2] = ol;
+                out[t * 2 + 1] = or;
             }
             return;
         }
@@ -147,10 +193,10 @@ impl SpatialRenderer {
                 if gain == 0.0 {
                     continue;
                 }
-                let s = sample_raw * inv_scale * gain;
+                let s = sample_raw * inv_scale * gain * mix_norm;
                 if is_lfe {
-                    l_sum += s * 0.45;
-                    r_sum += s * 0.45;
+                    l_sum += s * 0.35;
+                    r_sum += s * 0.35;
                     continue;
                 }
 
@@ -162,16 +208,17 @@ impl SpatialRenderer {
                 let lateral = (sin_az * cos_el).clamp(-1.0, 1.0);
                 let itd_samples = (lateral.abs() + lateral.abs().asin()) * delay_scale * 7.5;
                 let rear_atten = if az.cos() < 0.0 { 0.88 + 0.12 * (1.0 + az.cos()) } else { 1.0 };
+                let height_atten = 1.0 - (el.abs() / (PI * 0.5)) * 0.12;
 
-                // Head shadowing on contralateral ear + bright ipsilateral pinna presence.
+                // Constant-power head shadowing on contralateral ear + ipsilateral pinna presence.
                 let shadow_strength = lateral.abs() * 0.42;
-                let ild_ipsi = (1.0 + 0.18 * lateral.abs()) * rear_atten;
-                let ild_contra = (1.0 - 0.38 * lateral.abs()) * rear_atten;
+                let ild_ipsi = (0.71 + 0.24 * lateral.abs()) * rear_atten * height_atten;
+                let ild_contra = (0.71 - 0.36 * lateral.abs()) * rear_atten * height_atten;
 
                 let st = &mut self.states[i];
                 // Elevation cue: subtle upper-band lift for overhead sources (sin(el) > 0).
                 st.elev_l = st.elev_l * elev_a + s * (1.0 - elev_a);
-                let elev_boost = s + (el.sin().max(0.0) * 0.22) * (s - st.elev_l);
+                let elev_boost = s + (el.sin().max(0.0) * 0.12) * (s - st.elev_l);
 
                 // Push into stereo delay rings so fractional ITD is clean without per-sample allocation.
                 st.ring_l[st.pos] = elev_boost;
@@ -201,8 +248,14 @@ impl SpatialRenderer {
             let xr = self.cross_r[(self.cross_pos + MAX_DELAY - cross_delay) % MAX_DELAY];
             let xl = self.cross_l[(self.cross_pos + MAX_DELAY - cross_delay) % MAX_DELAY];
             self.cross_pos = (self.cross_pos + 1) % MAX_DELAY;
-            out[t * 2] = soft_limit(l_sum * 0.92 + xr * 0.08);
-            out[t * 2 + 1] = soft_limit(r_sum * 0.92 + xl * 0.08);
+            let (ol, or) = self.process_limiter(
+                l_sum * 0.92 + xr * 0.08,
+                r_sum * 0.92 + xl * 0.08,
+                attack_a,
+                release_a,
+            );
+            out[t * 2] = ol;
+            out[t * 2 + 1] = or;
         }
     }
 }
@@ -218,20 +271,43 @@ fn read_frac(ring: &[f32; MAX_DELAY], write_pos: usize, delay: f32) -> f32 {
 }
 
 #[inline]
-fn soft_limit(x: f32) -> f32 {
-    if x.abs() <= 0.88 {
+fn safety_ceiling(x: f32) -> f32 {
+    if x.abs() <= 0.96 {
         x
     } else {
-        x.signum() * (0.88 + 0.12 * ((x.abs() - 0.88) / 0.12).tanh())
+        x.signum() * (0.96 + 0.035 * ((x.abs() - 0.96) / 0.035).tanh())
     }
 }
 
+fn compute_mix_norm(config: &DecoderConfig) -> f32 {
+    let ch_count = usize::from(config.channels).min(MAX_SOURCES);
+    if config.profile == CodecProfile::Hoa {
+        let eff_ch: f32 = 1.0
+            + (1..ch_count)
+                .map(|i| 0.4225 / (i as f32))
+                .sum::<f32>();
+        return 0.88 * (2.0_f32 / eff_ch.max(2.0)).sqrt();
+    }
+    let bed_count = if config.sound_bed_type == Some(SoundBedType::ObjectsOnly) {
+        0
+    } else {
+        usize::from(config.bed_channels).min(ch_count)
+    };
+    let speakers = config.channel_config.map(bed_speaker_angles).unwrap_or(&[]);
+    let n_lfe = (0..bed_count)
+        .filter(|&i| speakers.get(i).map(|s| s.2).unwrap_or(false))
+        .count();
+    let n_full = ch_count.saturating_sub(n_lfe);
+    let eff_ch = (n_full as f32) + 0.25 * (n_lfe as f32);
+    0.88 * (2.0_f32 / eff_ch.max(2.0)).sqrt()
+}
+
 fn stereo_pan_gains(az_deg: f32, el_deg: f32, _is_bed: bool) -> (f32, f32) {
-    let norm = (az_deg.clamp(-180.0, 180.0)) / 180.0;
-    let theta = (0.5 - norm.clamp(-1.0, 1.0) * 0.5) * (PI * 0.5);
+    let pan = (az_deg.clamp(-180.0, 180.0).to_radians().sin() * 1.15).clamp(-1.0, 1.0);
+    let theta = (0.5 - pan * 0.5) * (PI * 0.5);
     let height_att = 1.0 - (el_deg.abs() / 90.0) * 0.18;
     let rear_att = if az_deg.abs() > 95.0 { 0.72 } else { 1.0 };
-    let scale = height_att * rear_att * 0.65;
+    let scale = height_att * rear_att;
     (theta.cos() * scale, theta.sin() * scale)
 }
 
@@ -287,10 +363,10 @@ fn fill_source_positions(
     if config.profile == CodecProfile::Hoa {
         // Basic virtual horizontal/height cardioid decode weights for ACN/SN3D HOA channels.
         // Fall back to balanced ambient spread so HOA1/2/3 renders cleanly without silence.
-        out[0] = (0.0, 0.0, 0.65, false);
+        out[0] = (0.0, 0.0, 1.0, false);
         for (i, slot) in out.iter_mut().enumerate().take(ch_count).skip(1) {
             let az = if i % 2 == 1 { 45.0 } else { -45.0 } * ((i as f32 + 1.0) * 0.5).min(3.0);
-            *slot = (az, 0.0, 0.45 / (i as f32).sqrt(), false);
+            *slot = (az, 0.0, 0.65 / (i as f32).sqrt(), false);
         }
         return;
     }
@@ -298,16 +374,16 @@ fn fill_source_positions(
     let speakers = config.channel_config.map(bed_speaker_angles).unwrap_or(&[]);
     for i in 0..bed_count {
         if let Some(&(az, el, is_lfe)) = speakers.get(i) {
-            out[i] = (az, el, 0.72, is_lfe);
+            out[i] = (az, el, 1.0, is_lfe);
         } else {
-            out[i] = (0.0, 0.0, 0.6, false);
+            out[i] = (0.0, 0.0, 0.85, false);
         }
     }
 
     // Object channels follow bed channels in Mixed profile.
     for i in bed_count..ch_count {
         let sign = if (i - bed_count) % 2 == 0 { 1.0 } else { -1.0 };
-        out[i] = (sign * 45.0, 15.0, 0.72, false);
+        out[i] = (sign * 45.0, 15.0, 1.0, false);
     }
 
     if let Some(frame_meta) = meta {
@@ -331,7 +407,7 @@ fn fill_source_positions(
                             (az, el)
                         }
                     };
-                    let gain = l1.gain.unwrap_or(1.0).clamp(0.0, 4.0) * 0.72;
+                    let gain = l1.gain.unwrap_or(1.0).clamp(0.0, 2.0);
                     out[ch_idx] = (az, el, gain, false);
                 }
             }
@@ -350,7 +426,7 @@ fn fill_source_positions(
                         MetadataGainUnit::Linear => g.value,
                         MetadataGainUnit::Decibels => 10.0_f32.powf(g.value / 20.0),
                     };
-                    out[idx].2 = linear.clamp(0.0, 4.0) * 0.72;
+                    out[idx].2 = linear.clamp(0.0, 2.0);
                 }
             }
         }
