@@ -40,8 +40,8 @@ jobs:
           chmod +x ./gradlew
           ./gradlew --no-daemon :app:assembleRelease \
             -PcmApplicationId=com.rcst20.cmwa \
-            -PcmVersionName=1.28.90 \
-            -PcmVersionCode=182
+            -PcmVersionName=1.28.91 \
+            -PcmVersionCode=183
       - name: Upload unsigned APK artifact
         uses: actions/upload-artifact@v4
         with:
