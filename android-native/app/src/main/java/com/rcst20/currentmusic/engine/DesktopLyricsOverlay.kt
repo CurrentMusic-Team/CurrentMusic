@@ -37,7 +37,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
-import android.view.animation.FastOutSlowInInterpolator
+import android.view.animation.PathInterpolator
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 import coil.ImageLoader
@@ -680,7 +680,7 @@ internal class DesktopLyricsOverlay(
     private inner class DynamicIslandView(context: Context) : View(context) {
         private val density = resources.displayMetrics.density
         private val scaledDensity = resources.displayMetrics.scaledDensity
-        private val fastOutSlowIn = FastOutSlowInInterpolator()
+        private val fastOutSlowIn = PathInterpolator(0.4f, 0f, 0.2f, 1f)
 
         var showTranslation = true
 
