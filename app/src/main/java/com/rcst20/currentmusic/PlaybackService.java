@@ -5,7 +5,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -54,6 +57,19 @@ public class PlaybackService extends Service {
     private long positionMs = 0;
     private Bitmap art;
     private String artUrl = "";
+    private boolean screenReceiverRegistered = false;
+    private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            String action = intent != null ? intent.getAction() : null;
+            if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                DesktopLyricsOverlay.onScreenStateChanged(false);
+            } else if (Intent.ACTION_SCREEN_ON.equals(action) || Intent.ACTION_USER_PRESENT.equals(action)) {
+                PowerManager pwr = (PowerManager) getSystemService(POWER_SERVICE);
+                DesktopLyricsOverlay.onScreenStateChanged(pwr == null || pwr.isInteractive());
+            }
+        }
+    };
 
     @Override
     public void onCreate() {
@@ -78,7 +94,21 @@ public class PlaybackService extends Service {
         });
         ms.setActive(true);
         // 桌面歌词由播放服务托管：用户之前开启过就恢复，权限被撤销时 restore() 会关闭开关。
+        IntentFilter sf = new IntentFilter();
+        sf.addAction(Intent.ACTION_SCREEN_OFF);
+        sf.addAction(Intent.ACTION_SCREEN_ON);
+        sf.addAction(Intent.ACTION_USER_PRESENT);
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(screenReceiver, sf, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(screenReceiver, sf);
+            }
+            screenReceiverRegistered = true;
+        } catch (RuntimeException ignored) {
+        }
         DesktopLyricsOverlay.restore(this);
+        DesktopLyricsOverlay.updateMediaState(title, artist, durationMs, playing, positionMs, art);
         // 恢复暂存封面（异步取图；首次 startForeground 先出文字通知，图到后随状态刷新带上）
         artUrl = pPic;
         if (!pPic.isEmpty()) {
@@ -197,6 +227,41 @@ public class PlaybackService extends Service {
         applyDesktopLyrics(want);
     }
 
+    /** 灵动岛桌面歌词手势触发播放控制。 */
+    static void dispatchMediaAction(String action) {
+        PlaybackService s = inst;
+        if (action == null) return;
+        if (s != null && s.ms != null) {
+            switch (action) {
+                case "toggle":
+                    if (s.playing) s.ms.getController().getTransportControls().pause();
+                    else s.ms.getController().getTransportControls().play();
+                    return;
+                case "next":
+                    s.ms.getController().getTransportControls().skipToNext();
+                    return;
+                case "prev":
+                    s.ms.getController().getTransportControls().skipToPrevious();
+                    return;
+                default:
+                    break;
+            }
+        }
+        switch (action) {
+            case "toggle":
+                MainActivity.runJs("window.__cmPlayer&&(window.__cmPlayer.player.isPlaying()?window.__cmPlayer.player.pause():window.__cmPlayer.player.play())");
+                break;
+            case "next":
+                MainActivity.runJs("window.__cmPlayer&&window.__cmPlayer.player.next()");
+                break;
+            case "prev":
+                MainActivity.runJs("window.__cmPlayer&&window.__cmPlayer.player.prev()");
+                break;
+            default:
+                break;
+        }
+    }
+
     private void applyMediaInfo(String t, String a, String al, long dur, String pic) {
         title = t == null || t.isEmpty() ? "CMWA" : t;
         artist = a == null ? "" : a;
@@ -213,12 +278,14 @@ public class PlaybackService extends Service {
                         art = b;
                         publishMetadata();
                         notifyNotification();
+                        DesktopLyricsOverlay.updateMediaState(title, artist, durationMs, playing, positionMs, art);
                     }
                 });
             }
         }
         publishMetadata();
         notifyNotification();
+        DesktopLyricsOverlay.updateMediaState(title, artist, durationMs, playing, positionMs, art);
     }
 
     private void applyPlaybackState(boolean isPlaying, long posMs) {
@@ -226,6 +293,7 @@ public class PlaybackService extends Service {
         positionMs = Math.max(0, posMs);
         publishState();
         notifyNotification();
+        DesktopLyricsOverlay.updateMediaState(title, artist, durationMs, playing, positionMs, art);
     }
 
     private void publishMetadata() {
@@ -334,6 +402,10 @@ public class PlaybackService extends Service {
     @Override
     public void onDestroy() {
         main.removeCallbacks(renewLock);
+        if (screenReceiverRegistered) {
+            screenReceiverRegistered = false;
+            try { unregisterReceiver(screenReceiver); } catch (RuntimeException ignored) {}
+        }
         DesktopLyricsOverlay.detach();
         if (ms != null) {
             ms.setActive(false);

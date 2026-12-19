@@ -174,6 +174,18 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        DesktopLyricsOverlay.setAppForeground(true);
+    }
+
+    @Override
+    protected void onStop() {
+        DesktopLyricsOverlay.setAppForeground(false);
+        super.onStop();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         if (!Settings.canDrawOverlays(this) && DesktopLyricsOverlay.isEnabled(this)) {
@@ -674,6 +686,42 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void desktopLyric(final String current, final String next) {
             DesktopLyricsOverlay.updateLyric(current, next);
+        }
+
+        /** 灵动岛桌面歌词结构化逐字歌词与元信息推送。 */
+        @JavascriptInterface
+        public void desktopLyricLine(final String json) {
+            DesktopLyricsOverlay.updateRichLine(json);
+        }
+
+        /** WebAudio 实时频谱/节拍/人声遥测（仅播放且悬浮窗活跃时调用）。 */
+        @JavascriptInterface
+        public void desktopLyricAudio(final float energy, final float beat, final float vocal, final float high, final String bandsCsv) {
+            DesktopLyricsOverlay.updateAudioTelemetry(energy, beat, vocal, high, bandsCsv);
+        }
+
+        /** 读取灵动岛桌面歌词配置 JSON。 */
+        @JavascriptInterface
+        public String getDesktopLyricsConfig() {
+            return DesktopLyricsOverlay.getConfigJson(MainActivity.this);
+        }
+
+        /** 保存并应用灵动岛桌面歌词配置 JSON。 */
+        @JavascriptInterface
+        public void setDesktopLyricsConfig(final String json) {
+            DesktopLyricsOverlay.setConfigJson(MainActivity.this, json);
+        }
+
+        /** 设置桌面歌词锁定穿透状态。 */
+        @JavascriptInterface
+        public void setDesktopLyricsLocked(final boolean locked) {
+            DesktopLyricsOverlay.setLocked(MainActivity.this, locked);
+        }
+
+        /** 预览弹窗打开时暂时隐藏桌面悬浮窗。 */
+        @JavascriptInterface
+        public void setDesktopLyricsPreviewOpen(final boolean open) {
+            DesktopLyricsOverlay.setPreviewOpen(open);
         }
 
         // ---------------- DLNA 投屏 ----------------
