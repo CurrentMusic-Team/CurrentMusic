@@ -43,6 +43,7 @@ internal class EngineViewModel(app: Application) : AndroidViewModel(app) {
     fun setDesktopLyricsLocked(locked: Boolean) = runtime.setDesktopLyricsLocked(locked)
     fun setDesktopLyricsTranslation(show: Boolean) = runtime.setDesktopLyricsTranslation(show)
     fun refreshDesktopOverlayPermission() = runtime.refreshDesktopOverlayPermission()
+    fun notifyDesktopLyricsConfigChanged() = runtime.notifyDesktopLyricsConfigChanged()
     fun accountClient() = runtime.accountClient()
     fun commentsClient() = runtime.commentsClient()
     fun musicCatalog() = MusicCatalog(runtime, account.value.revision)

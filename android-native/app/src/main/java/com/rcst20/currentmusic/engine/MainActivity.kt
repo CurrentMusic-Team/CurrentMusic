@@ -116,6 +116,14 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         readAuthorization(intent)
     }
+    override fun onStart() {
+        super.onStart()
+        (application as EngineApplication).runtime.setAppForeground(true)
+    }
+    override fun onStop() {
+        (application as EngineApplication).runtime.setAppForeground(false)
+        super.onStop()
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -566,7 +574,9 @@ private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (Th
     val desktopLocked by model.desktopLyricsLocked.collectAsStateWithLifecycle()
     val desktopTranslation by model.desktopLyricsTranslation.collectAsStateWithLifecycle()
     var showOverlayDialog by remember { mutableStateOf(false) }
+    var showDesktopSettings by remember { mutableStateOf(false) }
     var pendingDesktopEnable by remember { mutableStateOf(false) }
+    if (showDesktopSettings) DesktopLyricsSettingsSheet(model) { showDesktopSettings = false }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -658,12 +668,20 @@ private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (Th
             ListItem(
                 headlineContent = { Text("桌面歌词") },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                supportingContent = { Text("以圆角胶囊悬浮展示歌词、翻译、封面、进度与频谱") },
+                supportingContent = { Text("灵动岛双窗口悬浮展示逐字歌词、封面、竖向进度与辉光律动") },
                 leadingContent = { Icon(painterResource(R.drawable.ic_lyrics), null) },
                 trailingContent = {
                     androidx.compose.material3.Switch(desktopEnabled, toggleDesktop, modifier = Modifier.apiHelp(ApiTopic.LYRICS))
                 },
                 modifier = Modifier.helpClickable(ApiTopic.LYRICS) { toggleDesktop(!desktopEnabled) }
+            )
+            CtSettingsDivider()
+            ListItem(
+                headlineContent = { Text("桌面歌词外观与律动") },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                supportingContent = { Text("实时预览、舞台/精致模式、字色外发光、辉光律动与手势") },
+                leadingContent = { Icon(painterResource(R.drawable.ic_settings), null) },
+                modifier = Modifier.helpClickable(ApiTopic.LYRICS) { showDesktopSettings = true }
             )
             CtSettingsDivider()
             ListItem(

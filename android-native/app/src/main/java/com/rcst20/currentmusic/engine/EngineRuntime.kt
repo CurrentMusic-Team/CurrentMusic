@@ -1432,6 +1432,14 @@ internal class EngineRuntime(
         }
     }
 
+    fun setAppForeground(foreground: Boolean) {
+        desktopOverlay.setAppForeground(foreground)
+    }
+
+    fun notifyDesktopLyricsConfigChanged() {
+        syncDesktopLyrics()
+    }
+
     private fun ensureDesktopLyricsLoaded(track: Track) {
         desktopLyricsFetchJob?.cancel()
         val key = track.key
