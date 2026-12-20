@@ -164,8 +164,8 @@ function lensBlurOf(el) {
 }
 
 const TARGETS = [
-  { sel: '#bottomNav',        id: 'cmLensNav',    radius: null, bevel: 22, maxd: 18 },
-  { sel: '.cm-mini-inner',    id: 'cmLensMini',   radius: 16,   bevel: 18, maxd: 14 },
+  { sel: '#bottomNav',        id: 'cmLensNav',    radius: 'css', bevel: 22, maxd: 18 },
+  { sel: '.cm-mini-inner',    id: 'cmLensMini',   radius: 'css', bevel: 18, maxd: 14 },
   { sel: '#topbar',           id: 'cmLensTop',    radius: 0,    bevel: 18, maxd: 12 },
   { sel: '.cmt-composer',     id: 'cmLensCmt',    radius: 0,    bevel: 16, maxd: 10 },
   { sel: '.pl-lyric-mode',    id: 'cmLensLyric',  radius: 999,  bevel: 12, maxd: 10 },
@@ -184,14 +184,16 @@ const TARGETS = [
 // 否则 24px 的位移作用在 66px 高的胶囊上会把文字边缘撕开。
 // radius: 'css' = 读元素自己的 border-radius（手机 33px 导航胶囊 / 24px 迷你条）。
 const CMX_TARGETS = [
-  { sel: '#bottomNav',     id: 'cmxLensNav',  radius: 'css', bevel: 24, maxd: 13, blur: 4,
-    media: '(max-width: 899px)' },
-  { sel: '.cm-mini-inner', id: 'cmxLensMini', radius: 'css', bevel: 20, maxd: 11, blur: 4,
-    media: '(max-width: 899px)' },
+  { sel: '#bottomNav',     id: 'cmxLensNav',  radius: 'css', bevel: 22, maxd: 12, blur: 4 },
+  { sel: '.cm-mini-inner', id: 'cmxLensMini', radius: 'css', bevel: 20, maxd: 11, blur: 4 },
   { sel: 'mdui-dialog.cm-glass-dialog', id: 'cmxLensDialog', radius: 24, bevel: 18, maxd: 12,
     panel: true },
 ];
-const TARGETS_BY_PRESET = { frost: TARGETS, cmx: CMX_TARGETS };
+const GLASS_TARGETS = [
+  { sel: '#bottomNav',     id: 'glsLensNav',  radius: 'css', bevel: 20, maxd: 12, blur: 6 },
+  { sel: '.cm-mini-inner', id: 'glsLensMini', radius: 'css', bevel: 18, maxd: 11, blur: 6 },
+];
+const TARGETS_BY_PRESET = { frost: TARGETS, cmx: CMX_TARGETS, glass: GLASS_TARGETS };
 
 function activeTargets() {
   return TARGETS_BY_PRESET[document.documentElement.getAttribute('data-ui-preset')] || null;
@@ -224,10 +226,11 @@ function targetEls(t) {
   return out;
 }
 
-/** 移除所有折射透镜：切换皮肤到没有玻璃目标的主题时必须清掉，
+/** 移除不属于当前激活目标的折射透镜：切换皮肤到没有玻璃目标或减少目标时清掉，
     否则旧的 displacement 滤镜会留在底栏/胶囊上，看起来像一层糊住的白色覆盖物。 */
-function removeLenses() {
+function cleanupLenses(activeIds = null) {
   Object.keys(built).forEach(id => {
+    if (activeIds && activeIds.has(id)) return;
     const b = built[id];
     if (b && b.el) {
       try { b.el.style.removeProperty('--frs-lens'); } catch { /* 忽略 */ }
@@ -236,6 +239,7 @@ function removeLenses() {
       try { b.filterNode.parentNode.removeChild(b.filterNode); } catch { /* 忽略 */ }
     }
     delete built[id];
+    delete lastSig[id];
   });
 }
 
@@ -243,16 +247,19 @@ export function refreshGlass() {
   const targets = activeTargets();
   // 先判断皮肤：非玻璃皮肤必须清掉旧滤镜，不能因为「当前内核不支持折射」就跳过清理，
   // 否则上一套皮肤留下的 --frs-lens 会像一层糊住的白膜压在胶囊上。
-  if (!targets) { removeLenses(); return; }
+  if (!targets) { cleanupLenses(); return; }
   if (!glassRefractionSupported()) return;
+  const activeIds = new Set();
   targets.forEach(t => {
     targetEls(t).forEach(({ el, id }) => {
+      activeIds.add(id);
       const r = layoutRect(el);
       if (r.width < 8 || r.height < 8) return;
       attachLens(el, id, { radius: lensRadius(t, el, r), bevel: t.bevel, maxd: t.maxd,
         blur: t.blur != null ? t.blur : lensBlurOf(el) });
     });
   });
+  cleanupLenses(activeIds);
   observeTargets(targets);
 }
 
@@ -306,7 +313,8 @@ function watchSize() {
       seen[id] = 1;
       const r = layoutRect(el);
       if (r.width < 8 || r.height < 8) return;        // 尚未布局
-      const sig = Math.round(r.width) + 'x' + Math.round(r.height);
+      const rad = lensRadius(t, el, r);
+      const sig = Math.round(r.width) + 'x' + Math.round(r.height) + ':' + Math.round(rad);
       // 除尺寸外还要比对**元素实例**：目标元素若被 innerHTML 重建而尺寸恰好
       // 相同，lastSig 命中会跳过重建——新节点上没有内联 --frs-lens，折射就丢了。
       const sameEl = built[id] && built[id].el === el;

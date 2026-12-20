@@ -87,25 +87,31 @@ class TestChatQuoteAndMentionAll(unittest.TestCase):
         m2 = cm_chat.send(self.user2, "普通发言", "", [])
         self.assertFalse(m2["mentionAll"])
 
-    def test_public_members_and_old_events_exclude_login_identifiers(self):
-        cm_db.update_profile(self.uid, {"nickname": self.user["username"]})
+    def test_public_members_and_old_events_restore_display_names(self):
+        name = self.user["username"]
+        cm_db.update_profile(self.uid, {"nickname": name})
         alias = f"用户#{self.uid}"
-        self.assertEqual(cm_chat.search_members(self.user["username"]), [])
-        member, = cm_chat.search_members(alias)
+        self.assertEqual(cm_chat.search_members(self.user2["username"]), [])
+        member, = cm_chat.search_members(name)
+        self.assertEqual(member["nickname"], name)
         self.assertNotIn("username", member)
 
         sent = cm_chat.send(self.user, "测试消息", "", [self.other])
-        self.assertEqual(sent["user"]["nickname"], alias)
+        self.assertEqual(sent["user"]["nickname"], name)
         self.assertNotIn("username", sent["user"])
         self.assertNotIn("username", sent["mentions"][0])
 
         seq = cm_chat.latest_seq()
-        cm_chat.emit("message", {"user": {"id": self.uid, "nickname": self.user["username"],
-                                          "username": self.user["username"]},
-                                 "mentions": [], "quote": {"userId": self.uid, "nickname": self.user["username"]}})
-        replay = cm_chat.events_since(seq)[0]["payload"]
-        self.assertEqual(replay["user"], {"id": self.uid, "nickname": alias})
-        self.assertEqual(replay["quote"]["nickname"], alias)
+        cm_chat.emit("message", {"user": {"id": self.uid, "nickname": name, "username": name},
+                                 "mentions": [], "quote": {"userId": self.uid, "nickname": name}})
+        cm_chat.emit("message", {"user": {"id": self.uid, "nickname": alias},
+                                 "mentions": [{"id": self.uid, "nickname": alias}],
+                                 "quote": {"userId": self.uid, "nickname": alias}})
+        legacy, masked = [event["payload"] for event in cm_chat.events_since(seq)]
+        for replay in (legacy, masked):
+            self.assertEqual(replay["user"], {"id": self.uid, "nickname": name})
+            self.assertEqual(replay["quote"]["nickname"], name)
+        self.assertEqual(masked["mentions"], [{"id": self.uid, "nickname": name}])
 
     def test_ai_streaming_send_keeps_default_fields(self):
         # AI 占位消息走 streaming=True：不应带引用/全体标记

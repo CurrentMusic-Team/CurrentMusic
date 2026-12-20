@@ -24,9 +24,10 @@ export function renderEmoticons(escaped) {
 export function fmtCmtTime(ms) {
   if (!ms) return '';
   const d = new Date(ms), now = new Date();
+  if (Number.isNaN(d.getTime())) return '';
   const diff = (now - d) / 1000;
-  if (diff < 60) return '刚刚';
-  if (diff < 3600) return Math.floor(diff / 60) + ' 分钟前';
-  if (d.toDateString() === now.toDateString()) return Math.floor(diff / 3600) + ' 小时前';
-  return `${d.getMonth() + 1}月${d.getDate()}日`;
+  if (diff > -60 && diff < 60) return '刚刚';
+  if (diff >= 60 && diff < 3600) return Math.floor(diff / 60) + ' 分钟前';
+  if (diff >= 0 && d.toDateString() === now.toDateString()) return Math.floor(diff / 3600) + ' 小时前';
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
 }

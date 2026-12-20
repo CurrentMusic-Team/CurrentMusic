@@ -6,8 +6,47 @@ import { layoutRect, layoutScale } from './tablet-scale.js';
 export function initTopAccount(bootDismissed) {
   const account = document.getElementById('topAccount');
   if (!account) return;
-  let owner = '', markup = '', flight = null, timer = 0, resizeTimer = 0, generation = 0;
+  let owner = '', markup = '', flight = null, timer = 0, resizeTimer = 0, generation = 0, lastBadgeSpace = '';
   let startupToken = window.NativeApi?.versionCode ? '' : auth.token;
+  const root = document.documentElement;
+  const tagsObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(() => syncBadgeSpace())
+    : null;
+
+  function clearBadgeSpace() {
+    if (lastBadgeSpace) {
+      document.body.style.removeProperty('--cm-account-badge-space');
+      lastBadgeSpace = '';
+    }
+  }
+
+  function syncBadgeSpace() {
+    const preset = root.getAttribute('data-ui-preset');
+    if (
+      !document.body.classList.contains('cm-has-account-tags')
+      || window.innerWidth > 680
+      || preset === 'aimo'
+      || preset === 'soaringbird'
+    ) {
+      clearBadgeSpace();
+      return;
+    }
+    const tags = account.querySelector('.cm-top-tags');
+    const h = tags ? tags.offsetHeight : 0;
+    if (!h) {
+      clearBadgeSpace();
+      return;
+    }
+    const isCmx = preset === 'cmx';
+    const needed = isCmx
+      ? Math.max(18, Math.ceil(h - 2))
+      : Math.max(20, Math.ceil(h + 1));
+    const value = `${needed}px`;
+    if (value !== lastBadgeSpace) {
+      document.body.style.setProperty('--cm-account-badge-space', value);
+      lastBadgeSpace = value;
+    }
+  }
 
   function settle() {
     generation++;
@@ -84,11 +123,33 @@ export function initTopAccount(bootDismissed) {
     if (nextOwner !== owner) settle();
     owner = nextOwner;
     account.hidden = !user;
+    const isNativeApp = !!window.NativeApi?.versionCode;
+    const tagsHtml = user && !isNativeApp ? userTags(user) : '';
+    const hasTags = !!tagsHtml.trim();
     document.body.classList.toggle('cm-has-account', !!user);
-    document.body.classList.toggle('cm-has-account-title', !!(user && String(user.title || '').trim()));
-    if (!user) { settle(); account.innerHTML = ''; markup = ''; return; }
-    const html = `<span class="cm-top-avatar" aria-hidden="true">${avatarHTML(user, 34)}</span><span class="cm-top-tags">${userTags(user)}</span>`;
-    if (html !== markup) { account.innerHTML = html; markup = html; }
+    document.body.classList.toggle('cm-has-account-tags', hasTags);
+    document.body.classList.toggle('cm-has-account-title', !!(user && !isNativeApp && String(user.title || '').trim()));
+    if (!user) {
+      if (tagsObserver) tagsObserver.disconnect();
+      settle();
+      account.innerHTML = '';
+      markup = '';
+      clearBadgeSpace();
+      return;
+    }
+    const html = hasTags
+      ? `<span class="cm-top-avatar" aria-hidden="true">${avatarHTML(user, 34)}</span><span class="cm-top-tags">${tagsHtml}</span>`
+      : `<span class="cm-top-avatar" aria-hidden="true">${avatarHTML(user, 34)}</span>`;
+    if (html !== markup) {
+      account.innerHTML = html;
+      markup = html;
+      if (tagsObserver) {
+        tagsObserver.disconnect();
+        const tags = account.querySelector('.cm-top-tags');
+        if (tags) tagsObserver.observe(tags);
+      }
+    }
+    syncBadgeSpace();
     const label = [user.nickname || user.username, userTagsText(user), '我的账号'].filter(Boolean).join(' · ');
     account.setAttribute('aria-label', label);
     account.title = label;
@@ -98,9 +159,18 @@ export function initTopAccount(bootDismissed) {
   const refresh = () => { if (auth.token) api.me().catch(() => {}); };
   window.addEventListener('cm-authchange', sync);
   window.addEventListener('storage', event => {
-    if (!event.key || ['cm.token', 'cm.user'].includes(event.key)) { sync(); if (event.key !== 'cm.user') refresh(); }
+    if (!event.key || ['cm.token', 'cm.user', 'cm.authRealm', 'cm.base', 'cm.secure'].includes(event.key)) {
+      sync();
+      if (event.key !== 'cm.user') refresh();
+    }
   });
+  const presetObserver = typeof MutationObserver === 'function'
+    ? new MutationObserver(() => syncBadgeSpace())
+    : null;
+  if (presetObserver) presetObserver.observe(root, { attributes: true, attributeFilter: ['data-ui-preset'] });
+
   window.addEventListener('resize', () => {
+    syncBadgeSpace();
     const arriving = account.classList.contains('cm-account-arriving') || account.classList.contains('cm-account-flying');
     settle();
     // 手机登录后软键盘收起会改变视口；等尺寸稳定后从新的屏幕中心飞入。

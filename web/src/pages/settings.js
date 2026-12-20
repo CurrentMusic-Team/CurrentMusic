@@ -5,6 +5,10 @@ import { manage2FA } from '../twofactor.js';
 import { mdui } from '../md.js';
 import { api, settings, auth } from '../api.js';
 import { player, playLevel } from '../player.js';
+import { supportsBinauralAudio, supportsWasmSimd } from '../binaural-audio.js';
+import { supportsAv3aAudio } from '../av3a-audio.js';
+import { supportsNativeDolby, supportsOpenJocDolby } from '../songurl.js';
+import { getSpatialOutputState, probeSpatialOutput, spatialRenderSummary, watchSpatialOutput } from '../spatial-output.js';
 
 const FX_LABELS = { off: '关闭', jyeffect: '高清臻音', dolby: '杜比全景声', vivid: '臻音全景声', sky: '沉浸环绕声·5.1', 'sky-ste': '沉浸环绕声·环绕' };
 import { libraryCall, libraryPreferences, platformLabels, sourceLabels } from '../library-v2.js';
@@ -46,6 +50,10 @@ export function applyTheme() {
       root.classList.add('mdui-theme-light');
       return;
     }
+    if (root.getAttribute('data-ui-preset') === 'mplus') {
+      root.classList.add('mdui-theme-dark');
+      return;
+    }
     // auto：Android 壳里跟随系统（桥查询），浏览器里用 media query
     const sysDark = typeof window.NativeApi !== 'undefined' && window.NativeApi.isDarkMode
       ? window.NativeApi.isDarkMode()
@@ -58,19 +66,40 @@ export function themeName() {
   return { auto: '跟随系统', light: '浅色', dark: '深色' }[settings.theme] || settings.theme;
 }
 
+function homeStyleKey() {
+  return localStorage.getItem('cm-home-style') || 'standard';
+}
+
+function homeStyleName() {
+  return homeStyleKey() === 'cmx-simple' ? 'CurrentMusicX 简洁版' : '标准版';
+}
+
 export async function render(el) {
+  el._unwatchSpatialOutput?.();
+  el._unwatchSpatialOutput = null;
   const u = auth.user || {};
   const roleText = userTagsText(u);   // 头衔 / 超级管理员 / 管理员（纯文本版，用于「当前账号」这一行）
   const isApp = !!(window.NativeApi && window.NativeApi.versionCode);   // App 内不显示网页专属入口
   const hasDesktopLyrics = !!(isApp && window.NativeApi
     && typeof window.NativeApi.desktopLyricsState === 'function');
+  const hasDesktopConfig = !!(hasDesktopLyrics && typeof window.NativeApi.getDesktopLyricsConfig === 'function');
   const desktopState = hasDesktopLyrics ? desktopLyricsState() : {};
+  let desktopCfg = null;
+  if (hasDesktopConfig) {
+    try { desktopCfg = JSON.parse(window.NativeApi.getDesktopLyricsConfig()) || {}; } catch { desktopCfg = {}; }
+  }
+  const desktopSummary = cfg => {
+    const mode = cfg?.effect === 'precise' ? '精致' : '舞台';
+    const glowTxt = cfg?.glow === false ? '辉光关' : '辉光开';
+    return `${mode} · ${glowTxt}`;
+  };
   el.innerHTML = `
     <div class="cm-sec-head"><h2>外观</h2></div>
     <div class="cm-setting-list">
-      <div class="cm-setting" id="scheme"><span class="material-icons-outlined">palette</span>配色方案<i>${esc((COLOR_SCHEMES.find(s => s.key === getColorSchemeKey()) || {}).label || '动态取色')}</i></div>
+      <div class="cm-setting" id="scheme"><span class="material-icons-outlined">palette</span>配色方案<i>${esc((COLOR_SCHEMES.find(s => s.key === getColorSchemeKey()) || {}).label || '莫奈动态取色')}</i></div>
       <div class="cm-setting" id="theme"><span class="material-icons-outlined">dark_mode</span>外观主题<i>${themeName()}</i></div>
       <div class="cm-setting" id="uiPreset"><span class="material-icons-outlined">auto_awesome</span>界面风格<i>${esc(uiPresetName())}</i></div>
+      <div class="cm-setting" id="homeStyle"><span class="material-icons-outlined">home</span>首页风格<i>${homeStyleName()}</i></div>
       <div class="cm-setting" id="coverShape"><span class="material-icons-outlined">album</span>播放页封面形状<i>${coverShape() === 'circle' ? '圆形' : '圆角方形（MD3）'}</i></div>
         <div class="cm-setting" id="bgImage"><span class="material-icons-outlined">wallpaper</span>背景图片<i>${bgImage() ? '已自定义' : '默认'}</i></div>
         <div class="cm-setting" id="glassFx"><span class="material-icons-outlined">blur_on</span>玻璃效果<i>${glassTint() == null ? '默认' : '已自定义'}</i></div>
@@ -81,8 +110,12 @@ export async function render(el) {
     <div class="cm-sec-head"><h2>播放与下载</h2></div>
     <div class="cm-setting-list">
       <div class="cm-setting" id="quality"><span class="material-icons-outlined">high_quality</span>默认音质<i>${tierLabel(settings.quality)}</i></div>
+      ${!isApp && supportsBinauralAudio() ? `<div class="cm-setting" id="spatialWeb"><span class="material-icons-outlined">surround_sound</span>Web 空间音频软解<i>OpenJOC / AV3A</i><mdui-switch id="spatialWebSw" ${settings.spatialWeb ? 'checked' : ''} style="margin-left:8px"></mdui-switch></div>
+      <div class="cm-setting" id="spatialRender"><span class="material-icons-outlined">headphones</span>空间音频渲染<i>${esc(spatialRenderSummary(settings.spatialRender))}</i></div>` : ''}
+      <div class="cm-setting" id="restoreQueue"><span class="material-icons-outlined" aria-hidden="true">restore</span>恢复播放队列<mdui-switch id="restoreQueueSw" aria-label="恢复播放队列" ${localStorage.getItem('cm.restoreQueue') === '0' ? '' : 'checked'}></mdui-switch></div>
       <div class="cm-setting" id="dlDir"><span class="material-icons-outlined">download</span>下载目录<i>Music/<wbr>${esc(localStorage.getItem('cm.downloadDir') || 'CurrentMusic')}</i></div>
       ${hasDesktopLyrics ? `<div class="cm-setting" id="desktopLyrics"><span class="material-icons-outlined">subtitles</span>桌面歌词<i id="desktopLyricsV">${desktopState.enabled ? '已开启' : desktopState.permission ? '已关闭' : '未授权'}</i><mdui-switch id="desktopLyricsSw" ${desktopState.enabled ? 'checked' : ''} style="margin-left:8px"></mdui-switch></div>` : ''}
+      ${hasDesktopConfig ? `<button type="button" class="cm-setting" id="desktopLyricsStyle"><span class="material-icons-outlined">tune</span>桌面歌词外观与律动<i id="desktopLyricsStyleV">${desktopSummary(desktopCfg)}</i></button>` : ''}
     </div>
     ${auth.token ? `<div class="cm-sec-head"><h2>歌单与收藏来源</h2></div>
     <div class="cm-setting-list" id="librarySources">
@@ -153,6 +186,101 @@ export async function render(el) {
     twoFactor.onclick = () => manage2FA();
   }
   // 公开到发现页广场：关闭后不出现在广场列表（主页仍可被链接访问）
+  el.querySelector('#spatialWebSw')?.addEventListener('change', event => {
+    const enabled = !!event.target.checked;
+    settings.spatialWeb = enabled;
+    toast(enabled ? '已开启 Web 空间音频软解' : '已关闭 Web 空间音频软解');
+    if (player.meta && player.isPlaying && player.isPlaying()) player.changeQuality(playLevel().level);
+  });
+  const spatialRenderRow = el.querySelector('#spatialRender');
+  if (spatialRenderRow) {
+    const refreshRowSummary = state => {
+      const val = spatialRenderRow.querySelector('i');
+      if (val) val.textContent = spatialRenderSummary(settings.spatialRender, state);
+    };
+    probeSpatialOutput().then(state => {
+      if (el.isConnected) refreshRowSummary(state);
+    }).catch(() => {});
+    el._unwatchSpatialOutput = watchSpatialOutput(state => {
+      if (!el.isConnected) {
+        el._unwatchSpatialOutput?.();
+        el._unwatchSpatialOutput = null;
+        return;
+      }
+      refreshRowSummary(state);
+    });
+    spatialRenderRow.onclick = () => {
+      const items = [
+        ['auto', '自动切换（推荐）', '自动识别外放/耳机，插拔设备实时切换'],
+        ['binaural', '耳机模式（双耳 HRTF）', '保留 7.1.4 / 对象空间定位'],
+        ['stereo', '外放模式（立体声缩混）', '外放友好，更省算力'],
+      ];
+      const canProbe = !!(typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia);
+      const statusHtml = state => {
+        const modeDesc = state.detected === 'stereo'
+          ? '外放 / 扬声器'
+          : state.detected === 'binaural'
+            ? '耳机'
+            : '暂未识别（默认按耳机）';
+        const devName = state.label ? ` · ${esc(state.label)}` : '';
+        const hint = !state.labelsAvailable && canProbe
+          ? `<div style="margin-top:6px;opacity:.75">浏览器需短暂授权音频设备权限以读取耳机/外放名称，不会录音${state.permissionDenied ? '（上次已拒绝，可在浏览器地址栏恢复）' : ''}。</div>
+             <div style="margin-top:8px"><mdui-button variant="tonal" id="grantSpatialOutputBtn">授权识别输出设备</mdui-button></div>`
+          : '';
+        return `<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(128,128,128,.12);font-size:12px;line-height:1.5">
+          <div>当前识别：<b>${modeDesc}</b>${devName}</div>${hint}
+        </div>`;
+      };
+      const cur = settings.spatialRender;
+      const diag = mdui.dialog({
+        headline: '空间音频渲染方式',
+        body: `<div class="cm-qm">${items.map(([k, name, desc]) =>
+          `<div class="cm-qm-item" data-v="${k}">${name}${k === cur ? '<span class="material-icons-outlined">check</span>' : `<div style="font-size:11px;opacity:.55;margin-left:auto;margin-right:6px">${desc}</div>`}</div>`).join('')}</div>
+          <div id="spatialOutputStatus">${statusHtml(getSpatialOutputState())}</div>`,
+        actions: [{ text: '关闭' }],
+      });
+      const bindGrant = () => {
+        const btn = diag.querySelector('#grantSpatialOutputBtn');
+        if (!btn) return;
+        btn.onclick = async () => {
+          btn.disabled = true;
+          const next = await probeSpatialOutput({ requestPermission: true });
+          const box = diag.querySelector('#spatialOutputStatus');
+          if (box) box.innerHTML = statusHtml(next);
+          bindGrant();
+          if (el.isConnected) refreshRowSummary(next);
+          if (player.meta && player.urlInfo?.av3a) player.syncSpatialRenderMode();
+          toast(next.labelsAvailable
+            ? `已识别输出设备：${next.detected === 'stereo' ? '外放' : '耳机'}${next.label ? ' · ' + next.label : ''}`
+            : '未能获取输出设备名称，将默认按耳机双耳渲染');
+        };
+      };
+      setTimeout(() => {
+        bindGrant();
+        diag.querySelectorAll('.cm-qm-item').forEach(it => {
+          it.onclick = async () => {
+            const nextPref = it.dataset.v;
+            settings.spatialRender = nextPref;
+            if (nextPref === 'auto' && !getSpatialOutputState().labelsAvailable) {
+              await probeSpatialOutput({ requestPermission: true });
+            }
+            diag.open = false;
+            render(el);
+            toast(`空间音频渲染：${spatialRenderSummary(settings.spatialRender)}`);
+            if (player.meta && player.urlInfo?.av3a && !player.syncSpatialRenderMode()) {
+              player.changeQuality(playLevel().level);
+            }
+          };
+        });
+      }, 0);
+    };
+  }
+  el.querySelector('#restoreQueueSw').onchange = event => {
+    const enabled = event.target.checked;
+    localStorage.setItem('cm.restoreQueue', enabled ? '1' : '0');
+    if (enabled) player.persist();
+    else player.clearCheckpoint();
+  };
   const sqSw = el.querySelector('#sqPublicSw');
   if (sqSw) {
     // 本地缓存的用户对象可能没有该字段（老会话）：进页面时用服务端值纠正显示
@@ -211,6 +339,201 @@ export async function render(el) {
     });
   }
 
+  // 桌面歌词外观与律动设置弹窗（灵动岛双窗口 + 岛内辉光律动）
+  const dlStyleBtn = el.querySelector('#desktopLyricsStyle');
+  if (dlStyleBtn && hasDesktopConfig) {
+    const styleLabel = el.querySelector('#desktopLyricsStyleV');
+    const PRESETS = ['#FFFFFFFF', '#FFE0E0E0', '#FF80DEFF', '#FF9DE6BA', '#FFFFD58A', '#FFFFAACC', '#FFC5B5FF', '#FF20232A'];
+    const cssHex = argb => {
+      if (typeof argb !== 'string') return '#ffffff';
+      const s = argb.replace('#', '');
+      return s.length === 8 ? '#' + s.slice(2) : '#' + s;
+    };
+    const readCfg = () => {
+      try {
+        const raw = JSON.parse(window.NativeApi.getDesktopLyricsConfig()) || {};
+        return {
+          effect: raw.effect === 'precise' ? 'precise' : 'stage',
+          fontSize: Number(raw.fontSize) || 14,
+          opacity: Number(raw.opacity ?? 0.85),
+          showTranslation: raw.showTranslation !== false,
+          glow: raw.glow !== false,
+          glowStrength: Number(raw.glowStrength ?? 0.65),
+          textGlowEnabled: raw.textGlowEnabled !== false,
+          textGlowStrength: Number(raw.textGlowStrength ?? 1),
+          textGlowSpread: Number(raw.textGlowSpread ?? 1),
+          textColor: raw.textColor || '#FFFFFFFF',
+          textGlowColor: raw.textGlowColor || '#FFE0E0E0',
+          vertical: raw.vertical == null ? 0.05 : Number(raw.vertical),
+          locked: !!raw.locked,
+          hideInForeground: !!raw.hideInForeground,
+          offset: Number(raw.offset || 0),
+          maxAlpha: Number(raw.maxAlpha ?? 0.79),
+        };
+      } catch {
+        return {
+          effect: 'stage', fontSize: 14, opacity: 0.85, showTranslation: true,
+          glow: true, glowStrength: 0.65, textGlowEnabled: true, textGlowStrength: 1,
+          textGlowSpread: 1, textColor: '#FFFFFFFF', textGlowColor: '#FFE0E0E0',
+          vertical: 0.05, locked: false, hideInForeground: false, offset: 0, maxAlpha: 0.79,
+        };
+      }
+    };
+
+    dlStyleBtn.addEventListener('click', () => {
+      const cfg = readCfg();
+      const save = () => {
+        try {
+          window.NativeApi.setDesktopLyricsConfig(JSON.stringify(cfg));
+          if (styleLabel) styleLabel.textContent = desktopSummary(cfg);
+        } catch (e) { toast('保存失败：' + e.message); }
+      };
+      try { window.NativeApi.setDesktopLyricsPreviewOpen?.(true); } catch { /* 忽略 */ }
+      const swatchesHtml = (kind, active) => PRESETS.map(c =>
+        `<button type="button" data-swatch="${kind}" data-color="${c}" aria-label="${c}" style="width:26px;height:26px;border-radius:50%;background:${cssHex(c)};border:${c.toUpperCase() === (active || '').toUpperCase() ? '2.5px solid #80DEFF' : '1px solid rgba(255,255,255,.28)'};padding:0;cursor:pointer"></button>`
+      ).join('');
+
+      const dialog = mdui.dialog({
+        headline: '桌面歌词外观与律动',
+        body: `<div id="dlCfgBody" style="display:flex;flex-direction:column;gap:12px;max-height:68vh;overflow-y:auto;padding-right:4px">
+          <div style="background:linear-gradient(180deg,#303646,#161A25);border-radius:18px;padding:12px;display:flex;justify-content:center;align-items:center">
+            <div id="dlPrevPill" style="position:relative;overflow:hidden;width:100%;max-width:320px;border-radius:999px;background:linear-gradient(180deg,#11141B,#080B10);border:1px solid rgba(255,255,255,.16);padding:6px 14px 6px 6px;display:flex;align-items:center;gap:8px;box-sizing:border-box">
+              <div id="dlPrevGlow" style="position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 38% 50%,rgba(128,222,255,.35),rgba(197,181,255,.18) 55%,transparent 82%)"></div>
+              <div style="position:relative;width:30px;height:30px;border-radius:50%;flex:none;background:linear-gradient(135deg,#4F6BFF,#9C6BFF,#282C38);display:flex;align-items:center;justify-content:center">
+                <div style="width:7px;height:7px;border-radius:50%;background:#0A0D12"></div>
+              </div>
+              <div style="position:relative;width:16px;height:22px;flex:none;display:flex;align-items:center;gap:2px">
+                <div style="width:2px;height:20px;border-radius:99px;background:rgba(255,255,255,.22);overflow:hidden;display:flex;align-items:flex-end">
+                  <div style="width:100%;height:65%;background:rgba(255,255,255,.95)"></div>
+                </div>
+                <span style="font-size:7px;font-family:monospace;color:rgba(255,255,255,.88);transform:rotate(-90deg);white-space:nowrap">1:42</span>
+              </div>
+              <div style="position:relative;min-width:0;flex:1;line-height:1.25">
+                <div id="dlPrevMain" style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">灵动岛桌面歌词 · 辉光</div>
+                <div id="dlPrevSub" style="opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Dynamic Island Lyrics</div>
+              </div>
+            </div>
+          </div>
+          <div id="dlAlphaWarn" style="font-size:12px;color:#FFD58A;display:none"></div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span style="font-size:13px;font-weight:600;margin-right:auto">动画模式</span>
+            <button type="button" data-eff="stage" class="cm-btn-chip">舞台</button>
+            <button type="button" data-eff="precise" class="cm-btn-chip">精致</button>
+          </div>
+          <label style="font-size:13px">字号 <i id="dlFontV">${Math.round(cfg.fontSize)} sp</i><input id="dlFont" type="range" min="12" max="24" step="1" value="${cfg.fontSize}" style="width:100%"></label>
+          <label style="font-size:13px">不透明度 <i id="dlOpaV">${Math.round(cfg.opacity * 100)}%</i><input id="dlOpa" type="range" min="35" max="100" step="1" value="${Math.round(cfg.opacity * 100)}" style="width:100%"></label>
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px"><span>显示翻译</span><input id="dlTrans" type="checkbox" ${cfg.showTranslation ? 'checked' : ''}></div>
+          <div style="font-size:13px">文字颜色<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">${swatchesHtml('text', cfg.textColor)}</div></div>
+          <hr style="opacity:.15;width:100%;margin:2px 0">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px"><span>岛内辉光律动（舞台模式）</span><input id="dlGlow" type="checkbox" ${cfg.glow ? 'checked' : ''}></div>
+          <label style="font-size:13px">律动强度 <i id="dlGlowSV">${Math.round(cfg.glowStrength * 100)}%</i><input id="dlGlowS" type="range" min="10" max="100" step="1" value="${Math.round(cfg.glowStrength * 100)}" style="width:100%"></label>
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px"><span>文字外发光</span><input id="dlTGlow" type="checkbox" ${cfg.textGlowEnabled ? 'checked' : ''}></div>
+          <label style="font-size:13px">外发光强度 <i id="dlTGlowSV">${Math.round(cfg.textGlowStrength * 100)}%</i><input id="dlTGlowS" type="range" min="0" max="150" step="5" value="${Math.round(cfg.textGlowStrength * 100)}" style="width:100%"></label>
+          <label style="font-size:13px">外发光扩散 <i id="dlTGlowRV">${Math.round(cfg.textGlowSpread * 100)}%</i><input id="dlTGlowR" type="range" min="50" max="150" step="5" value="${Math.round(cfg.textGlowSpread * 100)}" style="width:100%"></label>
+          <div style="font-size:13px">发光颜色<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">${swatchesHtml('glow', cfg.textGlowColor)}</div></div>
+          <hr style="opacity:.15;width:100%;margin:2px 0">
+          <label style="font-size:13px">垂直位置 <i id="dlVertV">${Math.round(cfg.vertical * 100)}%</i><input id="dlVert" type="range" min="0" max="100" step="1" value="${Math.round(cfg.vertical * 100)}" style="width:100%"></label>
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px"><span>锁定并穿透触摸</span><input id="dlLock" type="checkbox" ${cfg.locked ? 'checked' : ''}></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px"><span>应用在前台时隐藏</span><input id="dlHideFg" type="checkbox" ${cfg.hideInForeground ? 'checked' : ''}></div>
+          <label style="font-size:13px">歌词偏移 <i id="dlOffV">${Math.round(cfg.offset)} ms</i><input id="dlOff" type="range" min="-60000" max="60000" step="100" value="${Math.round(cfg.offset)}" style="width:100%"></label>
+          <div style="display:flex;gap:8px">
+            <button type="button" id="dlOffMinus" class="cm-btn-chip">延后 100ms</button>
+            <button type="button" id="dlOffZero" class="cm-btn-chip">归零</button>
+            <button type="button" id="dlOffPlus" class="cm-btn-chip">提前 100ms</button>
+          </div>
+          <div style="font-size:12px;opacity:.7">手势：轻点封面播放/暂停 · 轻点歌词切换 FPS · 左右滑切歌 · 上滑收起 · 长按拖动位置</div>
+        </div>`,
+        actions: [{ text: '完成' }],
+      });
+
+      const refreshPreview = () => {
+        const pill = dialog.querySelector('#dlPrevPill');
+        const gEl = dialog.querySelector('#dlPrevGlow');
+        const main = dialog.querySelector('#dlPrevMain');
+        const sub = dialog.querySelector('#dlPrevSub');
+        const warn = dialog.querySelector('#dlAlphaWarn');
+        const effAlpha = Math.min(cfg.opacity, cfg.maxAlpha || 0.79);
+        if (pill) pill.style.opacity = String(effAlpha);
+        if (warn) {
+          if (cfg.opacity > (cfg.maxAlpha || 0.79) + 0.005) {
+            warn.style.display = 'block';
+            warn.textContent = `系统限制触摸穿透窗口最高不透明度为 ${Math.round((cfg.maxAlpha || 0.79) * 100)}%，已自动适配`;
+          } else warn.style.display = 'none';
+        }
+        if (gEl) {
+          const on = cfg.effect === 'stage' && cfg.glow;
+          gEl.style.display = on ? 'block' : 'none';
+          gEl.style.opacity = String(Math.max(0.15, cfg.glowStrength));
+        }
+        if (main) {
+          main.style.fontSize = Math.min(18, Math.max(12, cfg.fontSize * 0.92)) + 'px';
+          main.style.color = cssHex(cfg.textColor);
+          const mult = cfg.effect === 'stage' ? 1 : 0.5;
+          if (cfg.textGlowEnabled && cfg.textGlowStrength > 0.01) {
+            const blur = Math.round(6 * (0.5 + (cfg.textGlowSpread - 0.5) * 0.2) * 1.4);
+            main.style.textShadow = `0 0 ${blur}px ${cssHex(cfg.textGlowColor)}`;
+            main.style.filter = mult < 1 ? 'brightness(0.98)' : 'none';
+          } else {
+            main.style.textShadow = 'none';
+          }
+        }
+        if (sub) {
+          sub.style.display = cfg.showTranslation ? 'block' : 'none';
+          sub.style.fontSize = Math.max(10, Math.min(13, cfg.fontSize * 0.68)) + 'px';
+          sub.style.color = cssHex(cfg.textColor);
+        }
+        dialog.querySelectorAll('[data-eff]').forEach(btn => {
+          const active = btn.dataset.eff === cfg.effect;
+          btn.style.background = active ? 'rgba(128,222,255,.22)' : 'rgba(255,255,255,.06)';
+          btn.style.border = active ? '1px solid rgba(128,222,255,.6)' : '1px solid rgba(255,255,255,.15)';
+          btn.style.color = active ? '#80DEFF' : 'inherit';
+          btn.style.borderRadius = '999px';
+          btn.style.padding = '4px 12px';
+        });
+      };
+      refreshPreview();
+
+      dialog.querySelectorAll('[data-eff]').forEach(btn => btn.onclick = () => { cfg.effect = btn.dataset.eff; save(); refreshPreview(); });
+      dialog.querySelector('#dlFont')?.addEventListener('input', e => { cfg.fontSize = Number(e.target.value); dialog.querySelector('#dlFontV').textContent = `${cfg.fontSize} sp`; save(); refreshPreview(); });
+      dialog.querySelector('#dlOpa')?.addEventListener('input', e => { cfg.opacity = Number(e.target.value) / 100; dialog.querySelector('#dlOpaV').textContent = `${e.target.value}%`; save(); refreshPreview(); });
+      dialog.querySelector('#dlTrans')?.addEventListener('change', e => { cfg.showTranslation = !!e.target.checked; save(); refreshPreview(); });
+      dialog.querySelector('#dlGlow')?.addEventListener('change', e => { cfg.glow = !!e.target.checked; save(); refreshPreview(); });
+      dialog.querySelector('#dlGlowS')?.addEventListener('input', e => { cfg.glowStrength = Number(e.target.value) / 100; dialog.querySelector('#dlGlowSV').textContent = `${e.target.value}%`; save(); refreshPreview(); });
+      dialog.querySelector('#dlTGlow')?.addEventListener('change', e => { cfg.textGlowEnabled = !!e.target.checked; save(); refreshPreview(); });
+      dialog.querySelector('#dlTGlowS')?.addEventListener('input', e => { cfg.textGlowStrength = Number(e.target.value) / 100; dialog.querySelector('#dlTGlowSV').textContent = `${e.target.value}%`; save(); refreshPreview(); });
+      dialog.querySelector('#dlTGlowR')?.addEventListener('input', e => { cfg.textGlowSpread = Number(e.target.value) / 100; dialog.querySelector('#dlTGlowRV').textContent = `${e.target.value}%`; save(); refreshPreview(); });
+      dialog.querySelector('#dlVert')?.addEventListener('input', e => { cfg.vertical = Number(e.target.value) / 100; dialog.querySelector('#dlVertV').textContent = `${e.target.value}%`; save(); });
+      dialog.querySelector('#dlLock')?.addEventListener('change', e => { cfg.locked = !!e.target.checked; save(); try { window.NativeApi.setDesktopLyricsLocked?.(cfg.locked); } catch { /* 忽略 */ } });
+      dialog.querySelector('#dlHideFg')?.addEventListener('change', e => { cfg.hideInForeground = !!e.target.checked; save(); });
+      const setOff = val => {
+        cfg.offset = Math.max(-60000, Math.min(60000, Math.round(val)));
+        const sl = dialog.querySelector('#dlOff');
+        if (sl) sl.value = String(cfg.offset);
+        const lb = dialog.querySelector('#dlOffV');
+        if (lb) lb.textContent = `${cfg.offset} ms`;
+        save();
+      };
+      dialog.querySelector('#dlOff')?.addEventListener('input', e => setOff(Number(e.target.value)));
+      dialog.querySelector('#dlOffMinus')?.addEventListener('click', () => setOff(cfg.offset - 100));
+      dialog.querySelector('#dlOffZero')?.addEventListener('click', () => setOff(0));
+      dialog.querySelector('#dlOffPlus')?.addEventListener('click', () => setOff(cfg.offset + 100));
+      dialog.querySelectorAll('[data-swatch]').forEach(btn => btn.onclick = () => {
+        const kind = btn.dataset.swatch;
+        const c = btn.dataset.color;
+        if (kind === 'text') cfg.textColor = c; else cfg.textGlowColor = c;
+        dialog.querySelectorAll(`[data-swatch="${kind}"]`).forEach(other => {
+          other.style.border = other.dataset.color === c ? '2.5px solid #80DEFF' : '1px solid rgba(255,255,255,.28)';
+        });
+        save();
+        refreshPreview();
+      });
+
+      dialog.addEventListener('closed', () => {
+        try { window.NativeApi.setDesktopLyricsPreviewOpen?.(false); } catch { /* 忽略 */ }
+      }, { once: true });
+    });
+  }
+
   el.querySelector('#dlApk')?.addEventListener('click', () => {
     location.href = settings.base + '/download/latest';   // 后端 302 到最新版安装包
   });
@@ -249,7 +572,7 @@ export async function render(el) {
       body: `<div class="cm-more">
         <div class="cm-more-chips">${COLOR_SCHEMES.map(s =>
           `<mdui-chip ${s.key === cur ? 'selected' : ''} data-k="${s.key}"><i class="cm-swatch ${s.key === 'dynamic' ? 'dyn' : ''}" style="background:${s.color || 'linear-gradient(135deg,#6750a4,#e65100)'}"></i>${s.label}</mdui-chip>`).join('')}</div>
-        <div class="cm-more-s" style="margin-top:10px">动态取色：主色随正在播放的封面自动变化</div>
+        <div class="cm-more-s" style="margin-top:10px">莫奈动态取色：遵循 Material You（HCT / TonalSpot），从正在播放的封面提取种子色并生成全套主题色阶</div>
       </div>`,
       actions: [{ text: '关闭' }],
     });
@@ -287,6 +610,38 @@ export async function render(el) {
           setUiPreset(ch.dataset.k);
           applyTheme();
           toast(`界面风格：${ch.textContent.trim()}`);
+          diag.open = false;
+          render(el);
+        };
+      });
+    }, 0);
+  };
+  // ---- 首页风格：标准版 / CurrentMusicX 简洁版 ----
+  el.querySelector('#homeStyle').onclick = () => {
+    const cur = homeStyleKey();
+    const diag = mdui.dialog({
+      headline: '首页风格',
+      body: `<div class="cm-more">
+        <div class="cm-more-chips">
+          <mdui-chip ${cur === 'standard' ? 'selected' : ''} data-k="standard">标准版</mdui-chip>
+          <mdui-chip ${cur === 'cmx-simple' ? 'selected' : ''} data-k="cmx-simple">CurrentMusicX 简洁版</mdui-chip>
+        </div>
+        <div class="cm-more-s" style="margin-top:10px">${cur === 'cmx-simple'
+          ? '显示搜索、平台切换和 3 首每日推荐。'
+          : '显示完整的每日推荐、听歌快捷入口、猜你喜欢和最近播放。'}</div>
+      </div>`,
+      actions: [{ text: '关闭' }],
+    });
+    setTimeout(() => {
+      diag.querySelectorAll('mdui-chip').forEach(ch => {
+        ch.onclick = () => {
+          const k = ch.dataset.k;
+          if (k === 'standard') {
+            localStorage.removeItem('cm-home-style');
+          } else {
+            localStorage.setItem('cm-home-style', k);
+          }
+          toast(`首页风格：${ch.textContent.trim()}`);
           diag.open = false;
           render(el);
         };
@@ -625,8 +980,8 @@ export async function render(el) {
     const items = [
       ['off', '关闭', '按普通音质播放'],
       ['jyeffect', '高清臻音', '96kHz/24bit 上采样增强'],
-      ['dolby', '杜比全景声', '需设备支持，不支持时上游自动降为高清臻音'],
-      ['vivid', '臻音全景声', '视版权/设备而定，不可用时自动回退'],
+      ['dolby', '杜比全景声', '支持原生或 Web OpenJOC 双耳软解，不可用时自动降档'],
+      ['vivid', '臻音全景声', '支持 Web AV3A 软解（7.1.4/对象），不可用时自动回退'],
       ['sky', '沉浸环绕声·5.1', '5.1 声道（c51）'],
       ['sky-ste', '沉浸环绕声·环绕', '环绕立体声类型（ste）'],
     ];
@@ -735,17 +1090,31 @@ export async function render(el) {
     render(el);
   };
   el.querySelector('#quality').onclick = () => {
+    const av3aBrowserOk = supportsAv3aAudio();
+    const vividSpec = !settings.spatialWeb && supportsBinauralAudio() && supportsWasmSimd()
+      ? '需先开启 Web 空间音频软解'
+      : '当前环境暂不支持 AV3A 软解';
+    const nativeDolby = supportsNativeDolby();
+    const dolbyOk = nativeDolby || supportsOpenJocDolby();
+    const dolbySpec = !settings.spatialWeb && supportsBinauralAudio()
+      ? '需先开启 Web 空间音频软解'
+      : '当前环境暂不支持杜比软解';
+    const renderItems = list => list.map(t => {
+      const disabled = (t.key === 'vivid' && !av3aBrowserOk) || (t.key === 'dolby' && !dolbyOk);
+      const baseSpec = t.key === 'dolby' ? (nativeDolby ? '原生 EC-3' : 'OpenJOC 双耳软解') : t.spec;
+      const spec = disabled ? (t.key === 'vivid' ? vividSpec : dolbySpec) : baseSpec;
+      return `<div class="cm-qm-item" ${disabled ? 'aria-disabled="true"' : `data-v="${t.key}"`}>${t.label}${spec ? `<em class="cm-qm-spec">${spec}</em>` : ''}${t.key === settings.quality ? '<span class="material-icons-outlined">check</span>' : ''}</div>`;
+    }).join('');
     const diag = mdui.dialog({
       headline: '默认音质',
-      body: `<div class="cm-qm">${QUALITY_TIERS.map(t =>
-        `<div class="cm-qm-item" data-v="${t.key}">${t.label}${t.spec ? `<em class="cm-qm-spec">${t.spec}</em>` : ''}${t.key === settings.quality ? '<span class="material-icons-outlined">check</span>' : ''}</div>`).join('')}</div>`,
+      body: `<div class="cm-qm"><div class="cm-qm-group">高保真立体声</div>${renderItems(QUALITY_TIERS.filter(t => t.group !== 'spatial'))}<div class="cm-qm-group">空间与环绕声<em>建议佩戴耳机</em></div>${renderItems(QUALITY_TIERS.filter(t => t.group === 'spatial'))}</div>`,
       actions: [{ text: '关闭' }],
     });
     setTimeout(() => {
-      diag.querySelectorAll('.cm-qm-item').forEach(it => {
+      diag.querySelectorAll('.cm-qm-item[data-v]').forEach(it => {
         it.onclick = () => {
           settings.quality = it.dataset.v;
-          toast(`默认音质：${it.textContent.trim()}`);
+          toast(`默认音质：${tierLabel(it.dataset.v)}`);
           diag.close();
           render(el);
         };

@@ -17,6 +17,8 @@
   /* 顶栏：更矮、标题缩小 */
   #topbar { min-height: 40px; }
   #pageTitle { font-size: calc(14px * var(--cm-fs, 1)); }
+  #pageTitle.cm-home-title .cm-brand-en { font-size: calc(11.5px * min(var(--cm-fs, 1), 1.05)); }
+  #pageTitle.cm-home-title .cm-brand-zh { font-size: calc(9.5px * min(var(--cm-fs, 1), 1.05)); }
 
   /* 底部导航：只留图标，收窄 */
   #bottomNav { min-height: var(--cm-nav-h); }
@@ -64,6 +66,9 @@
     grid-template-areas: "cover info" "ctrl ctrl" "prog prog" "tr tr";
     grid-template-rows: auto auto auto 1fr;
   }
+  #playerOverlay .pl-pager-dots { display: none; }
+  #playerOverlay .pl-cover-pane { display: contents; }
+  #playerOverlay .pl-body.view-lyric .pl-cover-pane { visibility: hidden; }
   /* 封面缩成小方块，与文字并排 */
   #playerOverlay .pl-cover-wrap { grid-area: cover; margin: 0; width: 27vmin; height: 27vmin; flex: none; }
   #playerOverlay #plCover { width: 100% !important; height: 100% !important; }

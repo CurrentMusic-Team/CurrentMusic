@@ -11,10 +11,35 @@ import { bindProfileBanner } from '../profile-banner.js';
 import { profileCardHTML } from '../profile-card.js';
 
 export async function render(el, params) {
+  if (params?.query?.add === '1') return renderAuth(el);
   if (!auth.token) return renderAuth(el);
   // 首页横幅深链 #/user?decor=1：进页面后自动打开挂件选择器
   const autoDecor = !!(params && params.query && params.query.decor);
   return renderProfile(el, autoDecor);
+}
+
+function savedAccountRows(accounts) {
+  return accounts.map(a => `<div class="cm-account-choice">
+    <button type="button" class="cm-setting" data-sw="${esc(a.username)}"><span class="material-icons-outlined" aria-hidden="true">person</span>${esc(a.nickname || a.username)}<i>${esc(a.username)}</i></button>
+    <mdui-button variant="text" data-forget="${esc(a.username)}" aria-label="移除账号 ${esc(a.username)}">移除</mdui-button>
+  </div>`).join('');
+}
+
+function bindSavedAccounts(el, renderAgain) {
+  el.querySelectorAll('[data-sw]').forEach(button => {
+    button.onclick = () => {
+      if (!auth.switchTo(button.dataset.sw)) return;
+      location.hash = '#/home';
+      location.reload();
+    };
+  });
+  el.querySelectorAll('[data-forget]').forEach(button => {
+    button.onclick = () => confirmDialog({
+      title: '移除已保存账号？',
+      body: '此操作仅清除当前浏览器中保存的登录状态。',
+      onOk: () => { auth.forget(button.dataset.forget); renderAgain(); },
+    });
+  });
 }
 
 // ---------- 头像挂件 ----------
@@ -49,7 +74,7 @@ function decorDialog(d, onDone) {
          ${list.map(x => `
            <div class="cm-decor-item ${x.id === d.current ? 'on' : ''}" data-id="${esc(x.id)}"
                 data-key="${esc((x.name + ' ' + x.id).toLowerCase())}" title="${esc(x.name)}">
-             <div class="cm-decor-thumb"><img loading="lazy" src="${esc(api.decorUrl(x.id))}" alt="${esc(x.name)}"></div>
+             <div class="cm-decor-thumb"><img loading="lazy" src="${esc(api.decorUrl(x.id, 96))}" alt="${esc(x.name)}"></div>
              <span>${esc(x.name)}</span>
            </div>`).join('')}
        </div>
@@ -180,6 +205,7 @@ function passwordResetDialog(onDone) {
 }
 
 function renderAuth(el) {
+  const otherAccounts = auth.accounts().filter(a => a.username !== auth.user?.username);
   el.innerHTML = `
     <section class="cm-auth-layout cm-login-layout">
       <aside class="cm-auth-story">${authArt('music')}<span class="cm-auth-eyebrow">YOUR MUSIC, YOUR MOMENT</span><h1>让喜欢的旋律，<br>回到你的生活里。</h1><p>收藏每一次心动，发现下一首喜欢。<br>用一个账号，连接你的音乐世界。</p><span class="cm-auth-brand">${esc(document.title)} <span>·</span> CurrentStation 通行证</span></aside>
@@ -187,6 +213,8 @@ function renderAuth(el) {
       <div class="cm-auth-logo"><img src="brand-icon.png?v=sage1" alt="${esc(document.title)}" width="64" height="64"></div>
       <div class="cm-auth-kicker">CURRENTSTATION 通行证</div><h2 class="cm-auth-title" id="authTitle">欢迎回来</h2>
       <p class="cm-auth-description" id="authDescription">登录账号，继续你的音乐时光。</p>
+      ${auth.token ? '<a class="cm-auth-back" href="#/user">返回我的账号</a>' : ''}
+      ${otherAccounts.length ? `<div class="cm-setting-list cm-saved-accounts">${savedAccountRows(otherAccounts)}</div>` : ''}
       <div class="cm-auth-form">
         <mdui-text-field id="fUser" label="用户名" variant="outlined" autocomplete="username"></mdui-text-field>
         <mdui-text-field id="fNick" label="昵称（可留空）" variant="outlined" hidden></mdui-text-field>
@@ -231,6 +259,7 @@ function renderAuth(el) {
         </a>` : ''}
       <div class="cm-auth-note" id="authNote">注册前请阅读 <a href="#/legal/terms" target="_blank" rel="noopener">《用户协议》</a> 与 <a href="#/legal/privacy" target="_blank" rel="noopener">《隐私政策》</a>，了解服务规则与个人信息处理方式。</div>
     </div></section>`;
+  bindSavedAccounts(el, () => renderAuth(el));
 
   // 模式不再用顶部等分 tab：登录为主视图，「验证码登录」与「忘记密码」是行内链接，
   // 注册通过底部「还没有账号？」切换线进入（主流登录页惯例）。
@@ -493,8 +522,8 @@ async function renderProfile(el, autoDecor) {
   await Promise.allSettled(jobs);
   if (profileToken !== auth.token || !el.isConnected) return;
 
-  const accounts = auth.accounts().filter(a => a.username !== (me || {}).username);
   const u = me || auth.user || {};
+  const accounts = auth.accounts().filter(a => a.username !== u.username);
 
   el.innerHTML = `
     <div class="cm-profile">
@@ -508,77 +537,94 @@ async function renderProfile(el, autoDecor) {
         <a class="cm-quick" href="#/assets"><span class="material-icons-outlined">inventory_2</span><b>音乐资产</b></a>
       </div>
 
-      ${follows.length ? `
-      <div class="cm-sec-head"><h2>关注的歌手</h2><a class="cm-sec-more" href="#/followed">查看全部<i>${followCount || follows.length}</i></a></div>
-      <div class="cm-hscroll cm-artist-row" id="followRow">
-        ${follows.map(a => `
-          <div class="cm-artist-card" data-aid="${a.artist_id}">
-            <div class="cm-artist-ava">${a.pic ? `<img src="${esc(a.pic)}?param=120y120" loading="lazy">` : '<span class="material-icons-outlined">person</span>'}</div>
-            <div class="cm-artist-name">${esc(a.name || '歌手')}</div>
-          </div>`).join('')}
-      </div>` : ''}
+      <div class="cm-profile-workspace">
+        <div class="cm-profile-col-main">
+          ${follows.length ? `
+          <section class="cm-profile-panel cm-profile-sec-follows">
+            <div class="cm-sec-head"><h2>关注的歌手</h2><a class="cm-sec-more" href="#/followed">查看全部<i>${followCount || follows.length}</i></a></div>
+            <div class="cm-hscroll cm-artist-row" id="followRow">
+              ${follows.map(a => `
+                <div class="cm-artist-card" data-aid="${a.artist_id}">
+                  <div class="cm-artist-ava">${a.pic ? `<img src="${esc(a.pic)}?param=120y120" loading="lazy">` : '<span class="material-icons-outlined">person</span>'}</div>
+                  <div class="cm-artist-name">${esc(a.name || '歌手')}</div>
+                </div>`).join('')}
+            </div>
+          </section>` : ''}
 
-      ${kugou ? `
-      <div class="cm-sec-head"><h2>酷狗概念版账号</h2></div>
-      <div class="cm-bindbox" id="bindBox">
-        <div class="cm-bindinfo">
-          <div class="cm-bindname">${kgAccount.bound ? '已绑定' : '绑定酷狗概念版'}</div>
-          <div class="cm-bindsub">${kgAccount.enabled ? '读取个人云盘和发表歌曲评论' : '此服务暂未开启酷狗个人账号'}</div>
-        </div>
-        ${kgAccount.enabled ? `<mdui-button variant="tonal" id="goKugouBind">${kgAccount.bound ? '管理绑定' : '立即绑定'}</mdui-button>` : ''}
-      </div>` : `
-      <div class="cm-sec-head"><h2>网易云账号</h2></div>
-      <div class="cm-bindbox" id="bindBox">${
-        bind.bound
-          ? `<img class="cm-bindava" src="${esc(bind.profile.avatar)}" onerror="this.style.display='none'">
-             <div class="cm-bindinfo">
-               <div class="cm-bindname">${esc(bind.profile.nickname || '已绑定')} ${bind.stale ? '<span class="cm-bindstale">已失效</span>' : ''}</div>
-               <div class="cm-bindsub">${bind.lastSync ? `上次同步 ${fmtTime(bind.lastSync)} · ${bind.lastSyncCount} 个歌单` : '尚未同步'}</div>
-             </div>
-             <div class="cm-bindbtns">
-               ${bind.stale ? `<mdui-button variant="tonal" id="rebind">重新绑定</mdui-button>` : `<mdui-button variant="tonal" id="syncNow">立即同步</mdui-button>`}
-               <mdui-button variant="tonal" id="ncmLive">检查登录态</mdui-button>
-               <mdui-button variant="tonal" id="ncmRefresh">刷新登录态</mdui-button>
-               <mdui-button variant="text" id="advOps">高级操作</mdui-button>
-               <mdui-button variant="text" id="unbind">解绑</mdui-button>
-             </div>`
-          : `<div class="cm-bindinfo">
-               <div class="cm-bindname">绑定网易云音乐</div>
-               <div class="cm-bindsub">手机验证码或扫码授权均可，绑定后自动同步你网易云 APP 里的全部歌单</div>
-             </div>
-             <mdui-button variant="filled" id="goBind">立即绑定</mdui-button>`
-      }</div>`}
-      ${bind.bound && bind.profile && bind.profile.uid ? `
-      <section class="cm-sec" id="simiUserSec" hidden>
-        <div class="cm-sec-head"><h2>相似用户</h2><span class="cm-sec-sub">按你的网易云口味推荐</span></div>
-        <div class="cm-artist-grid" id="simiUser"></div>
-      </section>` : ''}
+          <section class="cm-profile-panel cm-profile-sec-manage">
+            <div class="cm-sec-head"><h2>账号管理</h2></div>
+            <div class="cm-setting-list cm-account-grid">
+              <div class="cm-setting" id="setDecor"><span class="material-icons-outlined">face_retouching_natural</span>头像挂件<i id="decorVal">${decorValue(decor)}</i></div>
+              <div class="cm-setting" id="chgPass"><span class="material-icons-outlined">password</span>修改密码</div>
+              <div class="cm-setting" id="goUgc"><span class="material-icons-outlined">menu_book</span>百科贡献<i>我的词条</i></div>
+              <div class="cm-setting" id="goFoot"><span class="material-icons-outlined">insights</span>听歌足迹<i>播放记录 / 年度报告</i></div>
+              <div class="cm-setting" id="goMsg"><span class="material-icons-outlined">forum</span>消息与私信<i>私信 / 评论 / 通知</i></div>
+              <div class="cm-setting" id="goFollow"><span class="material-icons-outlined">group</span>关注与状态<i>关注 / 粉丝 / 我的状态</i></div>
+              <div class="cm-setting" id="goEvents"><span class="material-icons-outlined">dynamic_feed</span>动态与话题<i>广场 / 我的动态 / 评论历史</i></div>
+              <div class="cm-setting" id="goAccount"><span class="material-icons-outlined">manage_accounts</span>${kugou ? '酷狗概念版账号' : '网易云账号资料'}<i>${kugou ? '绑定 / 云盘 / 评论' : '资料 / 签到 / 设备'}</i></div>
+              <div class="cm-setting" id="goCloud"><span class="material-icons-outlined">cloud</span>音乐云盘<i>我的云盘 / 音频</i></div>
+              <div class="cm-setting" id="goRadio"><span class="material-icons-outlined">radio</span>电台<i>推荐 / 分类 / 榜单 / 订阅</i></div>
+              <div class="cm-setting" id="goPodcast"><span class="material-icons-outlined">podcasts</span>播客与私人 FM<i>我的播客 / 发现 / 广播 / FM</i></div>
+              <div class="cm-setting" id="goMember"><span class="material-icons-outlined">workspace_premium</span>会员与云贝<i>乐签 / 成长值 / 云贝 / 音乐人</i></div>
+              <div class="cm-setting" id="goServices"><span class="material-icons-outlined">spa</span>网易云服务<i>助眠 / 话题热榜 / 服务信息</i></div>
+              <div class="cm-setting" id="goRep"><span class="material-icons-outlined">badge</span>云小编与审核<i>权益 / 活动 / 考核 / 审核</i></div>
+            </div>
+          </section>
 
-        <div class="cm-sec-head"><h2>账号管理</h2></div>
-        <div class="cm-setting-list">
-          <div class="cm-setting" id="setDecor"><span class="material-icons-outlined">face_retouching_natural</span>头像挂件<i id="decorVal">${decorValue(decor)}</i></div>
-          <div class="cm-setting" id="chgPass"><span class="material-icons-outlined">password</span>修改密码</div>
-          <div class="cm-setting" id="goUgc"><span class="material-icons-outlined">menu_book</span>百科贡献<i>我的词条</i></div>
-          <div class="cm-setting" id="goFoot"><span class="material-icons-outlined">insights</span>听歌足迹<i>播放记录 / 年度报告</i></div>
-          <div class="cm-setting" id="goMsg"><span class="material-icons-outlined">forum</span>消息与私信<i>私信 / 评论 / 通知</i></div>
-          <div class="cm-setting" id="goFollow"><span class="material-icons-outlined">group</span>关注与状态<i>关注 / 粉丝 / 我的状态</i></div>
-          <div class="cm-setting" id="goEvents"><span class="material-icons-outlined">dynamic_feed</span>动态与话题<i>广场 / 我的动态 / 评论历史</i></div>
-          <div class="cm-setting" id="goAccount"><span class="material-icons-outlined">manage_accounts</span>${kugou ? '酷狗概念版账号' : '网易云账号资料'}<i>${kugou ? '绑定 / 云盘 / 评论' : '资料 / 签到 / 设备'}</i></div>
-          <div class="cm-setting" id="goCloud"><span class="material-icons-outlined">cloud</span>音乐云盘<i>我的云盘 / 音频</i></div>
-          <div class="cm-setting" id="goRadio"><span class="material-icons-outlined">radio</span>电台<i>推荐 / 分类 / 榜单 / 订阅</i></div>
-          <div class="cm-setting" id="goPodcast"><span class="material-icons-outlined">podcasts</span>播客与私人 FM<i>我的播客 / 发现 / 广播 / FM</i></div>
-          <div class="cm-setting" id="goMember"><span class="material-icons-outlined">workspace_premium</span>会员与云贝<i>乐签 / 成长值 / 云贝 / 音乐人</i></div>
-          <div class="cm-setting" id="goServices"><span class="material-icons-outlined">spa</span>网易云服务<i>助眠 / 话题热榜 / 服务信息</i></div>
-          <div class="cm-setting" id="goRep"><span class="material-icons-outlined">badge</span>云小编与审核<i>权益 / 活动 / 考核 / 审核</i></div>
+          ${bind.bound && bind.profile && bind.profile.uid ? `
+          <section class="cm-sec cm-profile-panel cm-profile-sec-simi" id="simiUserSec" hidden>
+            <div class="cm-sec-head"><h2>相似用户</h2><span class="cm-sec-sub">按你的网易云口味推荐</span></div>
+            <div class="cm-artist-grid" id="simiUser"></div>
+          </section>` : ''}
         </div>
 
-      ${accounts.length ? `
-      <div class="cm-sec-head"><h2>切换账号</h2></div>
-      <div class="cm-setting-list">
-        ${accounts.map(a => `<div class="cm-setting" data-sw="${esc(a.username)}"><span class="material-icons-outlined">person</span>${esc(a.nickname || a.username)}<i>${esc(a.username)}</i></div>`).join('')}
-      </div>` : ''}
+        <div class="cm-profile-col-side">
+          <section class="cm-profile-panel cm-profile-sec-bind">
+            ${kugou ? `
+            <div class="cm-sec-head"><h2>酷狗概念版账号</h2></div>
+            <div class="cm-bindbox" id="bindBox">
+              <div class="cm-bindinfo">
+                <div class="cm-bindname">${kgAccount.bound ? '已绑定' : '绑定酷狗概念版'}</div>
+                <div class="cm-bindsub">${kgAccount.enabled ? '读取个人云盘和发表歌曲评论' : '此服务暂未开启酷狗个人账号'}</div>
+              </div>
+              ${kgAccount.enabled ? `<mdui-button variant="tonal" id="goKugouBind">${kgAccount.bound ? '管理绑定' : '立即绑定'}</mdui-button>` : ''}
+            </div>` : `
+            <div class="cm-sec-head"><h2>网易云账号</h2></div>
+            <div class="cm-bindbox" id="bindBox">${
+              bind.bound
+                ? `<div class="cm-bindhead">
+                     <img class="cm-bindava" src="${esc(bind.profile.avatar)}" onerror="this.style.display='none'">
+                     <div class="cm-bindinfo">
+                       <div class="cm-bindname">${esc(bind.profile.nickname || '已绑定')} ${bind.stale ? '<span class="cm-bindstale">已失效</span>' : ''}</div>
+                       <div class="cm-bindsub">${bind.lastSync ? `上次同步 ${fmtTime(bind.lastSync)} · ${bind.lastSyncCount} 个歌单` : '尚未同步'}</div>
+                     </div>
+                   </div>
+                   <div class="cm-bindbtns">
+                     ${bind.stale ? `<mdui-button variant="tonal" id="rebind">重新绑定</mdui-button>` : `<mdui-button variant="tonal" id="syncNow">立即同步</mdui-button>`}
+                     <mdui-button variant="tonal" id="ncmLive">检查登录态</mdui-button>
+                     <mdui-button variant="tonal" id="ncmRefresh">刷新登录态</mdui-button>
+                     <mdui-button variant="text" id="advOps">高级操作</mdui-button>
+                     <mdui-button variant="text" id="unbind">解绑</mdui-button>
+                   </div>`
+                : `<div class="cm-bindinfo">
+                     <div class="cm-bindname">绑定网易云音乐</div>
+                     <div class="cm-bindsub">手机验证码或扫码授权均可，绑定后自动同步你网易云 APP 里的全部歌单</div>
+                   </div>
+                   <mdui-button variant="filled" id="goBind">立即绑定</mdui-button>`
+            }</div>`}
+          </section>
 
-      <div class="cm-logout"><mdui-button variant="outlined" error id="logout">退出登录</mdui-button></div>
+          <section class="cm-profile-panel cm-profile-sec-accounts">
+            <div class="cm-sec-head"><h2>切换账号</h2></div>
+            <div class="cm-setting-list">
+              ${savedAccountRows(accounts)}
+              <a class="cm-setting" href="#/user?add=1"><span class="material-icons-outlined" aria-hidden="true">person_add</span>添加账号</a>
+            </div>
+          </section>
+
+          <div class="cm-logout"><mdui-button variant="outlined" error id="logout">退出登录</mdui-button></div>
+        </div>
+      </div>
     </div>
     <input type="file" id="avaFile" accept="image/png,image/jpeg,image/webp" hidden>`;
 
@@ -774,18 +820,13 @@ async function renderProfile(el, autoDecor) {
     };
     setTimeout(() => diag.querySelector('#pOld')?.focus?.(), 200);
   };
-  el.querySelectorAll('[data-sw]').forEach(x => {
-    x.onclick = () => {
-      auth.switchTo(x.dataset.sw);
-      toast('已切换账号');
-      location.hash = '#/home';
-      setTimeout(() => location.reload(), 300);
-    };
-  });
+  bindSavedAccounts(el, () => renderProfile(el));
   el.querySelector('#logout').onclick = () => confirmDialog({
     title: '退出登录？',
     onOk: async () => {
+      const token = auth.token;
       try { await api.logout(); } catch { /* 忽略 */ }
+      if (auth.token !== token) return;
       auth.clear();
       location.hash = '#/home';
       renderAuth(el);

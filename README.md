@@ -16,7 +16,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-216359?style=flat-square" alt="MIT 许可"></a>
 </p>
 
-**[打开 CurrentMusic 流声屿](https://music.20110208.xyz/app/)** · **[社区客户端 CurrentMusicX](https://github.com/bileizhen/CurrentMusicX)** · **[流声引擎官网](https://music.20110208.xyz/home/engine/)**
+**[打开 CurrentMusic 流声音乐](https://music.20110208.xyz/app/)** · **[社区客户端 CurrentMusicX](https://github.com/bileizhen/CurrentMusicX)** · **[流声引擎官网](https://music.20110208.xyz/home/engine/)**
 
 [界面预览](#界面预览) · [功能一览](#功能一览) · [项目实现原理](#项目实现原理) · [自托管与构建](#自托管与构建) · [API 文档](https://music.20110208.xyz/api-docs/)
 
@@ -25,36 +25,36 @@
 ## 界面预览
 
 <p align="center">
-  <a href="docs/screenshots/readme-web-home.png"><img src="docs/screenshots/readme-web-home.png" width="300" alt="CurrentMusic Web 手机首页，显示每日推荐、私人 FM、心动模式与底部导航"></a>
-  <a href="docs/screenshots/readme-web-player.png"><img src="docs/screenshots/readme-web-player.png" width="300" alt="CurrentMusic Web 手机播放页，显示《水星记》封面、Material You 动态配色和播放控制"></a>
+  <a href="docs/screenshots/readme-web-home.png"><img src="docs/screenshots/readme-web-home.png" width="300" alt="CurrentMusic Web 手机首页，显示一键开听、每日推荐与排行榜"></a>
+  <a href="docs/screenshots/readme-web-player.png"><img src="docs/screenshots/readme-web-player.png" width="300" alt="CurrentMusic Web 手机播放页，显示潮汐线封面、音频进度和播放控制"></a>
 </p>
 
-<p align="center"><sub>当前 Web 界面 · 以公开曲目《水星记》为例 · 点击图片查看原图</sub></p>
+<p align="center"><sub>当前 Web 界面 · 演示曲库 · 点击图片查看原图</sub></p>
 
 <details>
 <summary>查看桌面播放页</summary>
 
 <p align="center">
-  <a href="docs/screenshots/readme-web-desktop.png"><img src="docs/screenshots/readme-web-desktop.png" width="840" alt="CurrentMusic Web 桌面播放页，左侧为《水星记》封面和播放控制，右侧为逐字歌词"></a>
+  <a href="docs/screenshots/readme-web-desktop.png"><img src="docs/screenshots/readme-web-desktop.png" width="840" alt="CurrentMusic Web 桌面播放页，左侧为封面和播放控制，右侧为歌词"></a>
 </p>
 
 </details>
 
 ## 开始使用
 
-- **Web 播放器**可在浏览器中直接打开。登录 CurrentMusic 后，可播放歌曲并同步红心、收藏、歌单和搜索历史；按需绑定网易云账号后，可使用对应的歌单和推荐。
+- **Web 播放器**可直接在浏览器打开。登录 CurrentMusic 后，可以播放歌曲并同步红心、收藏、歌单和搜索历史。按需绑定网易云账号，即可使用对应的歌单和推荐。
 - **CurrentMusicX** 是社区维护的原生 Android 客户端。安装、兼容性和功能说明见其仓库。
 
 ## 功能一览
 
 | 功能 | 支持能力 |
 | --- | --- |
-| **发现音乐** | 按分类或歌词搜索，浏览每日推荐和排行榜，使用私人漫游与心动模式。 |
-| **播放与歌词** | 选择音质、自动回退音源，查看逐字歌词、翻译与音质资料，跳转副歌或查找同一歌曲的其他版本。播放顺序与心动模式共用一个按钮：点击切换顺序，长按切换心动模式。 |
-| **整理曲库** | 管理自建歌单、红心、收藏、最近播放和听歌统计，也可绑定网易云账号。 |
-| **一起听与分享** | 在听歌房间内同步播放、管理队列，生成歌曲链接、方形或沉浸式分享图。 |
-| **外观与交互** | 提供深浅主题、根据当前封面生成的 Material You 动态配色、玻璃效果与迷你播放器，并适配手机、平板和桌面。可在「设置 → 外观 → 界面风格」中启用 Aimo 设计。 |
-| **账号与交流** | 支持通行密钥、两步验证、社区动态、聊天室与可选的 AI 助手。 |
+| **发现音乐** | 分类搜索、按歌词搜歌、每日推荐、排行榜、私人漫游与心动模式。 |
+| **播放与歌词** | 音质选择、自动音源回退、逐字歌词与翻译、音质资料、副歌跳转及版本推荐。 |
+| **整理曲库** | 自建歌单、红心、收藏、最近播放和听歌统计，支持绑定网易云。 |
+| **一起听与分享** | 房间内同步播放和管理队列，生成歌曲链接、方块或沉浸式分享图。 |
+| **外观与交互** | 深浅主题、封面取色、玻璃效果、迷你播放器，以及手机和平板、桌面的响应式布局。在「设置 → 外观 → 界面风格」可选用 Aimo 设计。 |
+| **账号与交流** | 通行密钥、两步验证、社区动态、聊天室和可选 AI 助手。 |
 
 ## 项目实现原理
 
@@ -62,7 +62,7 @@
 
 ### 客户端怎样分流
 
-- **Web 流声屿**默认把搜索、歌曲详情、歌词、播放取址、账号和社区等业务 API 统一发往流声引擎的 `/cm/`。可选 LeiZ 音源会直接请求 LeiZ。云盘分步上传由引擎申请令牌和登记文件，中间的文件数据可直传对象存储。
+- **Web 流声音乐**默认把搜索、歌曲详情、歌词、播放取址、账号和社区等业务 API 统一发往流声引擎的 `/cm/`。可选 LeiZ 音源会直接请求 LeiZ。云盘分步上传由引擎申请令牌和登记文件，中间的文件数据可直传对象存储。
 - **CurrentMusicX** 默认使用「平台直连」音源。支持外接音乐服务的版本可以从所选服务网页发起连接，支持范围由服务声明。站内账号和歌单、社区、站内房间以及云端绑定走引擎。搜索、评论和网易云原生双人一起听可直连网易云，已在手机登录网易云时，个人歌单、收藏和推荐通常也走直连。没有本机网易云会话时，部分账号功能可走引擎复用云端绑定。歌词来源可另选。 [外接音乐服务协议](docs/music-service-api.md)
 
 ### 流声引擎怎样处理请求
@@ -166,7 +166,7 @@ npm --prefix api-docs run publish
 
 ## 参与贡献
 
-欢迎通过 Issue 反馈问题或提交 PR。提交前按改动范围运行构建与回归检查。后端测试使用临时数据库和数据目录。[反馈问题](https://github.com/CurrentMusic-Team/CurrentMusic/issues) · [贡献指南](CONTRIBUTING.md) · [更新日志](CHANGELOG.md)
+欢迎通过 Issue 反馈问题或提交 PR。提交前按改动范围运行构建与回归检查。后端测试使用临时数据库和数据目录。 [反馈问题](https://github.com/CurrentMusic-Team/CurrentMusic/issues) · [贡献指南](CONTRIBUTING.md) · [更新日志](CHANGELOG.md)
 
 <details>
 <summary>常用验证命令</summary>

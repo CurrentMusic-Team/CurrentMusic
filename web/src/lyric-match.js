@@ -2,7 +2,7 @@
 // The source's own text and timing remain visible while this runs.
 import { api } from './api.js';
 import { kugouRequest, kugouSong } from './kugou.js';
-import { timedLyrics } from './lyric-timeline.js';
+import { cleanLyricAux, timedLyrics } from './lyric-timeline.js';
 
 const key = text => String(text || '').toLowerCase().replace(/[\s·・.,，。!！?？:：;；'"“”‘’()（）\[\]【】<>《》/\\\-—_~～]+/g, '');
 // Keep the native PlayerLyrics credit filter, including its leading-whitespace tolerance.
@@ -96,7 +96,11 @@ export function mergeCrossLyrics(base, candidate) {
     }
     if (!best) return line;
     remaining.delete(best);
-    return { ...line, trans: line.trans || best.trans || '', roma: line.roma || best.roma || '' };
+    return {
+      ...line,
+      trans: cleanLyricAux(line.trans) || cleanLyricAux(best.trans),
+      roma: cleanLyricAux(line.roma) || cleanLyricAux(best.roma),
+    };
   });
   return { ...candidate, lines, crossMatched: true };
 }

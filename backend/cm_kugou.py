@@ -29,6 +29,7 @@ class _NoRedirect(HTTPRedirectHandler):
 _opener = build_opener(ProxyHandler({}), _NoRedirect())
 _record = re.compile(r"([a-f0-9]{32})-([1-9][0-9]{0,14})")
 _hash = re.compile(r"[a-f0-9]{32}")
+_mix_id = re.compile(r"[1-9][0-9]{0,14}")
 _range = re.compile(r"bytes=(?:[0-9]{1,12}-[0-9]{0,12}|-[0-9]{1,12})")
 _content_range = re.compile(r"bytes (?:[0-9]{1,12}-[0-9]{1,12}/[0-9]{1,12}|\*/[0-9]{1,12})")
 _levels = {"lossless": "flac", "exhigh": "320", "standard": "128"}
@@ -233,6 +234,11 @@ def _lx_track(ident, cookie):
         digest = match[1]
     elif _hash.fullmatch(ident):
         digest = ident
+    elif _mix_id.fullmatch(ident):
+        matches = list(_details([ident]).values())
+        if matches:
+            return matches[0]
+        raise Error(404, "not_found", "未找到该酷狗录音")
     else:
         raise Error(400, "invalid_input", "酷狗录音哈希或专辑音频 ID 格式错误")
     # 部分落雪歌单只提供哈希，或使用 audio_group_id 作为 albumAudioId。

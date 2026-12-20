@@ -58,16 +58,34 @@ class TestSquarePinAndAdminSort(unittest.TestCase):
         self.assertEqual(d["users"][0]["id"], b)   # 非法排序回落到注册最新
 
     def test_public_profile_and_search_use_display_name(self):
-        uid = cm_db.create_user("private_account", "password123", "ＰＲＩＶＡＴＥ＿ＡＣＣＯＵＮＴ")
-        other = cm_db.create_user("separate_login", "password123", "2025550100", phone="2025550100")
-        self.assertEqual(cm_db.square_users("private_account")["total"], 0)
-        self.assertEqual(cm_db.square_users("2025550100")["total"], 0)
-        for account in (uid, other):
-            nickname = f"用户#{account}"
-            self.assertEqual(cm_db.square_users(nickname)["users"][0]["nickname"], nickname)
-            user = cm_db.public_profile(account)["user"]
-            self.assertEqual(user["nickname"], nickname)
-            self.assertNotIn("username", user)
+        for username, nickname in (("same_name", "same_name"), ("styled_name", "ＳＴＹＬＥＤ＿ＮＡＭＥ")):
+            with self.subTest(nickname=nickname):
+                uid = cm_db.create_user(username, "password123", nickname)
+                member, = cm_db.square_users(nickname)["users"]
+                self.assertEqual(member["id"], uid)
+                self.assertEqual(member["nickname"], nickname)
+                self.assertNotIn("username", member)
+                user = cm_db.public_profile(uid)["user"]
+                self.assertEqual(user["nickname"], nickname)
+                self.assertNotIn("username", user)
+
+    def test_public_profile_and_search_hide_contact_identifiers(self):
+        for username, nickname, phone in (
+            ("separate_login", "(202) 555-0100", "2025550100"),
+            ("2025550101", "2025550101", ""),
+            ("legacy@example.test", "legacy@example.test", ""),
+            ("blank_nickname", "  ", ""),
+        ):
+            with self.subTest(username=username):
+                uid = cm_db.create_user(username, "password123", nickname, phone=phone)
+                alias = f"用户#{uid}"
+                self.assertEqual(cm_db.square_users(username)["total"], 0)
+                if nickname.strip():
+                    self.assertEqual(cm_db.square_users(nickname)["total"], 0)
+                self.assertEqual(cm_db.square_users(alias)["users"][0]["id"], uid)
+                user = cm_db.public_profile(uid)["user"]
+                self.assertEqual(user["nickname"], alias)
+                self.assertNotIn("username", user)
 
 
 if __name__ == "__main__":

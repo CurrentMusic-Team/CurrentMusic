@@ -45,7 +45,7 @@ h1 { font-size: clamp(20px, 3vw, 27px); line-height: 1.25; }
 .section-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 13px; gap: 10px; }
 .calendar-jump { display: none; color: var(--accent); text-decoration: underline; }
 .section-head h2 { font-size: 21px; }
-.section-head span, .timeline-labels, .legend { color: var(--muted); font-size: 12px; }
+.section-head > span, .timeline-labels, .legend { color: var(--muted); font-size: 12px; }
 .panel, .group { border: 1px solid var(--edge); border-radius: 13px; background: var(--surface); }
 .group + .group { margin-top: 13px; }
 .group h3 { font-size: 13px; color: var(--muted); background: var(--canvas); padding: 9px 16px; border-radius: 12px 12px 0 0; }
@@ -93,4 +93,92 @@ footer { display: flex; justify-content: space-between; border-top: 1px solid va
   main { padding-top: 22px; }
   .summary { padding: 16px; margin-bottom: 26px; }
   .timeline { gap: 2px; }
+}
+
+.service-notices { margin: 0 0 26px; }
+#notice-list { display: grid; gap: 8px; }
+.notice { padding: 12px 15px; scroll-margin-top: 12px; }
+.notice summary { cursor: pointer; }
+.notice summary strong { margin-inline: .35em .65em; }
+.notice-badge { display: inline-block; color: var(--accent); background: var(--soft); padding: 2px 8px; border-radius: 999px; font-size: 12px; }
+.notice-meta, .notice-timeline time { color: var(--muted); font-size: 12px; }
+.notice-meta, .notice-copy { margin-top: 8px; }
+.notice-copy { white-space: pre-wrap; overflow-wrap: anywhere; }
+.notice-timeline { padding-inline-start: 20px; margin: 12px 0 0; border-top: 1px solid var(--edge); }
+.notice-timeline li { margin-top: 10px; }
+.notice-timeline time { margin-inline-start: .55em; }
+.event-panel .notice { margin-bottom: 8px; }
+
+@font-face {
+  font-family: "Status Symbols";
+  src: url("./material-icons-outlined.woff2") format("woff2");
+  font-display: block;
+}
+.icon {
+  display: inline-block; width: 1em; height: 1em; overflow: hidden; flex: none;
+  font: normal 1em/1 "Status Symbols"; font-feature-settings: "liga";
+  letter-spacing: normal; text-transform: none; white-space: nowrap; direction: ltr;
+}
+body { background: radial-gradient(ellipse at 50% 0, var(--soft), transparent 470px), var(--canvas); }
+.site-header { background: color-mix(in srgb, var(--surface) 92%, transparent); }
+nav a, nav button, .calendar-nav button, .event-heading, .history-link, .section-head h2 {
+  display: inline-flex; align-items: center; gap: .38em;
+}
+nav button, .calendar-nav button { justify-content: center; }
+nav a .icon { font-size: 17px; }
+nav .subscribe { padding: 6px 10px; border-radius: 7px; color: var(--accent); background: var(--soft); white-space: nowrap; }
+.summary { min-height: 113px; background: linear-gradient(105deg, var(--soft), var(--surface) 65%); }
+.summary-mark {
+  flex-basis: 54px; height: 54px; border: 1px solid var(--edge); background: var(--surface);
+  font-size: 31px; box-shadow: 0 5px 12px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.summary-body { min-width: 0; }
+.last-update { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+.last-update time { margin: 0; }
+.last-update:has(time:empty) { display: none; }
+.section-head h2 .icon, .group h3 .icon, .event-heading .icon { color: var(--accent); }
+.group h3 { display: flex; align-items: center; gap: 7px; }
+.group h3 .icon { font-size: 17px; }
+.badge { gap: 5px; padding: 2px 7px; border-radius: 6px; background: var(--canvas); }
+.badge .icon { color: var(--muted); font-size: 15px; }
+.badge[data-state="up"] .icon { color: var(--up); }
+.badge[data-state="down"] .icon { color: var(--down); }
+.timeline-labels strong { color: var(--text); font-size: 12px; font-weight: 600; }
+.notice summary { display: flex; align-items: center; gap: 9px; list-style: none; }
+.notice summary::-webkit-details-marker { display: none; }
+.notice summary > .icon { color: var(--accent); font-size: 20px; }
+.notice summary > .icon:last-child { margin-inline-start: auto; }
+.notice summary strong { min-width: 0; overflow-wrap: anywhere; margin: 0; }
+.notice[open] summary > .icon:last-child { transform: rotate(180deg); }
+.notice-content { padding-inline-start: 29px; }
+.event { display: flex; align-items: start; gap: 7px; }
+.event > .icon { color: var(--warn); font-size: 17px; margin-top: 2px; }
+.event[data-resolved="true"] > .icon { color: var(--up); }
+
+@media (max-width: 800px) {
+  .summary { column-gap: 12px; row-gap: 9px; }
+  .summary-mark { flex-basis: 44px; height: 44px; font-size: 26px; }
+  .summary-body { flex: 1; }
+  .last-update { flex-basis: 100%; margin-inline-start: 56px; }
+  .summary time { flex-basis: auto; }
+}
+@media (max-width: 440px) {
+  nav .subscribe { padding: 6px 8px; }
+  .section-head > span { text-align: right; }
+  .notice-content { padding-inline-start: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .summary, .dashboard, .service-notices { animation: status-enter 260ms ease-out both; }
+  .dashboard { animation-delay: 55ms; }
+  .notice[open] .notice-content { animation: status-enter 170ms ease-out both; }
+  nav a, nav button, .calendar-days button, .calendar-nav button, .notice summary > .icon:last-child {
+    transition: background-color 160ms ease, color 160ms ease, transform 160ms ease;
+  }
+  .timeline button { transition: transform 160ms ease, box-shadow 160ms ease; }
+  .timeline button:hover { transform: translateY(-2px); }
+  .calendar-nav button:active:not(:disabled), nav button:active { transform: scale(.94); }
+}
+@keyframes status-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
 }

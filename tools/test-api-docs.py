@@ -86,7 +86,9 @@ class DocumentationTests(unittest.TestCase):
                               if item['group'] == '曲库与聚合歌单'}
             self.assertTrue({('GET', '/cm/library/v2/preferences'), ('PUT', '/cm/library/v2/preferences'),
                              ('PUT', '/cm/library/v2/playlists/{id}/order'), ('GET', '/cm/library/v2/shared/{id}'),
-                             ('POST', '/cm/library/v2/favorites/status')} <= library_routes)
+                             ('POST', '/cm/library/v2/favorites/status'),
+                             ('GET', '/cm/library/v2/playlists/import/sources'),
+                             ('POST', '/cm/library/v2/playlists/import')} <= library_routes)
             self.assertIn('(guide-aggregate-library-api.md)', (output/'guide-kugou-concept-api.md').read_text())
             self.assertIn('(guide-aggregate-library-api.md)', (output/'guide-netease-music-api.md').read_text())
 
@@ -106,11 +108,15 @@ class DocumentationTests(unittest.TestCase):
             self.assertIn('/cm/donation/qr/{recipientId}/{paymentMethod}', (output/'endpoints.md').read_text())
             services = json.loads((output/'music-service-capabilities.json').read_text())['operations']
             schema = json.loads((output/'music-service.openapi.json').read_text())['paths']
-            published = {item['path'] for item in manifest if item['group'] in ('外接音乐服务', 'CurrentTV 影视')}
+            published = {item['path'] for item in manifest if item['group'] in ('外接音乐服务', 'CurrentTV 影视', 'YouTube Music')}
             self.assertEqual(published, set(schema))
             self.assertEqual(services['catalog.search']['currenttvSearchKinds'], ['video'])
+            self.assertEqual(services['catalog.search']['ytmusicSearchKinds'],
+                             ['song', 'video', 'album', 'artist', 'playlist'])
             self.assertEqual(set(schema['/cm/currenttv/media/{ticket}/{index}']), {'get', 'head'})
             self.assertIn('playback.video', schema['/cm/currenttv/v1/{operation}']['post']['parameters'][0]['schema']['enum'])
+            self.assertEqual(set(schema['/cm/ytmusic/media/{ticket}']), {'get', 'head'})
+            self.assertIn('playback.resolve', schema['/cm/ytmusic/v1/{operation}']['post']['parameters'][0]['schema']['enum'])
             self.assertEqual(set(services), set(schema['/cm/music-service/v1/{operation}']['post']
                                                 ['parameters'][0]['schema']['enum']))
             sidebar = (output/'_sidebar.md').read_text()

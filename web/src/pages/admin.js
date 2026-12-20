@@ -4,7 +4,6 @@
 // 输入框失焦、TAB 位置丢失、图表闪一下白屏。现在页面只渲染一次外壳，
 // 各 TAB 各自懒加载、各自局部刷新；用户搜索回车触发，只更新列表与分页。
 import { mountSocialReports } from './admin-social.js';
-import { adminBilibiliPane } from './admin-bilibili.js';
 import { mdui } from '../md.js';
 import { api, auth, settings } from '../api.js';
 import { bindDonationDestination, donationDestinationFields, donationDestinationLabel } from '../donation-destination.js';
@@ -13,7 +12,10 @@ import { renderMarkdown } from '../markdown.js';
 import { esc, toast, confirmDialog, promptDialog, userTags, fmtCount, avatarHTML } from '../ui.js';
 import { levelBadge, levelLabel } from '../level-badges.js';
 import { drawLineChart, drawBarChart, drawComboChart, drawDonutChart } from '../admin-charts.js';
-import { layoutRect } from '../tablet-scale.js';
+import { adminStatusPane } from './admin-status.js';
+import { adminBilibiliPane } from './admin-bilibili.js';
+import { adminAccessPane } from './admin-access.js';
+import './admin.css';
 
 const PAGE = 20;
 let query = '', offset = 0, userSort = 'reg';   // 跨页面停留保留搜索/排序；搜索/翻页只改列表
@@ -39,21 +41,25 @@ const ADMIN_USER_SORTS = [
 ];
 
 const TABS = [
-  { k: 'overview', label: '概览', icon: 'dashboard' },
-  { k: 'users', label: '用户', icon: 'people' },
-  { k: 'donations', label: '捐赠', icon: 'volunteer_activism' },
-  { k: 'announcements', label: '公告', icon: 'campaign' },
-  { k: 'devices', label: '设备', icon: 'devices' },
-  { k: 'clients', label: '客户端', icon: 'phone_android' },
-  { k: 'ai', label: 'AI 管理', icon: 'auto_awesome' },
-  { k: 'social', label: '社交举报', icon: 'flag' },
-  { k: 'diagnostics', label: '反馈诊断', icon: 'feedback' },
-  { k: 'bilibili', label: '哔哩哔哩', icon: 'smart_display' },
-  { k: 'system', label: '系统', icon: 'settings' },
+  { k: 'overview', label: '概览', icon: 'dashboard', group: '运营', grant: 'overview.read' },
+  { k: 'status', label: '服务状态', icon: 'monitor_heart', group: '运营', grant: 'status.read' },
+  { k: 'announcements', label: '公告', icon: 'campaign', group: '运营', grant: 'announcements.read' },
+  { k: 'social', label: '社交举报', icon: 'flag', group: '运营', grant: 'chat.moderate' },
+  { k: 'diagnostics', label: '反馈诊断', icon: 'feedback', group: '运营', grant: 'diagnostics.read' },
+  { k: 'users', label: '用户', icon: 'people', group: '账号', grant: 'users.read' },
+  { k: 'access', label: '权限控制', icon: 'admin_panel_settings', group: '账号', grant: 'policy.manage' },
+  { k: 'devices', label: '设备', icon: 'devices', group: '账号', grant: 'sessions.read' },
+  { k: 'donations', label: '捐赠', icon: 'volunteer_activism', group: '账号', grant: 'donations.read' },
+  { k: 'clients', label: '客户端', icon: 'phone_android', group: '系统', grant: 'clients.read' },
+  { k: 'ai', label: 'AI 管理', icon: 'auto_awesome', group: '系统', grant: 'ai.read' },
+  { k: 'bilibili', label: '哔哩哔哩', icon: 'smart_display', group: '系统', grant: 'bilibili.manage' },
+  { k: 'system', label: '系统维护', icon: 'settings', group: '系统', grant: 'system.cache' },
 ];
 const TAB_DESC = {
   social: '查看并处理好友举报',
   overview: '站点运营总览、流量与趋势',
+  status: '发布故障通报与维护计划',
+  access: '配置管理权限与账号功能访问',
   users: '搜索、分页与账号操作',
   donations: '捐赠用户列表：金额、次数与交易单号',
   announcements: '发布与维护客户端弹窗公告',
@@ -189,8 +195,27 @@ export async function render(el, params) {
     return;
   }
 
+  const session = auth.token;
+  el.innerHTML = '<div class="cm-empty" role="status">正在读取管理权限…</div>';
+  let policy;
+  try { policy = await api.adminAccess(); }
+  catch (error) {
+    if (auth.token === session && el.isConnected) el.innerHTML = `<div class="cm-empty">${esc(error.message)}</div>`;
+    return;
+  }
+  if (auth.token !== session || !el.isConnected) return;
+  const can = key => policy.permissions.includes(key) || (key === 'policy.manage' && policy.canManage);
+  const tabs = TABS.filter(tab => can(tab.grant) || (tab.k === 'ai' && can('ai.history')));
+  const isDiagnostics = diagnosticsId !== undefined;
+  if (!tabs.length || (isDiagnostics && !can('diagnostics.read'))) {
+    el.innerHTML = `<div class="cm-empty">${isDiagnostics ? '当前账号没有查看反馈诊断的权限。' : '当前账号没有可访问的管理模块。'}</div>`;
+    return;
+  }
+  const role = { owner: '站长', super: '超级管理员', admin: '管理员' }[policy.role];
+  const groups = [...new Set(tabs.map(tab => tab.group))];
+
   const S = {
-    tab: diagnosticsId !== undefined ? 'diagnostics' : 'overview',
+    tab: isDiagnostics ? 'diagnostics' : (tabs.some(tab => tab.k === params?.initialTab) ? params.initialTab : tabs[0].k),
     ov: null, users: null, sessions: null, ann: null, traffic: null, clients: null, don: null,
     trafficRange: 'day', trafficAt: 0, trafficLoading: false,
     usage: null, usagePeriod: 'day', usagePending: null,
@@ -198,25 +223,33 @@ export async function render(el, params) {
   };
 
   el.innerHTML = `
-    <div class="cm-admin">
-      <div class="cm-admin-head">
+    <div class="cm-admin cm-admin-workspace">
+      <header class="cm-admin-head">
         <div>
-          <div class="cm-admin-title">管理员面板</div>
+          <div class="cm-admin-title">管理员面板 <span class="cm-admin-tag">${role}</span></div>
           <div class="cm-admin-sub" id="adminSub">${TAB_DESC[S.tab]}</div>
         </div>
         <mdui-button variant="tonal" id="adminRefresh" ${S.tab === 'diagnostics' ? 'hidden' : ''}><span class="material-icons-outlined">refresh</span>刷新</mdui-button>
-      </div>
-      <div class="cm-atabs" id="adminTabs" role="tablist">
-        ${TABS.map(t => `<button class="cm-atab${t.k === S.tab ? ' on' : ''}" data-tab="${t.k}" role="tab"
-          aria-selected="${t.k === S.tab}">
-          <span class="material-icons-outlined">${t.icon}</span><span>${t.label}</span>
-          <span class="cm-atab-b" id="badge-${t.k}" hidden></span>
-        </button>`).join('')}
-      </div>
-
-      <section class="cm-apane" data-pane="overview" id="pane-overview" ${S.tab !== 'overview' ? 'hidden' : ''}>
+      </header>
+      <div class="cm-admin-layout">
+        <nav class="cm-admin-nav" id="adminTabs" role="tablist" aria-label="管理模块">
+          ${groups.map(group => `<div class="cm-admin-nav-group" role="presentation">
+            <span aria-hidden="true">${group}</span>
+            ${tabs.filter(t => t.group === group).map(t => `<button type="button" class="cm-atab${t.k === S.tab ? ' on' : ''}"
+              id="admin-tab-${t.k}" data-tab="${t.k}" role="tab" aria-controls="pane-${t.k}" aria-selected="${t.k === S.tab}"
+              tabindex="${t.k === S.tab ? 0 : -1}">
+              <span class="material-icons-outlined" aria-hidden="true">${t.icon}</span><span>${t.label}</span>
+              <span class="cm-atab-b" id="badge-${t.k}" hidden></span>
+            </button>`).join('')}
+          </div>`).join('')}
+        </nav>
+        <div class="cm-admin-content">
+      <section class="cm-apane" data-pane="overview" id="pane-overview" hidden>
         <div id="ovBody">${overviewSkeleton()}</div>
       </section>
+
+      <section class="cm-apane" data-pane="status" id="pane-status" hidden></section>
+      <section class="cm-apane" data-pane="access" id="pane-access" hidden></section>
 
       <section class="cm-apane" data-pane="users" id="pane-users" hidden>
         <div class="cm-sec-head"><h2>用户管理</h2><span class="cm-usub" id="userTotal"></span></div>
@@ -303,7 +336,13 @@ export async function render(el, params) {
       <section class="cm-apane" data-pane="system" id="pane-system" hidden>
         <div id="systemBody"></div>
       </section>
+        </div>
+      </div>
     </div>`;
+
+  const statusPane = can('status.read') ? adminStatusPane(el.querySelector('#pane-status'), can) : null;
+  const bilibiliPane = can('bilibili.manage') ? adminBilibiliPane(el.querySelector('#pane-bilibili')) : null;
+  const accessPane = policy.canManage ? adminAccessPane(el.querySelector('#pane-access')) : null;
 
   // ---------- 通用 ----------
   const setBadge = (k, v) => {
@@ -313,67 +352,46 @@ export async function render(el, params) {
     b.textContent = text;
     b.hidden = !text;
   };
-  // 滑动选中胶囊：按钮宽度随徽标变化，几何每次重新量，不做固定下标动画
-  const bilibiliPane = adminBilibiliPane(el.querySelector('#pane-bilibili'));
   const tabsEl = el.querySelector('#adminTabs');
-  const tabInd = document.createElement('span');
-  tabInd.className = 'cm-atab-ind';
-  tabInd.setAttribute('aria-hidden', 'true');
-  tabsEl.appendChild(tabInd);
-  tabsEl.classList.add('has-indicator');
-  const moveTabIndicator = (animate = true) => {
-    const on = tabsEl.querySelector('.cm-atab.on');
-    if (!on) return;
-    const r = layoutRect(on);
-    const tr = layoutRect(tabsEl);
-    tabInd.style.width = r.width + 'px';
-    tabInd.style.height = r.height + 'px';
-    tabInd.style.top = (r.top - tr.top + tabsEl.scrollTop) + 'px';
-    tabInd.style.transform = `translateX(${r.left - tr.left + tabsEl.scrollLeft}px)`;
-    if (!animate) {
-      tabsEl.classList.remove('ready');
-      requestAnimationFrame(() => tabsEl.classList.add('ready'));
-    }
-  };
-  if (S.tab === 'diagnostics') tabsEl.scrollLeft = tabsEl.querySelector('.cm-atab.on').offsetLeft;
-  moveTabIndicator(false);
-
-  const setTab = k => {
-    const prev = S.tab;
-    if (k === prev) return;
-    const from = TABS.findIndex(t => t.k === prev);
-    const to = TABS.findIndex(t => t.k === k);
-    S.tab = k;
-    el.querySelectorAll('.cm-atab').forEach(b => {
-      const on = b.dataset.tab === k;
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-selected', on ? 'true' : 'false');
+  const updateTabs = () => {
+    tabsEl.querySelectorAll('[data-tab]').forEach(button => {
+      const active = button.dataset.tab === S.tab;
+      button.classList.toggle('on', active);
+      button.setAttribute('aria-selected', String(active));
+      button.tabIndex = active ? 0 : -1;
     });
-    el.querySelectorAll('.cm-apane').forEach(p => { p.hidden = p.dataset.pane !== k; });
-    el.querySelector('#adminRefresh').hidden = k === 'diagnostics';
-    const sub = el.querySelector('#adminSub');
-    if (sub) sub.textContent = TAB_DESC[k] || '';
-    moveTabIndicator();
-    // TAB 内容过渡：方向跟随页签索引，进入时淡入 + 轻微横移；旧动画类在
-    // 下一次切换前清掉，避免连续快速点击被上一轮 timer 拆掉。
-    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const scroller = document.getElementById('out');
-    if (scroller && scroller.scrollTop > 0) {
-      scroller.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
-    }
-    const pane = el.querySelector(`.cm-apane[data-pane="${k}"]`);
-    if (pane && !reduceMotion) {
-      clearTimeout(pane._cmAnimTimer);
-      pane.classList.remove('cm-tabpane', 'in-right', 'in-left');
-      void pane.offsetWidth;
-      pane.classList.add('cm-tabpane', to >= from ? 'in-right' : 'in-left');
-      pane._cmAnimTimer = setTimeout(() => {
-        pane.classList.remove('cm-tabpane', 'in-right', 'in-left');
-      }, 300);
-    }
+    el.querySelectorAll('.cm-apane').forEach(pane => {
+      pane.setAttribute('role', 'tabpanel');
+      pane.setAttribute('aria-labelledby', 'admin-tab-' + pane.dataset.pane);
+      pane.hidden = pane.dataset.pane !== S.tab;
+    });
+    el.querySelector('#adminRefresh').hidden = S.tab === 'diagnostics';
+    el.querySelector('#adminSub').textContent = TAB_DESC[S.tab];
+  };
+  const setTab = k => {
+    if (S.tab === k || !tabs.some(tab => tab.k === k)) return;
+    S.tab = k;
+    updateTabs();
+    document.getElementById('out')?.scrollTo({ top: 0 });
+    loadCurrent();
+  };
+  updateTabs();
+  tabsEl.onkeydown = event => {
+    const current = tabs.findIndex(tab => tab.k === S.tab);
+    const move = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+    const index = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+      : move ? (current + move + tabs.length) % tabs.length : null;
+    if (index == null) return;
+    event.preventDefault();
+    setTab(tabs[index].k);
+    tabsEl.querySelector('#admin-tab-' + tabs[index].k).focus();
+  };
+
+  function loadCurrent() {
+    const k = S.tab;
     if (k === 'overview') {
       const draw = () => {
-        if (!el.isConnected) return;
+        if (!el.isConnected || S.tab !== 'overview') return;
         requestAnimationFrame(drawOverviewCharts);
         if (S.traffic) requestAnimationFrame(drawTrafficChart);
         else loadTraffic();
@@ -390,13 +408,21 @@ export async function render(el, params) {
       if (!S.clients) loadClients();
       else requestAnimationFrame(drawClientsChart);
     } else if (k === 'ai') {
-      loadAi();
-      loadAiHistory();
-    } else if (k === 'bilibili') bilibiliPane.load();
-    else if (k === 'system') renderSystem();
-    if (k === 'social') mountSocialReports(el.querySelector('[data-social-reports]'));
-  };
+      if (can('ai.read')) loadAi();
+      if (can('ai.history')) loadAiHistory();
+    } else if (k === 'system') {
+      renderSystem();
+      if (!S.ov && can('overview.read')) loadOverview();
+    } else if (k === 'status') statusPane.load();
+    else if (k === 'access') accessPane.load();
+    else if (k === 'bilibili') bilibiliPane.load();
+    else if (k === 'social') mountSocialReports(el.querySelector('[data-social-reports]'));
+  }
   el.querySelectorAll('.cm-atab').forEach(b => { b.onclick = () => setTab(b.dataset.tab); });
+
+  el.querySelector('#annNew').hidden = !can('announcements.write');
+  el.querySelector('.cm-ai-history').hidden = !can('ai.history');
+  el.querySelector('#aiHistoryUsers').hidden = !can('users.read');
 
   const diagnosticsField = el.querySelector('#feedbackDiagnosticsId');
   const diagnosticsButton = el.querySelector('#feedbackDiagnosticsLookup');
@@ -496,11 +522,7 @@ export async function render(el, params) {
       if (!el.isConnected) return false;
       if (!S.ov) {
         const box = el.querySelector('#ovBody');
-        if (e.status === 403) {
-          el.innerHTML = `<div class="cm-empty">${esc(e.message)}（当前账号不是管理员）</div>`;
-        } else if (box) {
-          box.innerHTML = `<div class="cm-empty">${esc(e.message)}</div>`;
-        }
+        if (box) box.innerHTML = `<div class="cm-empty">${esc(e.message)}</div>`;
       } else if (!/请求过于频繁/.test(e.message || '')) {
         toast('概览刷新失败：' + e.message);
       }
@@ -821,7 +843,6 @@ export async function render(el, params) {
     setBadge('users', S.ov ? S.ov.users : (S.users ? S.users.total : null));
     setBadge('devices', S.ov ? S.ov.sessions : (S.sessions ? S.sessions.length : null));
     if (S.ann) setBadge('announcements', (S.ann.items || []).filter(a => !a.removed).length);
-    moveTabIndicator(false);
   }
 
   // ---------- 用户 ----------
@@ -889,9 +910,11 @@ export async function render(el, params) {
   function openUserMenu(id) {
     const u = ((S.users && S.users.users) || []).find(x => x.id === id);
     if (!u) return;
-    const meOwner = !!(auth.user && auth.user.isOwner);
-    const meSuper = meOwner || !!(auth.user && auth.user.isSuper);
-    const self = !!(auth.user && auth.user.id === id);
+    const meOwner = policy.role === 'owner';
+    const meSuper = policy.canManage;
+    const self = policy.id === id;
+    const targetRank = u.is_owner ? 2 : u.is_super ? 1 : u.is_admin ? 0 : -1;
+    const mutable = !self && targetRank < (meOwner ? 2 : meSuper ? 1 : 0);
     let roleActs;
     if (u.is_owner) {
       roleActs = (meOwner && !self)
@@ -912,15 +935,17 @@ export async function render(el, params) {
       ];
     }
     const acts = [
-      { k: 'ai-history', label: '查看 AI 对话', icon: 'chat' },
-      { k: 'kick', label: u.sessions ? `踢下线（${u.sessions} 台设备）` : '踢下线（无在线设备）', icon: 'logout' },
+      { g: 'ai.history', k: 'ai-history', label: '查看 AI 对话', icon: 'chat' },
+      { g: 'sessions.revoke', lower: true, k: 'kick', label: u.sessions ? `踢下线（${u.sessions} 台设备）` : '踢下线（无在线设备）', icon: 'logout' },
       ...(meSuper ? [{ k: 'donate', label: '代录捐赠', icon: 'volunteer_activism' }] : []),
-      { k: 'pw', label: '重置密码', icon: 'password' },
-      { k: u.disabled ? 'enable' : 'disable', label: u.disabled ? '解除禁用' : '禁用账号', icon: u.disabled ? 'lock_open' : 'block' },
-      { k: 'title', label: u.title ? `修改头衔（当前：${u.title}）` : '设置头衔', icon: 'military_tech' },
-      { k: 'progression', label: '设置积分与等级', icon: 'trending_up' },
-      ...roleActs,
-    ];
+      { g: 'users.security', lower: true, k: 'pw', label: '重置密码', icon: 'password' },
+      { g: 'users.security', lower: true, k: u.disabled ? 'enable' : 'disable', label: u.disabled ? '解除禁用' : '禁用账号', icon: u.disabled ? 'lock_open' : 'block' },
+      { g: 'users.profile', lower: true, k: 'title', label: u.title ? `修改头衔（当前：${u.title}）` : '设置头衔', icon: 'military_tech' },
+      { g: 'users.profile', lower: true, k: 'progression', label: '设置积分与等级', icon: 'trending_up' },
+      ...(meSuper && targetRank <= 0 ? [{ k: 'permissions', label: '配置权限', icon: 'admin_panel_settings' }] : []),
+      ...(meSuper && !self ? roleActs.filter(action => !action.k.startsWith('no')) : []),
+    ].filter(action => (!action.g || can(action.g)) && (!action.lower || mutable));
+    if (!acts.length) return toast('当前没有可执行的账号操作');
     const diag = mdui.dialog({
       headline: `${u.nickname || u.username}`,
       body: `<div class="cm-qm">${acts.map(a =>
@@ -934,6 +959,7 @@ export async function render(el, params) {
           diag.open = false;
           try {
             if (k === 'ai-history') viewAiUser(id);
+            else if (k === 'permissions') { setTab('access'); accessPane.open(id); }
             else if (k === 'kick') { const r = await api.adminKick(id); toast(`已踢下线（${r.kicked} 个会话）`); await afterUserChange(); }
             else if (k === 'donate') {
               const recipients = S.don?.recipients ?? (await api.donationInfo()).recipients;
@@ -1028,7 +1054,7 @@ export async function render(el, params) {
     }, 0);
   }
   async function afterUserChange() {
-    await Promise.allSettled([loadUsers({ silent: true }), loadOverview()]);
+    await Promise.allSettled([loadUsers({ silent: true }), can('overview.read') && loadOverview()]);
   }
 
   // ---------- 捐赠 ----------
@@ -1081,7 +1107,7 @@ export async function render(el, params) {
           <div class="cm-usub">${esc(donationDestinationLabel(d.recipients, x))}</div>
           <div class="cm-usub">单号 ${esc(x.txn_id)} · 提交于 ${fmtStamp(x.created_at)}${x.note ? ` · 备注：${esc(x.note)}` : ''}</div>
         </div>
-        <span class="cm-uact" data-del="${x.id}" title="删除记录"><span class="material-icons-outlined">delete</span></span>
+        ${can('donations.delete') ? `<span class="cm-uact" data-del="${x.id}" title="删除记录"><span class="material-icons-outlined">delete</span></span>` : ''}
       </div>`).join('')}</div>` : '<div class="cm-empty small">暂无捐赠记录</div>';
     const pager = el.querySelector('#donPager');
     if (pager) {
@@ -1249,14 +1275,14 @@ export async function render(el, params) {
           <div>${esc(s.nickname || s.username)} <span class="cm-usub">@${esc(s.username)}</span></div>
           <div class="cm-dev-sub">${esc(s.device)} · 登录于 ${fmtTime(s.created_at)} · ${fmtTime(s.last_seen)}</div>
         </div>
-        <span class="cm-dev-kick" data-sid="${s.id}" data-uid="${s.user_id}">踢出</span>
+        ${can('sessions.revoke') && s.user_id !== policy.id ? `<span class="cm-dev-kick" data-uid="${s.user_id}">踢出</span>` : ''}
       </div>`).join('') : '<div class="cm-empty small">无在线设备</div>';
     box.querySelectorAll('.cm-dev-kick').forEach(k => {
       k.onclick = async () => {
         try {
           await api.adminKick(+k.dataset.uid);
           toast('该用户所有设备已下线');
-          await Promise.allSettled([loadDevices(), loadOverview()]);
+          await Promise.allSettled([loadDevices(), can('overview.read') && loadOverview()]);
         } catch (e) { toast(e.message); }
       };
     });
@@ -1447,6 +1473,11 @@ export async function render(el, params) {
     const enabled = aiBody.querySelector('#aiEnabled');
     const effort = aiBody.querySelector('#aiEffort');
     const save = aiBody.querySelector('#aiSave');
+    if (!can('ai.write')) {
+      enabled.disabled = effort.disabled = save.disabled = true;
+      aiBody.querySelectorAll('[data-ai-test]').forEach(button => { button.hidden = true; });
+      return;
+    }
     save.onclick = async () => {
       const selection = effort.value || primary.effort;
       aiBusy = save.loading = enabled.disabled = effort.disabled = true;
@@ -1560,21 +1591,17 @@ export async function render(el, params) {
     const box = el.querySelector('#systemBody');
     if (!box) return;
     const ov = S.ov;
-    if (!ov) {
-      box.innerHTML = `<div class="cm-agrid">${cardSkeleton()}</div>`;
-      return;
-    }
-    const role = ov.roleCounts || {};
+    const role = ov?.roleCounts || {};
     box.innerHTML = `
       <div class="cm-sec-head"><h2>系统与数据</h2><span class="cm-usub">当前只读统计与低频维护</span></div>
-      <div class="cm-agrid">
+      ${ov ? `<div class="cm-agrid">
         ${card('自建歌单', fmtCount(ov.playlists), `曲目 ${fmtCount(ov.tracks)} 首`)}
         ${card('网易云绑定', fmtCount(ov.bindings), '已绑定网易云账号')}
         ${card('数据库缓存', fmtCount(ov.cache), '歌词 / 评论 / 详情等')}
         ${card('歌曲元数据', fmtCount(ov.songs), '站内缓存歌曲')}
-      </div>
+      </div>` : ''}
       <div class="cm-agrid" style="margin-top:12px">
-        <div class="cm-acard cm-awide">
+        ${ov ? `<div class="cm-acard cm-awide">
           <div class="cm-achart-head"><div><div class="cm-achart-title">角色摘要</div>
             <div class="cm-achart-sub">合计 ${fmtCount(ov.users)} 个账号</div></div></div>
           <div class="cm-role-chips">
@@ -1583,12 +1610,12 @@ export async function render(el, params) {
             <span class="cm-role-chip"><i style="background:${ROLE_COLORS[2]}"></i>管理员 <b>${role.admin || 0}</b></span>
             <span class="cm-role-chip"><i style="background:${ROLE_COLORS[3]}"></i>普通用户 <b>${role.user || 0}</b></span>
           </div>
-        </div>
+        </div>` : ''}
         <div class="cm-acard cm-awide">
           <div class="cm-achart-head"><div><div class="cm-achart-title">缓存维护</div>
             <div class="cm-achart-sub">清理歌词、评论、详情等辅助缓存，不影响音质档位探测缓存。</div></div>
             <mdui-button variant="tonal" id="cacheClear"><span class="material-icons-outlined">cleaning_services</span>清理缓存</mdui-button></div>
-          <div class="cm-system-note">当前缓存 <b>${fmtCount(ov.cache)}</b> 条。清理后首次访问对应内容会稍慢。</div>
+          <div class="cm-system-note">${ov ? `当前缓存 <b>${fmtCount(ov.cache)}</b> 条。` : ''}清理后首次访问对应内容会稍慢。</div>
         </div>
       </div>`;
     const btn = box.querySelector('#cacheClear');
@@ -1598,7 +1625,7 @@ export async function render(el, params) {
       onOk: async () => {
         const r = await api.adminClearCache('aux');
         toast(`已清理 ${r.cleared} 条缓存`);
-        await loadOverview();
+        if (can('overview.read')) await loadOverview();
         renderSystem();
       },
     });
@@ -1609,6 +1636,11 @@ export async function render(el, params) {
     const btn = el.querySelector('#adminRefresh');
     if (btn) btn.loading = true;
     try {
+      const latest = await api.adminAccess();
+      if (JSON.stringify(latest) !== JSON.stringify(policy)) {
+        await render(el, { ...params, initialTab: S.tab });
+        return;
+      }
       if (S.tab === 'overview') {
         await loadOverview();
         await Promise.all([loadTraffic(), loadUsage()]);
@@ -1623,13 +1655,20 @@ export async function render(el, params) {
       } else if (S.tab === 'clients') {
         await loadClients();
       } else if (S.tab === 'ai') {
-        await Promise.all([loadAi(), loadAiHistory()]);
+        await Promise.all([can('ai.read') && loadAi(), can('ai.history') && loadAiHistory()]);
+      } else if (S.tab === 'status') {
+        await statusPane.load();
+      } else if (S.tab === 'access') {
+        await accessPane.load();
       } else if (S.tab === 'bilibili') {
         await bilibiliPane.load();
       } else if (S.tab === 'system') {
-        await loadOverview();
+        if (can('overview.read')) await loadOverview();
         renderSystem();
       }
+    } catch (error) {
+      if (error.status === 403) await render(el, params);
+      else toast(error.message);
     } finally {
       if (btn) btn.loading = false;
     }
@@ -1640,7 +1679,7 @@ export async function render(el, params) {
   const startTrafficPolling = () => {
     clearInterval(trafficTimer);
     trafficTimer = setInterval(() => {
-      if (!el.isConnected) { clearInterval(trafficTimer); trafficTimer = null; return; }
+      if (!el.querySelector('#adminTabs')?.isSameNode(tabsEl)) { clearInterval(trafficTimer); trafficTimer = null; return; }
       if (S.tab !== 'overview' || document.visibilityState !== 'visible') return;
       if (Date.now() - S.trafficAt < 25000) return;
       loadTraffic({ silent: true });
@@ -1652,19 +1691,13 @@ export async function render(el, params) {
   const onResize = () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
-      if (!el.isConnected) { window.removeEventListener('resize', onResize); return; }
-      moveTabIndicator(false);
+      if (!el.querySelector('#adminTabs')?.isSameNode(tabsEl)) { window.removeEventListener('resize', onResize); return; }
       if (S.tab === 'overview') { drawOverviewCharts(); drawTrafficChart(); drawUsageChart(); }
       else if (S.tab === 'clients') drawClientsChart();
     }, 160);
   };
   window.addEventListener('resize', onResize);
 
-  // 角色可能刚被更高角色改过：进面板时顺手刷新本地缓存的当前用户（决定菜单里的角色操作）
-  api.me().catch(() => {});
-
-  const ok = await loadOverview();
-  if (!ok || !el.isConnected) return;
-  if (S.tab === 'overview') { loadTraffic(); loadUsage(); }
-  startTrafficPolling();
+  loadCurrent();
+  if (can('overview.read')) startTrafficPolling();
 }

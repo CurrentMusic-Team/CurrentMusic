@@ -39,6 +39,7 @@ async function fetchFromGithub() {
 
 /** 启动时自动检测（silent=不弹"已是最新"提示）。 */
 export async function checkUpdate({ silent = true } = {}) {
+  if (silent && !(window.NativeApi && typeof window.NativeApi.versionCode === 'function')) return;
   const cur = currentVersion();
   let latest;
   try {

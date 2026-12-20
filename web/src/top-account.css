@@ -3,7 +3,7 @@
   position: fixed; z-index: 21; left: 50%; margin-left: -54px;
   top: 2px;
   top: calc(2px + min(48px, max(env(safe-area-inset-top), var(--safe-t, 0px))));
-  width: 108px; height: 52px; box-sizing: border-box;
+  width: 108px; min-height: 52px; height: auto; box-sizing: border-box;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   color: inherit; text-decoration: none; border-radius: 16px;
   transform-origin: 50% 18px;
@@ -18,7 +18,7 @@ html[data-ui-preset="cmx"] #topAccount {
 #topAccount .cm-top-tags .cm-tag {
   flex: none; font-size: 9px; line-height: 12px; padding: 0 5px; border-radius: 5px;
 }
-#topAccount .cm-top-tags .cm-tag.title { flex: 0 1 auto; min-width: 0; text-align: center; overflow-wrap: break-word; }
+#topAccount .cm-top-tags .cm-tag.title { flex: 0 1 auto; min-width: 0; max-width: 100%; text-align: center; overflow-wrap: anywhere; }
 #topAccount:focus-visible { outline: 2px solid var(--cm-primary); outline-offset: 2px; }
 #topAccount.cm-account-arriving { visibility: hidden; }
 #topAccount.cm-account-flying { z-index: 9990; pointer-events: none; will-change: transform, opacity; }
@@ -30,30 +30,100 @@ body.cm-has-account #topbar {
 body.cm-has-account #brandLock { display: none; }
 body.cm-has-account #pageTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 body.cm-has-account #topActs { justify-self: end; max-width: calc(50vw - 70px); }
+@media (max-width: 960px) {
+  body.cm-has-account #pageTitle.cm-home-title {
+    display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px;
+    white-space: normal; text-overflow: clip; overflow: hidden; min-width: 0; max-width: 100%; line-height: 1.08;
+  }
+  body.cm-has-account #pageTitle.cm-home-title .cm-brand-sep { display: none; }
+  body.cm-has-account #pageTitle.cm-home-title .cm-brand-en {
+    display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-size: calc(clamp(11px, 3.3vw, 17px) * min(var(--cm-fs, 1), 1.1)); line-height: 1.08;
+  }
+  body.cm-has-account #pageTitle.cm-home-title .cm-brand-zh {
+    display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-size: calc(clamp(10px, 2.7vw, 13px) * min(var(--cm-fs, 1), 1.1));
+    font-weight: 600; opacity: .84; line-height: 1.12; letter-spacing: 0.02em;
+  }
+}
 @media (min-width: 900px) {
   html[data-ui-preset="cmx"] body.cm-has-account #topbar {
     --cm-account-header-left: calc(100px + max(env(safe-area-inset-left), var(--safe-l, 0px)));
   }
 }
+@media (min-width: 681px) {
+  body.cm-has-account-title { --cm-account-slot: 154px; }
+  body.cm-has-account-title .cm-top-tags { max-width: min(300px, calc(100vw - 320px)); }
+}
+/* 移动端（≤680px）：中央仅放头像对齐首行中心，等级/角色/头衔统一置于第二行居中带。 */
 @media (max-width: 680px) {
+  body.cm-has-account #topbar {
+    --cm-account-slot: 46px;
+    padding-left: 16px; padding-right: 12px;
+  }
+  html[data-ui-preset="cmx"] body.cm-has-account #topbar {
+    padding-left: 16px; padding-right: 12px;
+  }
+  body.cm-has-account #topActs { max-width: calc(50vw - 34px); }
   body.cm-has-account .cm-dl-apk-top { padding: 7px; margin-right: 0; }
   body.cm-has-account .cm-dl-apk-top > span:last-child { display: none; }
+  body.cm-has-account #pageTitle.cm-home-title .cm-brand-en {
+    font-size: calc(clamp(12.5px, 3.6vw, 17px) * min(var(--cm-fs, 1), 1.1));
+  }
+  body.cm-has-account #pageTitle.cm-home-title .cm-brand-zh {
+    font-size: calc(clamp(10.5px, 2.8vw, 13px) * min(var(--cm-fs, 1), 1.1));
+  }
+  #topAccount {
+    width: 56px; margin-left: -28px; min-height: 34px; height: 34px;
+    top: calc(11px + min(48px, max(env(safe-area-inset-top), var(--safe-t, 0px))));
+    gap: 0; justify-content: flex-start;
+  }
+  html[data-ui-preset="cmx"] #topAccount {
+    top: calc(16px + min(48px, max(env(safe-area-inset-top), var(--safe-t, 0px))));
+  }
+  body.cm-has-account-tags { --cm-account-badge-space: 20px; }
+  html[data-ui-preset="cmx"] body.cm-has-account-tags { --cm-account-badge-space: 18px; }
+  body.cm-has-account-tags #topAccount {
+    height: auto;
+    top: calc(9px + min(48px, max(env(safe-area-inset-top), var(--safe-t, 0px))));
+    padding-top: 0; gap: 0;
+  }
+  html[data-ui-preset="cmx"] body.cm-has-account-tags #topAccount {
+    top: calc(14px + min(48px, max(env(safe-area-inset-top), var(--safe-t, 0px))));
+  }
+  body.cm-has-account-tags .cm-top-tags {
+    margin-top: 8px; flex-wrap: wrap; row-gap: 3px; column-gap: 4px; max-width: calc(100vw - 24px);
+  }
+  html[data-ui-preset="cmx"] body.cm-has-account-tags .cm-top-tags {
+    margin-top: 9px;
+  }
+  #topAccount .cm-top-tags .cm-tag {
+    font-size: 10px; line-height: 14px; padding: 1px 6px;
+  }
 }
-@media (max-width: 380px) {
+@media (max-width: 430px) {
   body.cm-has-account .cm-dl-apk-top { display: none; }
 }
-@media (min-width: 521px) {
-  body.cm-has-account-title { --cm-account-slot: 154px; }
-  body.cm-has-account-title .cm-top-tags { max-width: 256px; }
-}
-/* 窄屏徽章在顶栏按钮下方单独占一行，长头衔可在行内换行。 */
-@media (max-width: 520px) {
-  body.cm-has-account-title { --cm-account-badge-space: 32px; }
-  body.cm-has-account-title #topAccount { height: auto; padding-top: 2px; gap: 0; }
-  body.cm-has-account-title .cm-top-tags { margin-top: 18px; max-width: calc(100vw - 24px); }
+@media (max-width: 360px) {
+  body.cm-has-account #topbar,
+  html[data-ui-preset="cmx"] body.cm-has-account #topbar {
+    --cm-account-slot: 42px;
+    padding-left: 12px; padding-right: 10px;
+  }
+  body.cm-has-account #pageTitle.cm-home-title .cm-brand-en {
+    font-size: calc(clamp(10.5px, 3.2vw, 12.5px) * min(var(--cm-fs, 1), 1.08));
+  }
+  body.cm-has-account #pageTitle.cm-home-title .cm-brand-zh {
+    font-size: calc(clamp(9.5px, 2.7vw, 10.8px) * min(var(--cm-fs, 1), 1.08));
+  }
 }
 @media (max-width: 300px) {
-  body.cm-has-account #topbar { padding-left: 8px; padding-right: 8px; }
+  body.cm-has-account #topbar,
+  html[data-ui-preset="cmx"] body.cm-has-account #topbar {
+    --cm-account-slot: 34px;
+    padding-left: 8px; padding-right: 8px;
+  }
+  body.cm-has-account-tags .cm-top-tags { max-width: calc(100vw - 16px); }
+  #topAccount .cm-top-tags .cm-tag { font-size: 9px; line-height: 12px; padding: 0 5px; }
   body.cm-has-account #topSearch, body.cm-has-account #topAction { width: 32px; height: 40px; padding: 4px; box-sizing: border-box; font-size: 20px; }
-  #topAccount { width: 90px; margin-left: -45px; }
 }

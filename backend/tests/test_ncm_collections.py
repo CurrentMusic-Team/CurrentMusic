@@ -190,6 +190,47 @@ class NcmCollectionsTests(unittest.TestCase):
             self.assertEqual(upstream.call_count, 3)
             self.assertEqual(upstream.call_args.kwargs["real_ip"], "10.0.0.1")
 
+    def test_favorites_status_caches_likelist_and_falls_back_on_405(self):
+        import urllib.error
+        _, token = self.user()
+        track = {'provider': 'netease', 'id': '7'}
+        status_url = '/library/v2/favorites/status?platform=netease&source=native'
+        write_url = '/library/v2/favorites?platform=netease&source=native'
+        with mock.patch.object(cm_ncm, 'call', return_value={'code': 200, 'ids': [7]}) as likelist_call:
+            self.assertEqual(self.call('POST', status_url, {'tracks': [track]}, token=token)[1]['selected'], [track])
+            self.assertEqual(self.call('POST', status_url, {'tracks': [track]}, token=token)[1]['selected'], [track])
+            self.assertEqual(likelist_call.call_count, 1)
+
+        with mock.patch.object(cm_ncm, 'post_json', return_value={'code': 200}):
+            self.assertEqual(self.call('PUT', write_url, {'track': track, 'selected': False}, token=token),
+                             (200, {'selected': False}))
+        # Simulated 405 rate limit on refresh=1 falls back to stale cache + pending intent (not 502)
+        rate_err = cm_ncm.NcmError('网易云请求失败：操作频繁，请稍候再试', status_code=405)
+        with mock.patch.object(cm_ncm, 'likelist', side_effect=rate_err):
+            status, data = self.call('GET', '/ncmbind/likelist?refresh=1', token=token)
+            self.assertEqual((status, data['ids']), (200, []))
+
+        # cm_ncm.call does not retry HTTP 405 and propagates status_code=405
+        req_url = cm_ncm.BASE + '/likelist?uid=42'
+        err_405 = urllib.error.HTTPError(
+            req_url, 405, 'Method Not Allowed', {},
+            io.BytesIO('{"code":405,"msg":"操作频繁，请稍候再试"}'.encode('utf-8')),
+        )
+        with mock.patch.object(cm_ncm.urllib.request, 'urlopen', side_effect=err_405) as urlopen_mock:
+            with self.assertRaises(cm_ncm.NcmError) as ctx:
+                cm_ncm.call('/likelist', {'uid': 42}, cookie='c', retries=2)
+            self.assertEqual(urlopen_mock.call_count, 1)
+            self.assertEqual(ctx.exception.status_code, 405)
+
+        # set_favorite maps upstream 405/429 to HTTP 429 rather than 502, and does not block on precheck errors
+        with mock.patch.object(cm_ncm, 'likelist', side_effect=rate_err), \
+             mock.patch.object(cm_ncm, 'post_json', return_value={'code': 200}):
+            self.assertEqual(self.call('PUT', write_url, {'track': track, 'selected': True}, token=token),
+                             (200, {'selected': True}))
+        with mock.patch.object(cm_ncm, 'set_song_like', side_effect=rate_err):
+            status, data = self.call('PUT', write_url, {'track': track, 'selected': False}, token=token)
+            self.assertEqual((status, data['code']), (429, 'rate_limited'))
+
 
 if __name__ == '__main__':
     unittest.main()

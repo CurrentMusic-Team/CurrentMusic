@@ -1,6 +1,7 @@
 """Library API shared by the Web player and CurrentMusicX."""
 
 import cm_aggregate as aggregate
+import cm_playlist_import
 from cm_native_library import NativeLibrary, binding_state, writable
 
 
@@ -55,7 +56,7 @@ def _playlist_id(value):
     return source, aggregate.integer_id(ident)
 
 
-def dispatch(uid, action, query, body=None, playlist=None, real_ip=None):
+def dispatch(uid, action, query, body=None, playlist=None, headers=None, real_ip=None):
     body = {} if body is None else body
     if not isinstance(body, dict):
         aggregate.fail(400, 'invalid_input', '需要 JSON 对象')
@@ -65,8 +66,10 @@ def dispatch(uid, action, query, body=None, playlist=None, real_ip=None):
         return change_preferences(uid, body)
     if action == 'alias':
         return aggregate.legacy_alias(uid, aggregate.integer_id(playlist.removeprefix('kgp_')))
+    if action == 'import.sources':
+        return cm_playlist_import.sources(uid, query.get('provider'), *_paging(query), headers)
     if action == 'import':
-        return aggregate.create(uid, '', '', [], snapshot=aggregate.integer_id(body.get('snapshotId')))
+        return cm_playlist_import.import_playlist(uid, body, headers)
     if action == 'shared':
         return aggregate.detail(uid, aggregate.integer_id(playlist), *_paging(query), shared=True)
     if playlist is not None:

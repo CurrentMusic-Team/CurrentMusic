@@ -9,9 +9,12 @@ import cm_db
 import cm_kugou
 import cm_kugou_library
 import cm_ncm
+import cm_qq
+import cm_qq_catalog
 
 
 PROVIDERS = ('netease', 'kugou')
+TRACK_PROVIDERS = (*PROVIDERS, 'qqmusic')
 MODES = ('auto', 'native', 'aggregate')
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS library_migrations (name TEXT PRIMARY KEY);
@@ -23,6 +26,14 @@ CREATE TABLE IF NOT EXISTS aggregate_playlists (
     playlist_id INTEGER PRIMARY KEY, kugou_alias INTEGER UNIQUE,
     version INTEGER NOT NULL DEFAULT 1, legacy_public INTEGER NOT NULL DEFAULT 1,
     shared INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS qq_library_tracks (
+    id TEXT PRIMARY KEY, resource TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS playlist_import_requests (
+    user_id INTEGER NOT NULL, request_id TEXT NOT NULL, source_key TEXT NOT NULL, playlist_id INTEGER NOT NULL,
+    skipped_count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, request_id)
 );
 CREATE TABLE IF NOT EXISTS aggregate_tracks (
     playlist_id INTEGER NOT NULL, provider TEXT NOT NULL, track_id TEXT NOT NULL, position INTEGER NOT NULL,
@@ -130,6 +141,8 @@ def track_ref(value):
         return provider, str(integer_id(ident))
     if provider == 'kugou' and isinstance(ident, str) and re.fullmatch(r'[a-f0-9]{32}-[1-9][0-9]{0,14}', ident):
         return provider, ident
+    if provider == 'qqmusic' and isinstance(ident, str) and cm_qq_catalog.ID.fullmatch(ident):
+        return provider, ident
     fail(400, 'invalid_input', '无效的曲目平台或 ID')
 
 
@@ -146,6 +159,7 @@ def page(rows, offset, limit):
 def track_rows(conn, refs):
     netease = [int(ident) for provider, ident in refs if provider == 'netease']
     kugou = [ident for provider, ident in refs if provider == 'kugou']
+    qqmusic = [ident for provider, ident in refs if provider == 'qqmusic']
     data = {}
     if netease:
         marks = ','.join('?' for _ in netease)
@@ -154,12 +168,20 @@ def track_rows(conn, refs):
                 'name': row['name'], 'artists': row['artists'], 'album': row['album'],
                 'artwork': row['pic'], 'durationMs': row['duration'],
             }
-    if kugou:
-        marks = ','.join('?' for _ in kugou)
-        for row in conn.execute(f'SELECT id,resource FROM kugou_tracks WHERE id IN ({marks})', kugou):
-            data['kugou', row['id']] = json.loads(row['resource'])
+    for provider, ids, table in (('kugou', kugou, 'kugou_tracks'), ('qqmusic', qqmusic, 'qq_library_tracks')):
+        if ids:
+            marks = ','.join('?' for _ in ids)
+            for row in conn.execute(f'SELECT id,resource FROM {table} WHERE id IN ({marks})', ids):
+                data[provider, row['id']] = json.loads(row['resource'])
     return [{**data.get((provider, ident), {'name': '歌曲资料暂不可用'}), 'provider': provider, 'id': ident,
              'kind': 'song'} for provider, ident in refs]
+
+
+def qq_track(song):
+    return {'provider': 'qqmusic', 'id': song['id'], 'kind': 'song',
+            'name': song['name'], 'artists': song['artists'], 'album': song['album'],
+            'artwork': song['pic'], 'durationMs': song['duration'],
+            'qq_id': song['qq_id'], 'videoId': str(song['mv'] or '')}
 
 
 def prepare_tracks(refs):
@@ -172,7 +194,17 @@ def prepare_tracks(refs):
         if {str(row['ncm_id']) for row in found} != set(netease):
             fail(404, 'track_not_found', '找不到部分网易云曲目')
         cm_db.upsert_songs_many(found)
-    return cm_kugou.tracks(kugou) if kugou else []
+    qqmusic = [ident for provider, ident in missing if provider == 'qqmusic']
+    qq_rows = []
+    if qqmusic:
+        try:
+            found = cm_qq_catalog.read('/song/detail', {'ids': ','.join(qqmusic)}, None, cm_qq.call, cm_qq.Error)
+        except cm_qq.Error as exc:
+            fail(503 if exc.status == 503 else 502, 'upstream_error', 'QQ 音乐曲目资料暂不可用')
+        if {row['id'] for row in found['songs']} != set(qqmusic):
+            fail(404, 'track_not_found', '找不到部分 QQ 音乐曲目')
+        qq_rows = [qq_track(row) for row in found['songs']]
+    return (cm_kugou.tracks(kugou) if kugou else [], qq_rows)
 
 
 _SELECT = """SELECT p.*,a.kugou_alias,a.version,a.shared,a.legacy_public,
@@ -231,16 +263,19 @@ def detail(uid, pid, offset, limit, shared=False):
 
 
 def _append(conn, row, refs, new_resources):
-    cm_kugou_library._save_resources(conn, new_resources)
+    kugou, qqmusic = new_resources
+    cm_kugou_library._save_resources(conn, kugou)
+    conn.executemany('INSERT OR IGNORE INTO qq_library_tracks(id,resource) VALUES (?,?)',
+                     [(track['id'], json.dumps(track, ensure_ascii=False)) for track in qqmusic])
     pid = row['id']
     for provider, ident in refs:
         if provider == 'netease':
             conn.execute('INSERT OR IGNORE INTO playlist_tracks(playlist_id,ncm_id) VALUES (?,?)', (pid, int(ident)))
-        elif row['kugou_alias'] is not None:
+        elif provider == 'kugou' and row['kugou_alias'] is not None:
             conn.execute('INSERT OR IGNORE INTO kugou_playlist_tracks(playlist_id,track_id) VALUES (?,?)', (row['kugou_alias'], ident))
         else:
-            conn.execute("""INSERT OR IGNORE INTO aggregate_tracks SELECT ?,'kugou',?,COALESCE(MAX(position),0)+1
-                            FROM aggregate_tracks WHERE playlist_id=?""", (pid, ident, pid))
+            conn.execute("""INSERT OR IGNORE INTO aggregate_tracks SELECT ?,?,?,COALESCE(MAX(position),0)+1
+                            FROM aggregate_tracks WHERE playlist_id=?""", (pid, provider, ident, pid))
 
 
 def create(uid, name, description, refs, *, snapshot=None):
@@ -255,12 +290,49 @@ def create(uid, name, description, refs, *, snapshot=None):
                 'SELECT ncm_id FROM playlist_tracks WHERE playlist_id=? ORDER BY seq', (snapshot,))]
         else:
             cover = ''
-        now = int(time.time())
-        pid = conn.execute('''INSERT INTO playlists(user_id,name,description,cover,created_at,updated_at)
-                              VALUES (?,?,?,?,?,?)''', (uid, name, description, cover, now, now)).lastrowid
-        conn.execute('UPDATE aggregate_playlists SET legacy_public=0 WHERE playlist_id=?', (pid,))
-        _append(conn, owned(conn, uid, pid), refs, resources)
-        return {'resource': resource(owned(conn, uid, pid))}
+        return _create(conn, uid, name, description, cover, refs, resources)
+
+
+def _create(conn, uid, name, description, cover, refs, resources):
+    now = int(time.time())
+    pid = conn.execute('''INSERT INTO playlists(user_id,name,description,cover,created_at,updated_at)
+                          VALUES (?,?,?,?,?,?)''', (uid, name, description, cover, now, now)).lastrowid
+    conn.execute('UPDATE aggregate_playlists SET legacy_public=0 WHERE playlist_id=?', (pid,))
+    _append(conn, owned(conn, uid, pid), refs, resources)
+    return {'resource': resource(owned(conn, uid, pid))}
+
+
+def _import_result(conn, uid, request_id, source_key):
+    row = conn.execute('''SELECT playlist_id,source_key,skipped_count FROM playlist_import_requests
+                          WHERE user_id=? AND request_id=?''', (uid, request_id)).fetchone()
+    if row is None:
+        return None
+    if row['source_key'] != source_key:
+        fail(409, 'import_request_conflict', '此导入编号已用于另一份来源歌单')
+    return {'resource': resource(owned(conn, uid, row['playlist_id'])), 'skippedCount': row['skipped_count']}
+
+
+def import_result(uid, request_id, source_key):
+    with transaction() as conn:
+        return _import_result(conn, uid, request_id, source_key)
+
+
+def import_copy(uid, request_id, source_key, playlist, tracks, netease_songs, skipped_count=0):
+    by_ref = {}
+    for track in tracks:
+        by_ref.setdefault(track_ref(track), track)
+    refs = list(by_ref)
+    resources = ([by_ref[ref] for ref in refs if ref[0] == 'kugou'],
+                 [by_ref[ref] for ref in refs if ref[0] == 'qqmusic'])
+    with transaction(write=True) as conn:
+        previous = _import_result(conn, uid, request_id, source_key)
+        if previous is not None:
+            return previous
+        cm_db.upsert_songs_many(netease_songs, conn=conn)
+        result = _create(conn, uid, playlist['name'], playlist['description'], playlist['artwork'], refs, resources)
+        pid = int(result['resource']['id'].split(':')[1])
+        conn.execute('INSERT INTO playlist_import_requests VALUES (?,?,?,?,?)', (uid, request_id, source_key, pid, skipped_count))
+        return {**result, 'skippedCount': skipped_count}
 
 
 def modify(uid, pid, action, body):
@@ -270,7 +342,7 @@ def modify(uid, pid, action, body):
     refs = track_refs(body.get('tracks'), 10000 if action == 'order' else 50, action == 'order') if action in ('add', 'remove', 'order') else []
     with transaction() as conn:
         owned(conn, uid, pid, version)
-    resources = prepare_tracks(refs) if action == 'add' else []
+    resources = prepare_tracks(refs) if action == 'add' else ([], [])
     with transaction(write=True) as conn:
         row = owned(conn, uid, pid, version)
         if action == 'delete':
@@ -294,10 +366,10 @@ def modify(uid, pid, action, body):
             for provider, ident in refs:
                 if provider == 'netease':
                     conn.execute('DELETE FROM playlist_tracks WHERE playlist_id=? AND ncm_id=?', (pid, int(ident)))
-                elif row['kugou_alias'] is not None:
+                elif provider == 'kugou' and row['kugou_alias'] is not None:
                     conn.execute('DELETE FROM kugou_playlist_tracks WHERE playlist_id=? AND track_id=?', (row['kugou_alias'], ident))
                 else:
-                    conn.execute("DELETE FROM aggregate_tracks WHERE playlist_id=? AND provider='kugou' AND track_id=?", (pid, ident))
+                    conn.execute('DELETE FROM aggregate_tracks WHERE playlist_id=? AND provider=? AND track_id=?', (pid, provider, ident))
         if action == 'order':
             existing = {tuple(item) for item in conn.execute('SELECT provider,track_id FROM aggregate_tracks WHERE playlist_id=?', (pid,))}
             if set(refs) != existing or len(body['tracks']) != len(refs):
@@ -333,14 +405,16 @@ def list_favorites(uid, offset, limit):
 
 def selected_favorites(uid, refs):
     with transaction() as conn:
-        return [{'provider': provider, 'id': ident} for provider, ident in refs if conn.execute(
+        return [{'provider': provider, 'id': ident} for provider, ident in refs if provider in PROVIDERS and conn.execute(
             'SELECT 1 FROM likes WHERE user_id=? AND ncm_id=?' if provider == 'netease'
             else 'SELECT 1 FROM kugou_favorites WHERE user_id=? AND track_id=?', (uid, ident)).fetchone()]
 
 
 def set_favorite(uid, ref, selected):
     provider, ident = ref
-    resources = prepare_tracks([ref]) if selected else []
+    if provider not in PROVIDERS:
+        fail(400, 'wrong_platform', '此平台曲目可加入歌单')
+    resources = prepare_tracks([ref])[0] if selected else []
     with transaction(write=True) as conn:
         if provider == 'netease':
             if selected:

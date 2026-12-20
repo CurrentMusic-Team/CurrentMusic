@@ -99,27 +99,27 @@ export async function render(el, params) {
   const displayCover = (kind === 'ncmpl' && getAimoChartCover(id)) || cover;
 
   el.innerHTML = `
+    <div class="cm-detail-head cm-detail-grid">
+      <div class="cm-detail-cover">${displayCover ? `<img src="${esc(displayCover)}" onerror="this.remove()">` : ''}<span class="material-icons-outlined">music_note</span></div>
+      <div class="cm-detail-info">
+        <h2>${esc(title)} ${badge}</h2>
+        <div class="cm-detail-sub">${esc(desc)}</div>
+      </div>
+      <div class="cm-detail-actions">
+        <mdui-button variant="filled" id="playAll"><span class="material-icons-outlined">play_arrow</span>播放全部</mdui-button>
+        ${shareKind ? `<mdui-button variant="tonal" id="sharePl"><span class="material-icons-outlined">share</span>分享</mdui-button>` : ''}
+        ${!owner ? '' : `<mdui-button variant="tonal" id="addSongs"><span class="material-icons-outlined">add</span>添加歌曲</mdui-button>`}
+        ${kind === 'pl' || personal ? `<mdui-button variant="tonal" id="refreshPl"><span class="material-icons-outlined">refresh</span>刷新</mdui-button>` : ''}
+        ${kind === 'ncmpl' ? `<mdui-button variant="tonal" id="plSub"><span class="material-icons-outlined">favorite_border</span>收藏歌单</mdui-button>` : ''}
+        ${kind === 'ncmpl' ? `<mdui-button variant="tonal" id="plComments"><span class="material-icons-outlined">comment</span>评论</mdui-button>` : ''}
+        ${kind === 'ncmpl' && auth.token ? `<mdui-button variant="tonal" id="editPl"><span class="material-icons-outlined">edit</span>编辑歌单</mdui-button>` : ''}
+        ${kind === 'ncmpl' ? `<mdui-button variant="tonal" id="saveOrder"><span class="material-icons-outlined">save</span>保存排序</mdui-button>` : ''}
+        ${owner ? `<mdui-button variant="tonal" id="delPl"><span class="material-icons-outlined">delete</span>删除</mdui-button>` : ''}
+      </div>
+    </div>
     <div class="cm-plsort" id="plSort">
       <span class="cm-plsort-l"><span class="material-icons-outlined">sort</span>排序</span>
       ${SORTS.map(s => `<mdui-chip ${s.key === sortKey ? 'selected' : ''} data-k="${s.key}">${s.label}</mdui-chip>`).join('')}
-    </div>
-    <div class="cm-detail-head">
-      <div class="cm-detail-cover">${displayCover ? `<img src="${esc(displayCover)}" onerror="this.remove()">` : ''}<span class="material-icons-outlined">music_note</span></div>
-      <div>
-        <h2>${esc(title)} ${badge}</h2>
-        <div class="cm-detail-sub">${esc(desc)}</div>
-        <div class="cm-detail-actions">
-          <mdui-button variant="filled" id="playAll"><span class="material-icons-outlined">play_arrow</span>播放全部</mdui-button>
-          ${shareKind ? `<mdui-button variant="tonal" id="sharePl"><span class="material-icons-outlined">share</span>分享</mdui-button>` : ''}
-          ${!owner ? '' : `<mdui-button variant="tonal" id="addSongs"><span class="material-icons-outlined">add</span>添加歌曲</mdui-button>`}
-          ${kind === 'pl' || personal ? `<mdui-button variant="tonal" id="refreshPl"><span class="material-icons-outlined">refresh</span>刷新</mdui-button>` : ''}
-          ${kind === 'ncmpl' ? `<mdui-button variant="tonal" id="plSub"><span class="material-icons-outlined">favorite_border</span>收藏歌单</mdui-button>` : ''}
-          ${kind === 'ncmpl' ? `<mdui-button variant="tonal" id="plComments"><span class="material-icons-outlined">comment</span>评论</mdui-button>` : ''}
-          ${kind === 'ncmpl' && auth.token ? `<mdui-button variant="tonal" id="editPl"><span class="material-icons-outlined">edit</span>编辑歌单</mdui-button>` : ''}
-          ${kind === 'ncmpl' ? `<mdui-button variant="tonal" id="saveOrder"><span class="material-icons-outlined">save</span>保存排序</mdui-button>` : ''}
-          ${owner ? `<mdui-button variant="tonal" id="delPl"><span class="material-icons-outlined">delete</span>删除</mdui-button>` : ''}
-        </div>
-      </div>
     </div>
     <div id="list"></div>
     ${nextOffset != null ? '<div class="cm-more-row"><mdui-button id="kgLoadMore" variant="text">加载更多</mdui-button></div>' : ''}
@@ -135,7 +135,8 @@ export async function render(el, params) {
       deferStatus: true,
       likeSource: id === 'likes' ? 'local' : undefined,
       onLikeChange: favorites ? () => render(el, params) : undefined,
-      onPlay: i => player.playList(tracks, i),
+      onPlay: i => player.playList(tracks, i, { shuffleStart: false, playlist }),
+      onQueue: i => player.enqueue(tracks[i], playlist),
       onRemove: removable ? async i => {
         const s = tracks[i];
         try {
@@ -202,7 +203,17 @@ export async function render(el, params) {
       .catch(e => toast('编辑器加载失败：' + e.message));
   };
 
-  await attachSongList(songs);
+  const rows = await attachSongList(songs);
+  const located = params.query?.track && rows.find(row => row.dataset.songId === params.query.track);
+  if (located) {
+    located.classList.add('cm-song-located');
+    located.tabIndex = -1;
+    requestAnimationFrame(() => {
+      if (!located.isConnected) return;
+      located.focus({ preventScroll: true });
+      located.scrollIntoView({ block: 'center' });
+    });
+  }
 
   const more = el.querySelector('#kgLoadMore');
   if (more) more.onclick = async () => {
@@ -222,7 +233,7 @@ export async function render(el, params) {
       more.disabled = false;
     }
   };
-  el.querySelector('#playAll').onclick = () => songs.length ? player.playList(songs, 0) : toast('列表为空');
+  el.querySelector('#playAll').onclick = () => songs.length ? player.playList(songs, 0, { playlist }) : toast('列表为空');
   const sharePl = el.querySelector('#sharePl');
   if (sharePl) sharePl.onclick = () => openShare({
     provider: catalogKind ? 'kugou' : 'netease', type: shareKind, id, name: title, pic: cover, sub: shareSub,
@@ -285,7 +296,7 @@ async function renderKugouCharts(el) {
     const { items } = await kugouRequest('discover.charts', {});
     el.innerHTML = `<section class="cm-sec"><div class="cm-sec-head"><h2>排行榜</h2></div>
       <div class="cm-plgrid">${items.map(item => `<a class="cm-plcard" href="${esc(kugouDetailLink('playlist', item.id))}">
-        <div class="cm-plcover">${item.artwork ? `<img src="${esc(item.artwork)}" alt="" loading="lazy">` : ''}
+        <div class="cm-plcover">${item.artwork ? `<img src="${esc(item.artwork)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
           <span class="material-icons-outlined">trending_up</span></div>
         <div class="cm-plname">${esc(item.name)}</div></a>`).join('')}</div></section>`;
   } catch (error) {

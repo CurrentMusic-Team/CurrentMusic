@@ -1,0 +1,20 @@
+[Unit]
+Description=CurrentMusic service status snapshots and email delivery
+After=network-online.target currentmusic.service
+Wants=network-online.target
+
+[Service]
+Type=exec
+WorkingDirectory=/srv/currentmusic/backend
+ExecStart=/usr/bin/python3 /srv/currentmusic/backend/cm_status_notifications.py
+EnvironmentFile=-/etc/currentmusic/smtp.env
+Restart=on-failure
+RestartSec=15
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/currentmusic/data
+
+[Install]
+WantedBy=multi-user.target

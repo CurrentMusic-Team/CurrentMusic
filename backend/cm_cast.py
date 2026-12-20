@@ -77,26 +77,28 @@ def _secret() -> bytes:
         return val
 
 
-def _sig_msg(ncm_id, level, exp) -> bytes:
-    return f"{int(ncm_id)}:{level or 'auto'}:{int(exp)}".encode()
+def _sig_msg(ncm_id, level, exp, uid=None) -> bytes:
+    message = f"{int(ncm_id)}:{level or 'auto'}:{int(exp)}"
+    return (message if uid is None else f"{message}:{int(uid)}").encode()
 
 
-def sign_cast(ncm_id, level, ttl: int = SIG_TTL):
-    """给 (歌曲, 档位) 签一个带过期时间的投屏短链参数。返回 (exp, sig)。"""
+def sign_cast(ncm_id, level, ttl: int = SIG_TTL, *, uid=None):
+    """给歌曲、音质和签发账号签一个带过期时间的投屏地址。"""
     exp = int(time.time()) + int(ttl)
-    sig = hmac.new(_secret(), _sig_msg(ncm_id, level, exp), hashlib.sha256).hexdigest()
+    sig = hmac.new(_secret(), _sig_msg(ncm_id, level, exp, uid), hashlib.sha256).hexdigest()
     return exp, sig
 
 
-def verify_cast(ncm_id, level, exp, sig) -> bool:
-    """校验投屏签名：过期一律拒绝；比较用 compare_digest 防时序侧信道。"""
+def verify_cast(ncm_id, level, exp, sig, *, uid=None) -> bool:
+    """校验投屏签名并拒绝过期地址。"""
     try:
         exp = int(exp)
+        message = _sig_msg(ncm_id, level, exp, uid)
     except (TypeError, ValueError):
         return False
     if exp < int(time.time()):
         return False
-    want = hmac.new(_secret(), _sig_msg(ncm_id, level, exp), hashlib.sha256).hexdigest()
+    want = hmac.new(_secret(), message, hashlib.sha256).hexdigest()
     return hmac.compare_digest(want, str(sig or ""))
 
 

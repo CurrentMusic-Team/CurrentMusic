@@ -93,7 +93,7 @@ location = / {
 | 路径 | 内容 |
 | --- | --- |
 | `/` | 本官网（产物 `data/www`，线上 `/www/wwwroot/music.20110208.xyz/home/`） |
-| `/app` | CurrentMusic 流声屿 Web 播放器（`data/app`） |
+| `/app` | CurrentMusic 流声音乐 Web 播放器（`data/app`） |
 | `/home/engine/` | 流声引擎官网，与主站共用 `/home/` 的静态部署 |
 | `/station` | CurrentStation 控制台（`backend/station.html`，反代后端 3010） |
 | `/developer`、`/ui-preview/` | 其他既有页面，官网不接管 |

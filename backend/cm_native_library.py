@@ -151,14 +151,16 @@ class NativeLibrary:
         tracks, next_offset, _, _ = self.tracks(int(resource['id'].split(':')[1]), row, offset, limit)
         return {'items': tracks, 'nextOffset': next_offset}
 
-    def selected(self, refs):
+    def selected(self, refs, *, refresh=False):
         if self.provider == 'netease':
             try:
                 known = {str(ident) for ident in cm_ncm_collections.song_ids(
-                    self.project_uid, self.binding, refresh=True)}
+                    self.project_uid, self.binding, refresh=refresh)}
             except cm_ncm.NcmError as error:
                 if error.status_code in (301, 401):
                     aggregate.fail(403, 'binding_required', '网易云绑定已失效，请重新连接')
+                if error.status_code in (405, 429):
+                    aggregate.fail(429, 'rate_limited', '网易云操作过于频繁，请稍后再试')
                 aggregate.fail(502, 'upstream_error', '网易云未确认红心状态，请重试')
         else:
             row, resource, _ = self.locate(liked=True)
@@ -199,16 +201,25 @@ class NativeLibrary:
         self.require_write()
         if ref[0] != self.provider:
             aggregate.fail(400, 'wrong_platform', 'App 收藏须使用同平台歌曲')
-        if bool(self.selected([ref])) == selected:
-            return {'selected': selected}
         if self.provider == 'netease':
+            try:
+                if bool(self.selected([ref], refresh=False)) == selected:
+                    return {'selected': selected}
+            except aggregate.Error as error:
+                if error.code == 'binding_required':
+                    raise
+                # 前置读态遇限流/瞬断时不阻断幂等的红心写入
             try:
                 cm_ncm.set_song_like(self.cookie, self.uid, int(ref[1]), selected, real_ip=self.real_ip)
             except cm_ncm.NcmError as error:
                 if error.status_code in (301, 401):
                     aggregate.fail(403, 'binding_required', '网易云绑定已失效，请重新连接')
+                if error.status_code in (405, 429):
+                    aggregate.fail(429, 'rate_limited', '网易云操作过于频繁，请稍后再试')
                 aggregate.fail(502, 'upstream_error', '网易云未确认红心操作，请重试')
             cm_ncm_collections.remember_song(self.project_uid, self.binding, int(ref[1]), selected)
+            return {'selected': selected}
+        if bool(self.selected([ref])) == selected:
             return {'selected': selected}
         try:
             row, resource, _ = self.locate(liked=True)
