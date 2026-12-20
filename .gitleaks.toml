@@ -7,7 +7,7 @@ useDefault = true
 description = "Documented bearer placeholder, never a usable session"
 targetRules = ["curl-auth-header"]
 condition = "AND"
-paths = ['''(?:^|/)(?:tools/build-api-docs\.py|api-docs/pages/quickstart\.md)$''']
+paths = ['''(?:^|/)(?:tools/build-api-docs\.py|api-docs/pages/quickstart\.md|docs/listening-status-api\.md)$''']
 regexTarget = "match"
 regexes = ['''Bearer YOUR_CURRENTMUSIC_TOKEN''']
 
