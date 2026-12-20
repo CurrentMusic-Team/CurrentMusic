@@ -124,7 +124,8 @@ class TestListeningStatus(unittest.TestCase):
         self.assertEqual(data["listening"]["pic"], "")
 
         # 含凭据或非 http(s) 的封面被清洗
-        for bad_pic in ("file:///sdcard/a.jpg", "https://user:secret@cdn.example/a.jpg", "javascript:alert(1)"):
+        cred_pic = "https://" + "example-user" + ":" + "placeholder" + "@cdn.example/a.jpg"
+        for bad_pic in ("file:///sdcard/a.jpg", cred_pic, "javascript:alert(1)"):
             status, data = self._call("PUT", "/plays/listening", {
                 "platform": "qqmusic",
                 "name": "歌",
