@@ -17,6 +17,22 @@ const SORTS = [
   { key: 'likes', label: '点赞数' },
 ];
 const PAGE = 30;
+const PLATFORM_LABELS = {
+  netease: '网易云音乐',
+  qqmusic: 'QQ 音乐',
+  kugou: '酷狗音乐',
+  qishui: '汽水音乐',
+  bilibili: '哔哩哔哩',
+  ytmusic: 'YouTube Music',
+  apple_music: 'Apple Music',
+  spotify: 'Spotify',
+  navidrome: 'Navidrome',
+  emby: 'Emby',
+  local: '本地音乐',
+  kuwo: '酷我音乐',
+  migu: '咪咕音乐',
+  other: '其他平台',
+};
 
 const TAB_KEY = 'cm.sqTab';
 // 默认落在「音乐」（发现页的主体是找歌）；TAB 顺序用于判断切换方向 → 决定入场动画往哪边滑
@@ -47,6 +63,8 @@ export async function render(el, params, state = {}) {
   const sort = SORTS.some(s => s.key === requestedSort) ? requestedSort : 'composite';
   // 「仅显示正在听歌」：与排序一样记住选择（会话级）
   const listening = state.listening ?? (sessionStorage.getItem('cm.sqListening') === '1');
+  const rawPlatform = state.platform ?? (sessionStorage.getItem('cm.sqPlatform') || '');
+  const platform = listening && PLATFORM_LABELS[rawPlatform] ? rawPlatform : '';
   const users = state.users ?? null;
   const total = state.total ?? 0;
   // 优先级：显式 state → ?tab=xxx 深链 → 会话记忆 → 默认「音乐」
@@ -103,6 +121,7 @@ export async function render(el, params, state = {}) {
       <mdui-checkbox id="sqListening" ${listening ? 'checked' : ''}>仅显示正在听歌的用户</mdui-checkbox>
       <span class="cm-sq-filter-hint" id="sqFilterHint"></span>
     </div>
+    <div class="cm-sq-platfilter" id="sqPlatFilter"></div>
     <div class="cm-plsort" id="sqSort">
       <span class="cm-plsort-l"><span class="material-icons-outlined">sort</span>排序</span>
       ${SORTS.map(s => `<mdui-chip ${s.key === sort ? 'selected' : ''} data-k="${s.key}">${s.label}</mdui-chip>`).join('')}
@@ -114,26 +133,59 @@ export async function render(el, params, state = {}) {
   const input = el.querySelector('#sq');
   input.value = query;
 
-  const card = u => `
+  const card = u => {
+    const ls = u.listening;
+    const listenLine = ls ? `<div class="cm-ulisten">
+      <span class="material-icons-outlined">graphic_eq</span>
+      <span class="cm-plat-badge" data-platform="${esc(ls.platform)}">${esc(ls.platformLabel || PLATFORM_LABELS[ls.platform] || ls.platform)}</span>
+      <span class="cm-ulisten-track">${ls.name ? `正在听 · ${esc(ls.name)}` : '正在听歌'}</span>
+    </div>` : '';
+    return `
     <div class="cm-ucard" data-id="${u.id}">
       <div class="cm-uava">${avatarHTML(u, 52)}</div>
       <div class="cm-umain">
         <div class="cm-uname">${esc(u.nickname || `用户${u.id}`)}${userTags(u)}</div>
         <div class="cm-ubio">${esc(u.bio || '这个人很懒，什么都没写')}</div>
         <div class="cm-usub">听歌时长 ${fmtListen(u.listenMs)} · 听歌 ${u.days} 天${u.ipRegion ? `<span class="cm-uregion" title="IP 属地"><span class="material-icons-outlined">location_on</span>${esc(u.ipRegion)}</span>` : ''}</div>
+        ${listenLine}
       </div>
     </div>`;
+  };
+
+  const renderPlatformFilter = st => {
+    const box = el.querySelector('#sqPlatFilter');
+    if (!box) return;
+    const plats = st && st.platforms ? Object.entries(st.platforms) : [];
+    if (!listening || !plats.length) {
+      box.innerHTML = '';
+      return;
+    }
+    const items = [
+      `<mdui-chip ${!platform ? 'selected' : ''} data-p="">全部 (${st.listening || 0})</mdui-chip>`,
+      ...plats.map(([pid, cnt]) =>
+        `<mdui-chip ${platform === pid ? 'selected' : ''} data-p="${esc(pid)}">${esc(PLATFORM_LABELS[pid] || pid)} (${cnt})</mdui-chip>`),
+    ];
+    box.innerHTML = items.join('');
+    box.querySelectorAll('mdui-chip').forEach(ch => {
+      ch.onclick = () => {
+        const next = ch.dataset.p || '';
+        sessionStorage.setItem('cm.sqPlatform', next);
+        render(el, params, { query: input.value.trim(), sort, listening: true, platform: next });
+      };
+    });
+  };
 
   const renderStats = st => {
     const box = el.querySelector('#sqStats');
     if (!box || !st) return;
     box.innerHTML = `<span class="material-icons-outlined">groups</span>共 <b>${st.users}</b> 位注册用户`
       + `<i></i><span class="material-icons-outlined">graphic_eq</span>${st.listening > 0 ? `<b>${st.listening}</b> 人正在听歌` : '暂时没人在听歌'}`;
+    renderPlatformFilter(st);
   };
   // 在线人数会随时变化：进页面后每 30s 刷新一次统计（页面切走即自动停止——元素不存在时跳过）
   let statsTimer = setInterval(async () => {
     if (!el.querySelector('#sqStats')) { clearInterval(statsTimer); return; }
-    try { const d = await api.userSquare(query, sort, 0, 1, listening); renderStats(d.stats); } catch { /* 忽略 */ }
+    try { const d = await api.userSquare(query, sort, 0, 1, listening, platform); renderStats(d.stats); } catch { /* 忽略 */ }
   }, 30000);
 
   const load = async (offset, append) => {
@@ -141,7 +193,7 @@ export async function render(el, params, state = {}) {
     else grid.querySelector('#sqMore')?.remove();
     let d;
     try {
-      d = await api.userSquare(query, sort, offset, PAGE, listening);
+      d = await api.userSquare(query, sort, offset, PAGE, listening, platform);
     } catch (e) {
       grid.innerHTML = `<div class="cm-empty">加载失败：${esc(e.message)}</div>`;
       return;
@@ -151,9 +203,10 @@ export async function render(el, params, state = {}) {
     if (!append) grid.innerHTML = '';
     if (!list.length && !append) {
       if (listening) {
+        const platLabel = platform ? (PLATFORM_LABELS[platform] || platform) : '';
         grid.innerHTML = `<div class="cm-empty small">${query
-          ? `「${esc(query)}」里当前没有正在听歌的用户`
-          : '当前没有正在听歌的用户'}</div>`;
+          ? `「${esc(query)}」里当前没有正在${platLabel ? `用 ${esc(platLabel)} ` : ''}听歌的用户`
+          : (platLabel ? `当前没有正在使用 ${esc(platLabel)} 听歌的用户` : '当前没有正在听歌的用户')}</div>`;
       } else {
         grid.innerHTML = query ? `<div class="cm-empty">没有找到「${esc(query)}」相关的用户</div>` : '<div class="cm-empty small">还没有用户</div>';
       }
@@ -176,11 +229,11 @@ export async function render(el, params, state = {}) {
   el.querySelectorAll('#sqSort mdui-chip').forEach(ch => {
     ch.onclick = () => {
       sessionStorage.setItem('cm.sqSort', ch.dataset.k);
-      render(el, params, { query: input.value.trim(), sort: ch.dataset.k, listening });
+      render(el, params, { query: input.value.trim(), sort: ch.dataset.k, listening, platform });
     };
   });
   input.addEventListener('keydown', e => {
-    if (e.key === 'Enter') render(el, params, { query: input.value.trim(), sort, listening });
+    if (e.key === 'Enter') render(el, params, { query: input.value.trim(), sort, listening, platform });
   });
 
   // 「仅显示正在听歌」：勾选后立即重查（从第一页开始）
@@ -188,7 +241,8 @@ export async function render(el, params, state = {}) {
   listenBox.addEventListener('change', () => {
     const on = !!listenBox.checked;
     sessionStorage.setItem('cm.sqListening', on ? '1' : '0');
-    render(el, params, { query: input.value.trim(), sort, listening: on });
+    if (!on) sessionStorage.setItem('cm.sqPlatform', '');
+    render(el, params, { query: input.value.trim(), sort, listening: on, platform: on ? platform : '' });
   });
 
   // 顶部提示：过滤生效时说明当前口径

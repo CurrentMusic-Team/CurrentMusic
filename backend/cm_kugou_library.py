@@ -219,8 +219,11 @@ def recent(uid, offset, limit):
 
 
 def record(uid, ident, play_id, elapsed_ms):
+    track_meta = None
     if play_id is None:
         tracks = _new_resources([ident])
+        if tracks:
+            track_meta = tracks[0]
         with _connection() as conn, conn:
             _save_resources(conn, tracks)
             play_id = conn.execute("INSERT INTO kugou_plays(user_id,track_id,started_at) VALUES(?,?,?)",
@@ -231,6 +234,25 @@ def record(uid, ident, play_id, elapsed_ms):
                                      WHERE id=? AND user_id=? AND track_id=?""", (elapsed_ms, play_id, uid, ident))
             if not result.rowcount:
                 raise kg.Error(404, "not_found", "播放记录不存在")
+            row = conn.execute("SELECT resource FROM kugou_tracks WHERE id=?", (ident,)).fetchone()
+            if row:
+                track_meta = _track(row)
+    if track_meta is None:
+        with _connection() as conn:
+            row = conn.execute("SELECT resource FROM kugou_tracks WHERE id=?", (ident,)).fetchone()
+            if row:
+                track_meta = _track(row)
+    info = track_meta or {}
+    cm_db.upsert_listening(
+        uid,
+        "kugou",
+        track_id=ident,
+        name=info.get("name") or "",
+        artists=info.get("artists") or "",
+        album=info.get("album") or "",
+        pic=info.get("artwork") or "",
+        duration=int(info.get("durationMs") or 0),
+    )
     return {"ok": True, "playId": str(play_id)}
 
 

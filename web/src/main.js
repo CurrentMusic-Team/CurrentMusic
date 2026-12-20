@@ -34,6 +34,7 @@ import { initTopAccount } from './top-account.js';
 import { autoEnhanceAimoSegmented } from './aimo-segmented.js';
 import { initAimoDialogMotion } from './aimo-dialog.js';
 import { initAimoIcons } from './aimo-icons.js';
+import { initGlobalIcons } from './global-icons.js';
 
 initAimoDialogMotion();
 
@@ -59,7 +60,9 @@ import * as levels from './pages/levels.js';
 import * as search from './pages/search.js';
 import * as kugouMusic from './pages/kugou.js';
 import * as kugouPodcast from './pages/kugou-podcast.js';
+import * as qqMusic from './pages/qqmusic.js';
 import * as libraryPlaylist from './pages/library-playlist.js';
+import * as libraryImport from './pages/library-import.js';
 import * as library from './pages/library.js';
 import * as playlist from './pages/playlist.js';
 import * as plazaPage from './pages/plaza.js';
@@ -151,7 +154,8 @@ const ROUTES = [
   { re: /^#\/library\/playlist\/((?:aggregate|netease|kugou):[1-9][0-9]*)$/, page: libraryPlaylist, title: '歌单', fixed: m => ['playlist', m[1]] },
   { re: /^#\/library\/shared\/([1-9][0-9]*)$/, page: libraryPlaylist, title: '分享歌单', fixed: m => ['shared', m[1]] },
   { re: /^#\/library\/favorites$/, page: libraryPlaylist, title: '我喜欢', fixed: ['favorites'] },
-  { re: /^#\/library$/,  page: library, title: '歌单' },
+  { re: /^#\/library\/import$/, page: libraryImport, title: '导入歌单' },
+  { re: /^#\/library(?:\/(aggregate))?$/, page: library, title: '歌单', fixed: m => [m[1]] },
   { re: /^#\/plaza$/, page: plazaPage, title: '歌单广场' },
   { re: /^#\/user$/, page: user, title: '我的' },
   { re: /^#\/security-question$/, page: securityQuestionPage, title: '登录密保问题' },
@@ -169,6 +173,7 @@ const ROUTES = [
   { re: /^#\/song\/(\d+)$/, page: songPage, title: '歌曲', fixed: m => [m[1]] },
   { re: /^#\/announce\/new$/, page: announceEditPage, title: '发布公告' },
   { re: /^#\/announce\/(\d+)$/, page: announceEditPage, title: '编辑公告', fixed: m => [m[1]] },
+  { re: /^#\/qqmusic(?:\/(album|artist|playlist)\/([a-zA-Z0-9]{1,64}))?$/, page: qqMusic, title: 'QQ 音乐' },
   { re: /^#\/rooms$/, page: roomsPage, title: '一起听' },
   { re: /^#\/room\/(\d+)$/, page: roomPage, title: '听歌房', fixed: m => [m[1]] },
   { re: /^#\/pl\/likes$/, page: libraryPlaylist, title: '我喜欢', fixed: ['favorites'] },
@@ -203,6 +208,12 @@ const NETEASE_ONLY_PAGES = new Set([
   '#/services', '#/rep', '#/ugc', '#/albums', '#/mvlist', '#/videohome',
 ]);
 const KUGOU_PAGE_LINKS = new Map([['#/account', '#/user'], ['#/radio', '#/podcast?tab=fm']]);
+
+const WEB_BRAND_EN = 'CurrentMusic';
+const WEB_BRAND_ZH = '流声音乐';
+function renderHomeBrandTitle(el) {
+  el.innerHTML = `<span class="cm-brand-en">${WEB_BRAND_EN}</span><span class="cm-brand-sep"> </span><span class="cm-brand-zh">${WEB_BRAND_ZH}</span>`;
+}
 
 async function router({ refresh = false } = {}) {
   const hash = location.hash || '#/home';
@@ -249,9 +260,12 @@ async function router({ refresh = false } = {}) {
   document.body.classList.toggle('cm-onboarding-active', needsWelcome() && /^#\/(welcome|two-factor|security-question)$/.test(routePath));
   const pageTitle = document.getElementById('pageTitle');
   const isHome = matched.page === home;
-  pageTitle.classList.toggle('cm-home-title', isHome && !window.NativeApi?.versionCode);
-  pageTitle.textContent = isHome ? document.title
-    : routePath === '#/user' && !auth.token ? '登录与注册' : matched.title;
+  pageTitle.classList.toggle('cm-home-title', isHome);
+  if (isHome) {
+    renderHomeBrandTitle(pageTitle);
+  } else {
+    pageTitle.textContent = routePath === '#/user' && !auth.token ? '登录与注册' : matched.title;
+  }
   document.querySelectorAll('#bottomNav .navItem').forEach(a => {
     const active = a.getAttribute('href') === routePath.split('/').slice(0, 2).join('/')
       || (a.getAttribute('href') === '#/library' && /^#\/(pl|ncmpl|kugou\/me)\//.test(routePath));
@@ -274,9 +288,11 @@ async function router({ refresh = false } = {}) {
 
 function boot() {
   initTabletScale();
-  if (window.NativeApi?.versionCode) {
+  const isNativeApp = !!window.NativeApi?.versionCode;
+  document.body.classList.toggle('cm-native-app', isNativeApp);
+  if (isNativeApp) {
     document.title = 'CurrentMusic';
-    document.querySelectorAll('[data-web-brand]').forEach(el => { el.textContent = document.title; });
+    document.querySelectorAll('[data-web-brand]:not(#pageTitle)').forEach(el => { el.textContent = document.title; });
   }
   applyTheme();
   bootColorScheme();   // 配色方案（默认动态取色，取色随播放封面变化）
@@ -294,6 +310,7 @@ function boot() {
   }
   initRipple();
   initImageFade();   // 全局图片加载动画（骨架微光 → 渐显）
+  initGlobalIcons(); // 全站统一 Lucide / Feather 矢量图标水合（早于首屏与路由渲染）
   warmDecorScales(); // 预热头像挂件比例表（本地缓存即时可用，后台校验版本号）
   window.__cmBooted = true;   // 供 index.html 的启动诊断判定
   initExpressiveLoading();
@@ -317,8 +334,10 @@ function boot() {
     document.getElementById('topbar').classList.toggle('scrolled', outEl.scrollTop > 8);
   }, { passive: true });
   window.addEventListener('hashchange', router);
+  // 无 hash 时赋值的 hashchange 会异步触发一次渲染；不要再同步 router()，
+  // 否则首次进入首页会跑两遍 render 和两遍 /bootstrap。
   if (!location.hash) location.hash = '#/home';
-  router();
+  else router();
 
   // 全局下拉刷新：重跑当前路由（页面 render 自带骨架屏与数据重取）
   initPullToRefresh(() => router({ refresh: true }));
@@ -374,8 +393,10 @@ function boot() {
     setTimeout(() => toast(`当前系统 WebView 较旧（Chromium ${engineChrome()}），建议在应用商店更新以获得最佳体验`), 4000);
   }
 
-  // 启动自动检测更新（延迟启动，不与首屏渲染抢资源）
-  setTimeout(() => { checkUpdate({ silent: true }).catch(() => {}); }, 1500);
+  // 启动自动检测更新（仅原生 App 壳内触发，避免普通浏览器启动弹出 APK 更新框）
+  if (window.NativeApi && typeof window.NativeApi.versionCode === 'function') {
+    setTimeout(() => { checkUpdate({ silent: true }).catch(() => {}); }, 1500);
+  }
 
   // 浏览器与 Android 壳的系统主题变化都交给现有主题设置处理。
   window.addEventListener('cmthemechange', applyTheme);

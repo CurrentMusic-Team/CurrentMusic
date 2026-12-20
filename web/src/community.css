@@ -43,6 +43,10 @@
 }
 .cm-profile-card > .cm-profile-banner .cm-banner-actions { top: 12px; bottom: auto; z-index: 1; }
 .cm-profile-card-body { position: relative; padding: 0 18px 22px; padding-inline: clamp(14px, 5vw, 32px); text-align: center; }
+.cm-profile-card-lead,
+.cm-profile-card-identity,
+.cm-profile-card-side { display: contents; }
+.cm-profile-card-metas { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: 4px; }
 .cm-profile-card-portrait {
   position: relative;
   display: inline-flex;
@@ -64,7 +68,7 @@
 .cm-profile-card-heading { margin-top: 8px; }
 .cm-profile-card-heading h2 { margin: 0; font-size: calc(25px * var(--cm-fs, 1)); line-height: 1.2; overflow-wrap: anywhere; }
 .cm-profile-card-tags { margin-top: 8px; }
-.cm-profile-card-meta { margin-top: 6px; opacity: .7; font-size: calc(12px * var(--cm-fs, 1)); }
+.cm-profile-card-meta { margin-top: 4px; opacity: .7; font-size: calc(12px * var(--cm-fs, 1)); }
 .cm-profile-card-meta .material-icons-outlined { vertical-align: text-bottom; font-size: 15px; margin-right: 3px; }
 .cm-profile-card-bio {
   max-width: 42ch;
@@ -106,6 +110,53 @@
 .cm-profile-card .cm-social-actions, .cm-profile-card .cm-my-public-profile { margin-top: 12px; }
 .cm-profile-card .cm-social-actions:empty { display: none; }
 .cm-profile-card .cm-my-public-profile { display: inline-block; font-size: calc(13px * var(--cm-fs, 1)); }
+
+@media (min-width: 900px) {
+  .cm-profile-card { max-width: 100%; border-radius: 26px; }
+  .cm-profile-card > .cm-profile-banner::before { display: none; }
+  .cm-profile-card > .cm-profile-banner { height: 148px; min-height: 148px; }
+  .cm-profile-card > .cm-profile-banner.cm-profile-banner-custom { height: clamp(200px, 23vw, 280px); }
+  .cm-profile-card-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(290px, 0.85fr);
+    gap: 20px 28px;
+    align-items: end;
+    padding: 0 28px 24px;
+    text-align: left;
+  }
+  .cm-profile-card-lead { display: flex; align-items: flex-end; gap: 20px; min-width: 0; }
+  .cm-profile-card-portrait { margin-top: -54px; flex: none; }
+  .cm-profile-card-identity { display: block; flex: 1; min-width: 0; padding-top: 12px; }
+  .cm-profile-card-heading { margin-top: 0; justify-content: flex-start; }
+  .cm-profile-card-tags { justify-content: flex-start; }
+  .cm-profile-card-metas {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 4px 14px;
+    margin-top: 6px;
+  }
+  .cm-profile-card-meta { margin-top: 0; }
+  .cm-profile-card-bio { margin: 10px 0 0; max-width: 56ch; }
+  .cm-profile-card-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding-top: 14px; }
+  .cm-profile-card-counts {
+    margin: 0;
+    padding: 12px 0;
+    border-top: 0;
+    border-radius: 16px;
+    background: rgba(115, 123, 140, .09);
+    text-align: center;
+  }
+  .cm-profile-card .cm-social-actions { margin-top: 0; justify-content: flex-end; align-self: flex-end; }
+  .cm-profile-card .cm-my-public-profile { margin-top: 0; align-self: flex-end; }
+}
+@media (min-width: 900px) and (max-width: 1040px) {
+  .cm-profile-card-body {
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+    gap: 16px 20px;
+    padding: 0 22px 22px;
+  }
+}
 .cm-banner-actions {
   position: absolute;
   right: 10px;

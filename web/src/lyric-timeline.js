@@ -78,6 +78,13 @@ export function lyricWords(line, nextStart, estimate) {
 
 // Validate the actual axes before trusting wordLevel. This is run once per
 // response, never from the animation loop. Keep estimates out of real tracks.
+export function cleanLyricAux(value) {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  if (!trimmed || /^[/／]{2,}$/.test(trimmed.replace(/\s+/g, ''))) return '';
+  return trimmed;
+}
+
 export function timedLyrics(data) {
   if (!Array.isArray(data?.lines)) throw new TypeError('歌词格式无效');
   const raw = data.lines.slice(0, 2000).filter(row => row &&
@@ -96,7 +103,9 @@ export function timedLyrics(data) {
   const timed = hasTimestamps && !data.instrumental;
   const lines = rows.map((row, i) => {
     const text = String(row.txt).slice(0, 4000);
-    const line = { ...row, txt: text };
+    const trans = cleanLyricAux(row.trans);
+    const roma = cleanLyricAux(row.roma);
+    const line = { ...row, txt: text, trans, roma };
     if (!timed) return { ...line, words: [] };
     const start = row.t, next = rows[i + 1]?.t;
     const end = next > start ? Math.min(next, start + 8000) : start + 5000;

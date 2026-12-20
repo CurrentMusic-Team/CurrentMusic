@@ -52,12 +52,12 @@ class TestMaxBr(unittest.TestCase):
     def test_cap_is_quantized_by_bitrate_and_probed_by_quality_priority(self):
         cap = S.quantize_max_br(3_000_000)
         self.assertEqual(cap, S.NOMINAL_BR["jyeffect"])
-        self.assertEqual(S.probe_tiers(cap)[:2], ("sky", "jyeffect"))
+        self.assertEqual(S.probe_tiers(cap)[:2], ("hires", "jyeffect"))
 
 
 class TestQualityPriority(unittest.TestCase):
     def test_auto_priority_uses_independent_spatial_capabilities(self):
-        regular = ("jymaster", "sky", "jyeffect", "hires", "lossless", "exhigh", "higher", "standard")
+        regular = ("jymaster", "hires", "jyeffect", "lossless", "exhigh", "higher", "standard")
         self.assertEqual(S.probe_tiers(), ("vivid", *regular))
         self.assertEqual(S.probe_tiers(supports_dolby=True), ("dolby", "vivid", *regular))
         self.assertEqual(S.probe_tiers(supports_vivid=False), regular)

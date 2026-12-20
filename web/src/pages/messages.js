@@ -13,11 +13,12 @@ const fmtTime = ts => {
   const n = Number(ts);
   if (!n) return '';
   const d = new Date(n);
+  if (Number.isNaN(d.getTime())) return '';
   const now = new Date();
   const sameDay = d.toDateString() === now.toDateString();
   return sameDay
     ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-    : `${d.getMonth() + 1}/${d.getDate()}`;
+    : `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
 };
 
 const userLine = (u = {}) => `

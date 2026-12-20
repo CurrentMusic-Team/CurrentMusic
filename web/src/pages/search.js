@@ -49,7 +49,7 @@ const suggestionSkeleton = `<div class="cm-sug cm-skeleton" role="status" aria-l
 </div>`;
 
 const panelLoading = () => '<div class="cmt-more-loading"><mdui-circular-progress></mdui-circular-progress> 加载中…</div>';
-const playSong = (songs, index) => player.playList(songs, index, { shuffleStart: false });
+const playSong = (songs, index) => player.playSong(songs[index]);
 
 /** 是否应减少动效。实时查询，用户改系统设置后无需重载页面。 */
 const reduceMotion = () => typeof matchMedia === 'function'
@@ -75,22 +75,40 @@ export async function render(el, params = []) {
     kugouRequest('catalog.search', { query: text.slice(0, 60), kind, offset, limit });
   // 翱翔鸟Music：搜索框走 SwiftUI 样式（灰底圆角 + 放大镜），其余皮肤仍是 MD3 outlined
   const sbTheme = document.documentElement.getAttribute('data-ui-preset') === 'soaringbird';
-  el.innerHTML = `
-    <form class="cm-search-bar cm-search-submit">
-      ${sbTheme
-        ? `<label class="sb-search" for="kw">
-             <span class="sb-search__icon material-icons-outlined" aria-hidden="true">search</span>
-             <input id="kw" type="search" placeholder="搜索歌曲 / 歌手 / 专辑" maxlength="100" enterkeyhint="search" autocomplete="off" spellcheck="false" aria-label="搜索歌曲 / 歌手 / 专辑">
-           </label>`
-        : `<mdui-text-field id="kw" label="搜索歌曲 / 歌手 / 专辑" variant="outlined" maxlength="100" enterkeyhint="search" clearable></mdui-text-field>`}
-      <mdui-button type="submit" variant="filled"${reduceMotion() ? ' no-ripple' : ''}>
-        <span slot="icon" class="material-icons-outlined" aria-hidden="true">search</span>搜索
-      </mdui-button>
-    </form>
-    <div id="sugBox"></div>
+  el.innerHTML = `<div class="cm-search-page">
+    <header class="cm-search-hero">
+      <div class="cm-search-hero-meta">
+        <div class="cm-search-hero-title">
+          <h1>搜索音乐</h1>
+          <p>歌曲、歌手、专辑、歌单与歌词一站直达</p>
+        </div>
+        <span class="cm-search-source-badge">
+          <span class="material-icons-outlined" aria-hidden="true">graphic_eq</span>${kugou ? '酷狗概念版' : '网易云音乐'}
+        </span>
+      </div>
+      <form class="cm-search-bar cm-search-submit">
+        ${sbTheme
+          ? `<label class="sb-search" for="kw">
+               <span class="sb-search__icon material-icons-outlined" aria-hidden="true">search</span>
+               <input id="kw" type="search" placeholder="搜索歌曲 / 歌手 / 专辑" maxlength="100" enterkeyhint="search" autocomplete="off" spellcheck="false" aria-label="搜索歌曲 / 歌手 / 专辑">
+             </label>`
+          : `<mdui-text-field id="kw" label="搜索歌曲 / 歌手 / 专辑" variant="outlined" maxlength="100" enterkeyhint="search" clearable></mdui-text-field>`}
+        <mdui-button type="submit" variant="filled"${reduceMotion() ? ' no-ripple' : ''}>
+          <span slot="icon" class="material-icons-outlined" aria-hidden="true">search</span>搜索
+        </mdui-button>
+      </form>
+      <div id="sugBox"></div>
+    </header>
     <div id="histBox"></div>
     <details id="matchLocal" class="cm-search-local">
-      <summary>本地歌曲信息匹配</summary>
+      <summary>
+        <span class="material-icons-outlined cm-search-local-ic" aria-hidden="true">manage_search</span>
+        <span class="cm-search-local-copy">
+          <b>本地歌曲信息匹配</b>
+          <small>通过标题、时长与 MD5 精确匹配曲库</small>
+        </span>
+        <span class="material-icons-outlined cm-search-local-arrow" aria-hidden="true">expand_more</span>
+      </summary>
       <form id="matchForm" class="cm-search-match-form">
         <label>歌曲标题<input name="title" required placeholder="文件属性中的标题"></label>
         <label>歌手<input name="artist"></label>
@@ -101,8 +119,11 @@ export async function render(el, params = []) {
       </form>
       <div id="matchBox"></div>
     </details>
-    <div id="resultBox"></div>`;
+    <div id="resultBox"></div>
+  </div>`;
 
+  const pageEl = el.querySelector('.cm-search-page');
+  const heroEl = el.querySelector('.cm-search-hero');
   const input = el.querySelector('#kw');
   const sugBox = el.querySelector('#sugBox');
   const histBox = el.querySelector('#histBox');
@@ -136,7 +157,7 @@ export async function render(el, params = []) {
     ['健身', '#ffb066', '#9a3d00'],
   ];
   const catBox = document.createElement('div');
-  sugBox.after(catBox);
+  heroEl.after(catBox);
   const isSoar = () => document.documentElement.getAttribute('data-ui-preset') === 'soaringbird';
   function renderCats() {
     if (!isSoar()) { catBox.innerHTML = ''; return; }
@@ -407,14 +428,15 @@ export async function render(el, params = []) {
     const songs = S.items[type] || [];
     if (!from) {
       p.innerHTML = `<div class="cm-sec-head"><h2>${type === 'lyric' ? '歌词命中' : '单曲'}</h2>
-        <span class="cm-sec-more" id="addAll"><span class="material-icons-outlined">playlist_add</span> 全部收入歌单</span></div>
+        <span class="cm-sec-more cm-search-addall" id="addAll"><span class="material-icons-outlined">playlist_add</span> 全部收入歌单</span></div>
         <div id="songList"></div>`;
       p.querySelector('#addAll').onclick = () => addToPlaylist(S.items[type] || []);
       refreshMore(type);
     }
     const list = p.querySelector('#songList');
     const rows = await renderSongList(list, songs,
-      { from, deferStatus: true, showLyric: type === 'lyric', onPlay: i => playSong(S.items[type], i) });
+      { from, deferStatus: true, showLyric: type === 'lyric',
+        onPlay: i => playSong(S.items[type], i), onQueue: i => player.enqueue(S.items[type][i]) });
     if (!list.isConnected || S?.cur !== type) return;
     // 追加时动画新增行；首次出结果时也渐入（那时没有面板整体动画）
     if (from) { animateIn(rows); refreshMore(type); }
@@ -426,7 +448,7 @@ export async function render(el, params = []) {
     const all = S.items.album || [];
     if (!from) {
       p.innerHTML = `<div class="cm-sec-head"><h2>专辑</h2><span class="cm-sec-sub">点击整专辑播放</span></div>
-        <div class="cm-hscroll cm-album-row" id="srchAlbum"></div>`;
+        <div class="cm-search-album-grid" id="srchAlbum"></div>`;
       refreshMore('album');
     }
     const box = p.querySelector('#srchAlbum');
@@ -451,7 +473,7 @@ export async function render(el, params = []) {
     const all = S.items.artist || [];
     if (!from) {
       p.innerHTML = `<div class="cm-sec-head"><h2>歌手</h2><span class="cm-sec-sub">点击查看全部作品</span></div>
-        <div class="cm-hscroll cm-artist-row" id="srchArtist"></div>`;
+        <div class="cm-search-artist-grid" id="srchArtist"></div>`;
       refreshMore('artist');
     }
     const box = p.querySelector('#srchArtist');
@@ -506,7 +528,7 @@ export async function render(el, params = []) {
     p.innerHTML = `<div class="cm-sec-head"><h2>关键词匹配</h2></div>
       ${songs.length ? '<div id="matchSongs"></div>' : ''}
       <div class="cm-search-links">${items.filter(item => !item.song).map(item =>
-        `<a href="${item.href}"><small>${item.label}</small><span>${esc(item.name)}</span></a>`).join('')}</div>`;
+        `<a href="${item.href}"><small>${item.label}</small><span>${esc(item.name)}</span><span class="material-icons-outlined cm-search-link-arrow" aria-hidden="true">chevron_right</span></a>`).join('')}</div>`;
     if (songs.length) renderSongList(p.querySelector('#matchSongs'), songs, { deferStatus: true, onPlay: i => playSong(songs, i) });
   }
 
@@ -580,6 +602,7 @@ export async function render(el, params = []) {
     input.value = kw;
     input.blur();
     if (searchCycle && S?.kw === kw) return;
+    pageEl.classList.add('is-searching');
     const my = ++seq;
     if (searchCycle) searchCycle.cancel();
     historyVisible = true;
@@ -616,6 +639,7 @@ export async function render(el, params = []) {
     historyVisible = !kw;
     local.hidden = !!kw;
     if (!kw) {
+      pageEl.classList.remove('is-searching');
       seq++;
       if (searchCycle) searchCycle.cancel();
       searchCycle = null;

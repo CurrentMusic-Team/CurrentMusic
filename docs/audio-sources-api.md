@@ -1,8 +1,8 @@
 # 自研音源导入与取链
 
-此页保留旧版接口说明。新的客户端接入请使用[外接音乐服务协议](music-service-api.md)。
+支持自研音源导入的流声音乐 X 与 Web 客户端中，登录 CurrentMusic，打开「设置 → 音源与网络 → 从服务器导入」，选择「流声引擎」后点「导入并使用」。配置来自当前账号所在的 HTTPS 服务器。该音源已覆盖**网易云音乐**、**酷狗概念版**与 **YouTube Music**（含跨平台匹配兜底），歌词来源在客户端中另选。
 
-支持自研音源导入的流声音乐 X 版本中，登录 CurrentMusic，打开「设置 → 音源与网络 → 从服务器导入」，选择「流声引擎」后点「导入并使用」。配置来自当前账号所在的 HTTPS 服务器。该音源用于网易云曲库取链，歌词来源在 App 中另选。
+> 如需第三方播放器完整接入曲库浏览与通行证授权，请参阅[外接音乐服务协议](music-service-api.md)。
 
 ## 音源目录
 
@@ -12,16 +12,34 @@
 {
   "version": 1,
   "sources": [
-    {"id": "currentmusic-engine", "name": "流声引擎", "platforms": ["netease"]}
+    {
+      "id": "currentmusic-engine",
+      "name": "流声引擎",
+      "platforms": ["netease", "kugou", "ytmusic"]
+    }
   ]
 }
 ```
 
-`version` 是目录和取链协议版本。v1 的音源 ID 使用小写 ASCII 字母、数字和连字符，以字母开头，最长 64 字符。每条配置只包含标识、名称和支持的平台。客户端校验版本和平台，用户确认后按账号与服务器保存配置。旧服务器返回 `404` 时提示暂不支持音源导入。
+`version` 保持为 `1`，与旧版客户端向后兼容。v1 的音源 ID 使用小写 ASCII 字母、数字和连字符，以字母开头，最长 64 字符。`platforms` 按服务端当前实际启用的播放能力动态返回：
+
+- `netease`：始终包含，提供网易云曲库取链；
+- `kugou`：服务端启用 `CM_KUGOU_PLAYBACK=1` 且配置酷狗会话时包含，详见[酷狗概念版 API](kugou-concept-api.md)；
+- `ytmusic`：服务端启用 `CM_YTMUSIC_PLAYBACK=1` 且配置本地适配服务时包含，详见[YouTube Music API](ytmusic-api.md)。
+
+客户端校验版本与支持的平台，用户确认后按账号与服务器保存配置。旧服务器返回 `404` 时提示暂不支持音源导入。
 
 ## 音源取链
 
 从目录取得音源 ID 后，客户端使用同一服务器和登录会话请求 `GET /cm/audio-sources/{sourceId}/resolve`。请求禁止重定向。媒体 URL 用于播放，客户端只向 CurrentMusic API 发送登录会话。
+
+### 通用参数
+
+| 查询参数 | 说明 |
+| --- | --- |
+| `platform` | 可选，目标音源平台：`netease`（默认）、`kugou`、`ytmusic` |
+
+### 网易云音乐（`platform=netease` 或省略）
 
 | 查询参数 | 说明 |
 | --- | --- |
@@ -36,4 +54,63 @@ curl -H "Authorization: Bearer ${CURRENTMUSIC_TOKEN}" \
   'https://music.20110208.xyz/cm/audio-sources/currentmusic-engine/resolve?id=12345&level=auto&supportsDolby=1'
 ```
 
-自动音质优先尝试客户端支持的杜比全景声，随后默认尝试臻音全景声。成功响应沿用 [网易云播放取链](playback-sources.md) 的 `url`、实际 `level`、`type` 和音频信息。两个接口均返回 `Cache-Control: no-store`。缺少有效登录会话时返回 `401`；无效歌曲 ID 返回 `400`；未注册的音源返回 `404`；频率超限返回 `429`；解析不到经过校验的音频时返回 `502`，错误码为 `playback_match_failed`。
+自动音质优先尝试客户端支持的杜比全景声，随后默认尝试臻音全景声。成功响应沿用[网易云播放取链](playback-sources.md)的 `url`、实际 `level`、`type` 和音频信息。
+
+### 酷狗概念版（`platform=kugou`）
+
+| 查询参数 | 说明 |
+| --- | --- |
+| `id` | 必填，酷狗曲目 ID（`<32位十六进制哈希>-<albumAudioId>`）、32 位十六进制录音哈希或正整数 `albumAudioId` |
+| `level` / `quality` | 默认 `auto`（依次尝试 `lossless` → `exhigh` → `standard`），或指定 `standard`、`exhigh`、`lossless` |
+
+```sh
+curl -H "Authorization: Bearer ${CURRENTMUSIC_TOKEN}" \
+  'https://music.20110208.xyz/cm/audio-sources/currentmusic-engine/resolve?platform=kugou&id=<32位哈希>-<albumAudioId>&level=auto'
+```
+
+成功返回短期 HTTPS 代理媒体地址（`/cm/kugou/media/<ticket>`），响应包含 `url`、`level`/`quality`、`type`/`format`、`br`/`bitrate`、`expi`/`expiresIn`、`provider: "kugou"`、`source: "currentmusic-engine:kugou"`。
+
+### YouTube Music（`platform=ytmusic`）
+
+支持**视频 ID 直连**与**跨平台元数据匹配兜底**两种模式：
+
+| 查询参数 | 说明 |
+| --- | --- |
+| `id` | 直连模式：11 位 YouTube 视频 ID；省略时进入跨平台元数据匹配模式 |
+| `title` | 匹配模式必填：歌曲名称（1–200 字符） |
+| `artist` | 匹配模式可选：歌手名称（最多 200 字符） |
+| `durationMs` | 匹配模式可选：期望时长（毫秒整数），用于剔除试听与时长偏差过大的版本 |
+| `level` / `quality` | 默认 `auto`，可选 `high`（兼容别名 `exhigh`）、`standard` |
+| `format` | 默认 `auto`，可选 `opus`、`m4a` |
+
+```sh
+# 1) 直传 11 位 videoId
+curl -H "Authorization: Bearer ${CURRENTMUSIC_TOKEN}" \
+  'https://music.20110208.xyz/cm/audio-sources/currentmusic-engine/resolve?platform=ytmusic&id=hpSrLjc5SMs&level=auto'
+
+# 2) 按歌曲元数据跨平台匹配
+curl -G -H "Authorization: Bearer ${CURRENTMUSIC_TOKEN}" \
+  --data-urlencode 'platform=ytmusic' \
+  --data-urlencode 'title=Wonderwall' \
+  --data-urlencode 'artist=Oasis' \
+  --data-urlencode 'durationMs=258000' \
+  'https://music.20110208.xyz/cm/audio-sources/currentmusic-engine/resolve'
+```
+
+成功返回短期 HTTPS 代理媒体地址（`/cm/ytmusic/media/<ticket>`），响应包含 `url`、`level`（直连为 `high`/`standard`，匹配模式为 `matched`）、`quality`、`type`/`format`、`codec`、`br`/`bitrate`、`durationMs`、`expi`/`expiresIn`、`provider: "ytmusic"`、`source: "currentmusic-engine:ytmusic"`、`sourceId`；匹配模式额外附带 `matchSource: "ytmusic"`、`sourceTitle` 与 `expectedDurationMs`。
+
+## 响应头与错误码
+
+两个接口均返回 `Cache-Control: no-store`。常见错误如下：
+
+| HTTP / `code` | 说明 |
+| --- | --- |
+| `400 invalid_input` | 歌曲 ID、平台名、音质、封装格式或匹配元数据无效 |
+| `401` | 缺少或使用了无效的 CurrentMusic 登录会话 |
+| `403 account_access_restricted` | 当前账号的播放权限已被限制 |
+| `403 playback_unavailable` | 酷狗该曲目或所选音质档位不可用（试听、无版权或校验未通过） |
+| `404 unsupported_operation` / `not_found` | 未注册的音源、服务端未启用对应平台，或目标资源不存在 |
+| `422 playback_format_unavailable` | YouTube Music 当前曲目没有所选封装格式 |
+| `429` | 请求频率超限 |
+| `502 playback_match_failed` / `*_upstream_error` | 解析或匹配不到经过校验的音频，或上游服务异常 |
+| `503 kugou_session_unavailable` / `ytmusic_login_required` / `ytmusic_unavailable` | 服务端对应平台会话或适配服务未就绪 |

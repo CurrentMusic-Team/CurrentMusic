@@ -35,7 +35,7 @@ from concurrent.futures import ThreadPoolExecutor
 # ---------------------------------------------------------------- 档位策略
 
 QUALITY_PRIORITY = (
-    "dolby", "vivid", "jymaster", "sky", "jyeffect", "hires",
+    "dolby", "vivid", "jymaster", "hires", "jyeffect",
     "lossless", "exhigh", "higher", "standard",
 )
 SPATIAL_TIERS = frozenset(("dolby", "vivid"))

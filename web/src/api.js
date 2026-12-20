@@ -5,9 +5,12 @@ const LS = {
   token: 'cm.token',
   user: 'cm.user',
   accounts: 'cm.accounts',
+  realm: 'cm.authRealm',
   quality: 'cm.quality',
   theme: 'cm.theme',
   likeMode: 'cm.likeMode',
+  spatialWeb: 'cm.spatialWeb',
+  spatialRender: 'cm.spatialRender',
 };
 
 const DEFAULT_BASE = 'https://music.20110208.xyz/cm';
@@ -17,6 +20,37 @@ function defaultBase() {
   if (typeof window.NativeApi === 'undefined' && location.protocol === 'https:'
       && SAME_ORIGIN_HOSTS.includes(location.hostname)) return location.origin + '/cm';
   return DEFAULT_BASE;
+}
+
+function accountRealm(base) {
+  try {
+    const url = new URL(base);
+    if (url.protocol === 'https:' && !url.port && !url.username && !url.password
+        && !url.search && !url.hash && url.pathname === '/cm' && SAME_ORIGIN_HOSTS.includes(url.hostname)) return DEFAULT_BASE;
+  } catch { /* Invalid custom addresses get their own realm. */ }
+  return base;
+}
+
+function savedAccounts() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LS.accounts));
+    return Array.isArray(saved) ? saved.filter(a => a && a.username && a.token) : [];
+  } catch { return []; }
+}
+
+function bindLegacyAccounts(realm) {
+  if (localStorage.getItem(LS.token) && !localStorage.getItem(LS.realm)) localStorage.setItem(LS.realm, realm);
+  const accounts = savedAccounts();
+  if (accounts.some(a => !a.realm)) {
+    localStorage.setItem(LS.accounts, JSON.stringify(accounts.map(a => a.realm ? a : { ...a, realm })));
+  }
+}
+
+function setConnection(key, value) {
+  const previous = accountRealm(settings.base);
+  bindLegacyAccounts(previous);
+  localStorage.setItem(key, value);
+  if (accountRealm(settings.base) !== previous) notifyAuthChange();
 }
 
 export const settings = {
@@ -29,14 +63,14 @@ export const settings = {
     }
     return raw;
   },
-  set base(v) { localStorage.setItem(LS.base, v); },
+  set base(v) { setConnection(LS.base, v); },
   get effect() {
     const v = localStorage.getItem('cm.effect') || 'off';
     return ['off','jyeffect','dolby','vivid','sky','sky-ste'].indexOf(v) >= 0 ? v : 'off';
   },
   set effect(v) { localStorage.setItem('cm.effect', v); },
   get secureMode() { return localStorage.getItem(LS.secure) !== '0'; },   // 默认 true
-  set secureMode(v) { localStorage.setItem(LS.secure, v ? '1' : '0'); },
+  set secureMode(v) { setConnection(LS.secure, v ? '1' : '0'); },
   get quality() { return localStorage.getItem(LS.quality) || 'auto'; },
   set quality(v) { localStorage.setItem(LS.quality, v); },
   // auto: 已绑定网易云走网易云，未绑定走 CurrentMusic；ncm/local 为强制选择。
@@ -47,6 +81,15 @@ export const settings = {
   set likeMode(v) { localStorage.setItem(LS.likeMode, ['auto', 'ncm', 'local'].includes(v) ? v : 'auto'); },
   get theme() { return localStorage.getItem(LS.theme) || 'auto'; },
   set theme(v) { localStorage.setItem(LS.theme, v); },
+  get spatialWeb() { return localStorage.getItem(LS.spatialWeb) !== '0'; },
+  set spatialWeb(v) { localStorage.setItem(LS.spatialWeb, v ? '1' : '0'); },
+  get spatialRender() {
+    const v = localStorage.getItem(LS.spatialRender) || 'auto';
+    return v === 'stereo' || v === 'binaural' || v === 'auto' ? v : 'auto';
+  },
+  set spatialRender(v) {
+    localStorage.setItem(LS.spatialRender, v === 'stereo' || v === 'binaural' ? v : 'auto');
+  },
 };
 
 // ---------- 账号本地存储（支持多账号切换） ----------
@@ -57,16 +100,30 @@ function notifyAuthChange(login = false) {
 }
 
 export const auth = {
-  get token() { return localStorage.getItem(LS.token) || ''; },
-  get user() { try { return JSON.parse(localStorage.getItem(LS.user)) || null; } catch { return null; } },
+  get token() {
+    const realm = localStorage.getItem(LS.realm);
+    return !realm || realm === accountRealm(settings.base) ? localStorage.getItem(LS.token) || '' : '';
+  },
+  get user() {
+    if (!this.token) return null;
+    try { return JSON.parse(localStorage.getItem(LS.user)) || null; } catch { return null; }
+  },
+  get scope() {
+    const username = this.user?.username;
+    return username ? JSON.stringify([accountRealm(settings.base), username]) : '';
+  },
 
   saveLogin(token, user) {
+    const realm = accountRealm(settings.base);
+    bindLegacyAccounts(realm);
     const login = token !== this.token || !this.user || this.user.username !== user.username;
+    localStorage.setItem(LS.realm, realm);
     localStorage.setItem(LS.token, token);
     localStorage.setItem(LS.user, JSON.stringify(user));
-    const accounts = this.accounts().filter(a => a.username !== user.username);
-    accounts.unshift({ username: user.username, nickname: user.nickname, avatar: user.avatar, token });
-    localStorage.setItem(LS.accounts, JSON.stringify(accounts.slice(0, 5)));
+    const otherServers = savedAccounts().filter(a => a.realm !== realm);
+    const accounts = this.accounts().filter(a => a.username !== user.username).slice(0, 4);
+    accounts.unshift({ username: user.username, nickname: user.nickname, avatar: user.avatar, token, realm });
+    localStorage.setItem(LS.accounts, JSON.stringify(accounts.concat(otherServers)));
     notifyAuthChange(login);
   },
   updateUser(user, token) {
@@ -75,23 +132,32 @@ export const auth = {
     localStorage.setItem(LS.user, JSON.stringify(user));
     notifyAuthChange();
   },
-  accounts() { try { return JSON.parse(localStorage.getItem(LS.accounts)) || []; } catch { return []; } },
+  accounts() {
+    const realm = accountRealm(settings.base);
+    return savedAccounts().filter(a => (a.realm || realm) === realm);
+  },
   switchTo(username) {
     const a = this.accounts().find(x => x.username === username);
     if (!a) return false;
+    localStorage.setItem(LS.realm, accountRealm(settings.base));
     localStorage.setItem(LS.token, a.token);
     localStorage.setItem(LS.user, JSON.stringify({ id: 0, username: a.username, nickname: a.nickname, avatar: a.avatar, bio: '' }));
     notifyAuthChange();
     return true;
   },
+  forget(username) {
+    if (username === this.user?.username) return false;
+    const realm = accountRealm(settings.base);
+    bindLegacyAccounts(realm);
+    localStorage.setItem(LS.accounts, JSON.stringify(savedAccounts().filter(a => a.realm !== realm || a.username !== username)));
+    return true;
+  },
   clear() {
     const cur = this.user;
-    if (cur) {
-      const accounts = this.accounts().filter(a => a.username !== cur.username);
-      localStorage.setItem(LS.accounts, JSON.stringify(accounts));
-    }
+    if (!this.token) return;
     localStorage.removeItem(LS.token);
     localStorage.removeItem(LS.user);
+    if (cur) this.forget(cur.username);
     notifyAuthChange();
   },
 };
@@ -113,9 +179,6 @@ window.__cmHttpDone = function (id, status, body) {
 };
 
 async function rawRequest(method, url, headers, body, keepalive = false, redirect, signal) {
-  if (signal?.aborted) {
-    const error = new Error('已取消'); error.name = 'AbortError'; throw error;
-  }
   if (bridged && typeof body === 'string' && redirect !== 'error') {
     return new Promise((resolve, reject) => {
       const id = 'r' + (++seq);
@@ -134,20 +197,23 @@ async function rawRequest(method, url, headers, body, keepalive = false, redirec
 let onAuthExpired = null;
 export function setAuthExpiredHandler(fn) { onAuthExpired = fn; }
 
-export async function call(method, path, { body, file, auth: needAuth = false, keepalive = false, base = settings.base, redirect, signal } = {}) {
-  const headers = {};
+export async function call(method, path, { body, file, auth: needAuth = false, keepalive = false, base = settings.base, redirect, extraHeaders, signal } = {}) {
+  const headers = { ...extraHeaders };
   // 记录“请求发出时是否带过 token”：只有带过 token 的 401 才是会话失效；
   // 游客（本来就没登录）的 401 交给播放等入口自行引导登录，不能报“登录已失效”。
-  const hadToken = !!(needAuth && auth.token);
-  if (hadToken) headers.Authorization = 'Bearer ' + auth.token;
+  const requestToken = needAuth ? auth.token : '';
+  const loginRealm = path.startsWith('/auth/') ? accountRealm(base) : null;
+  if (requestToken) headers.Authorization = 'Bearer ' + requestToken;
   const payload = file || (body !== undefined ? JSON.stringify(body) : '');
   try {
-    return await rawRequest(method, base + path, headers, payload, keepalive, redirect, signal);
+    const result = await rawRequest(method, base + path, headers, payload, keepalive, redirect, signal);
+    if (loginRealm && loginRealm !== accountRealm(settings.base)) throw new Error('登录服务器已改变，请重试');
+    return result;
   } catch (e) {
     // 401 有两种来源：项目会话失效（该提示重新登录）与「尚未绑定网易云」（该引导去绑定）。
     // 后者按状态码一律当成会话失效会误报「登录已失效」，所以按文案区分。
     // auth.token 为空说明「失效」已被处理（并发 401），不再重复弹窗。
-    if (e.status === 401 && hadToken && auth.token && onAuthExpired
+    if (e.status === 401 && requestToken && requestToken === auth.token && onAuthExpired
         && !/绑定/.test(e.message || '')) onAuthExpired();
     throw e;
   }
@@ -296,6 +362,15 @@ export const api = {
 
   // 管理员
   adminOverview: () => call('GET', '/admin/overview', { auth: true }),
+  adminAccess: () => call('GET', '/admin/access/me', { auth: true }),
+  adminAccountPermissions: id => call('GET', '/admin/access/users/' + id, { auth: true }),
+  adminSetAccountPermissions: (id, body) => call('PUT', '/admin/access/users/' + id, { auth: true, body }),
+  adminStatusEvents: (visibility, before) => call('GET', '/admin/status/events?' +
+    new URLSearchParams({ visibility, ...(before ? { before } : {}) }), { auth: true }),
+  adminStatusEvent: id => call('GET', '/admin/status/events/' + id, { auth: true }),
+  adminCreateStatusEvent: body => call('POST', '/admin/status/events', { auth: true, body }),
+  adminChangeStatusEvent: (id, method, action, body) => call(method,
+    '/admin/status/events/' + id + (action ? '/' + action : ''), { auth: true, body }),
   adminFeedbackAttachments: id => call('GET', '/admin/feedback/attachments/' + encodeURIComponent(id), { auth: true }),
   async adminFeedbackAttachment(group, file) {
     // 媒体文件走浏览器 fetch，现有原生桥只传输 JSON。
@@ -392,6 +467,8 @@ export const api = {
   pushMeta: (songs) => call('POST', '/meta', { body: { songs }, auth: true }),
   recordPlay: (meta) => call('POST', `/plays/${meta.ncm_id}`, { body: meta, auth: true }),
   reportListen: (ncmId, body) => call('POST', `/plays/${ncmId}`, { body, auth: true, keepalive: true }),
+  reportListeningStatus: (body) => call('PUT', '/plays/listening', { body, auth: true, keepalive: true }),
+  clearListeningStatus: () => call('DELETE', '/plays/listening', { auth: true, keepalive: true }),
   recentPlays: (limit = 50) => call('GET', `/plays/recent?limit=${limit}`, { auth: true }),
 
   // 等级与试炼
@@ -400,9 +477,10 @@ export const api = {
   levelTrial: () => call('GET', '/levels/trial', { auth: true }),
   submitLevelTrial: (answers) => call('POST', '/levels/trial', { body: { answers }, auth: true }),
   // 用户广场 / 公开主页（公开端点）
-  userSquare: (query = '', sort = 'composite', offset = 0, limit = 30, listening = false) =>
+  userSquare: (query = '', sort = 'composite', offset = 0, limit = 30, listening = false, platform = '') =>
     call('GET', `/users/square?query=${encodeURIComponent(query)}&sort=${sort}&offset=${offset}&limit=${limit}`
-      + (listening ? '&listening=1' : '')),
+      + (listening ? '&listening=1' : '')
+      + (platform ? `&platform=${encodeURIComponent(platform)}` : '')),
   userProfile: (uid) => call('GET', `/users/${uid}/profile`),
   setSquarePublic: (on) => call('PUT', '/profile', { body: { publicSquare: on }, auth: true }),
 
@@ -453,7 +531,8 @@ export const api = {
   // 上游各类型耗时差异大（歌手曾达 6s+），而搜索页默认展示「单曲」，
   // 因此按类型分开取，首屏不必等其它类型。省略 type 则返回全部类型（旧行为）。
   search: (keywords, offset = 0, limit = 30, type = '', opts = {}) => call('GET',
-    `/ncm/search?keywords=${encodeURIComponent(keywords)}&offset=${offset}&limit=${limit}${type ? `&type=${type}` : ''}`, { signal: opts?.signal }),
+    `/ncm/search?keywords=${encodeURIComponent(keywords)}&offset=${offset}&limit=${limit}${type ? `&type=${type}` : ''}`,
+    { signal: opts?.signal }),
   album: (id) => call('GET', `/ncm/album?id=${id}`),
   artistAlbums: (id, offset = 0, limit = 30) => call('GET', `/ncm/artist/albums?id=${id}&offset=${offset}&limit=${limit}`),
   artist: (id, offset = 0, limit = 100) => call('GET', `/ncm/artist?id=${id}&offset=${offset}&limit=${limit}`),
@@ -474,11 +553,12 @@ export const api = {
     if (level === 'auto' && o.supportsDolby) qs += '&supportsDolby=1';
     if (level === 'auto' && o.allowBilibili) qs += '&allowBilibili=1';
     if (level === 'auto' && o.supportsVivid === false) qs += '&supportsVivid=0';
+    if (o.match !== undefined && o.match !== '') qs += '&match=' + encodeURIComponent(o.match);
     if (o.refresh) qs += '&refresh=1';
     if (o.alts) qs += '&alts=1';
     if (o.host) qs += '&host=' + encodeURIComponent(o.host);
     // v1.28.33：音源仅限注册用户，必须带 Bearer（未登录会被 401 并引导登录）
-    return call('GET', qs, { auth: true });
+    return call('GET', qs, { auth: true, signal: o.signal });
   },
   /**
    * 播放卡顿上报（fire-and-forget）：服务端据此在换线时避开问题 CDN 边缘。
@@ -519,11 +599,11 @@ export const api = {
   // ---- NCM 泛化网关（阶段一：发现 / 榜单 / 曲风 / 搜索增强）----
   // 统一走 /ncm/<上游路径>。路径必须在后端登记表（backend/cm_ncm_registry.py）内，
   // 且阶段已启用；未登记返回 404，敏感路径（T3）返回 403。
-  ncm: (path, params = {}) => {
+  ncm: (path, params = {}, opts = {}) => {
     // Explicitly confirmed mutations use JSON POST, so intermediary GET caches
     // cannot replay a previous success instead of executing the operation.
     if ([1, '1', true, 'true', 'True'].includes(params.confirm)) {
-      return call('POST', `/ncm${path}`, { auth: true, body: params });
+      return call('POST', `/ncm${path}`, { auth: true, body: params, signal: opts?.signal });
     }
     const qs = Object.entries(params)
       .filter(([, v]) => v !== undefined && v !== null && v !== '')
@@ -531,7 +611,7 @@ export const api = {
       .join('&');
     // 必须带 Bearer：T1/T2 分级要拿调用者自己的 ncmbind cookie，没 token 一律 401「未登录」。
     // （T0 带了也无害——后端只对 T0 用服务端 SVIP 档并剥离身份字段。）
-    return call('GET', `/ncm${path}${qs ? `?${qs}` : ''}`, { auth: true });
+    return call('GET', `/ncm${path}${qs ? `?${qs}` : ''}`, { auth: true, signal: opts?.signal });
   },
   /**
    * 带文件的 NCM 写接口（封面/头像这类，后端白名单见 cm_ncm_gateway.UPLOAD_FIELD）。
@@ -587,8 +667,11 @@ export const api = {
   countries: () => api.ncm('/countries/code/list'),
 
   avatarUrl: (fname) => fname ? `${settings.base}/avatar/${fname}` : '',
-  // 修复 GIF 透明色后绕过浏览器、CDN 和 nginx 中的旧黑底挂件缓存。
-  decorUrl: (id) => id ? `${settings.base}/decor/${encodeURIComponent(id)}.gif?v=3` : '',
+  // v=3：修复 GIF 透明色后绕过浏览器、CDN 和 nginx 已有的黑底缩略图缓存；
+  // 后端只读 size，不关心 v。旧客户端不经过这里，仍走兼容的默认缩略图。
+  decorUrl: (id, size) => id
+    ? `${settings.base}/decor/${encodeURIComponent(id)}.gif?v=3${size ? `&size=${encodeURIComponent(size)}` : ''}`
+    : '',
   // 挂件放大比例表（id → 比例）：广场/主页等只拿到挂件 id，需靠它换算渲染尺寸
   decorScales: () => call('GET', '/decorations/scales'),
 };

@@ -66,7 +66,7 @@ const REQUIRED_IN_HTML = [
   'CurrentMusicX', 'bileizhen',
   '精美的 UI，流畅的动画，为您带来最佳的音乐体验。',
   '概念版', 'Android WebView', '显示异常、版式错乱、性能降低',
-  'CurrentMusic 流声屿', '随时随地，打开网页，想听即听',
+  'CurrentMusic 流声音乐', '随时随地，打开网页，想听即听',
   '流声引擎官网',
   'CurrentStation 控制台', '将你的应用免费接入 CurrentMusic',
   // 联系我们的两个群

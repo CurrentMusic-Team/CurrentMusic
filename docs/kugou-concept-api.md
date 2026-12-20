@@ -26,7 +26,7 @@ curl 'https://music.20110208.xyz/cm/music-service/v1/catalog.search' \
 | `discover.new.songs`、`track.insights` | 推荐新歌和歌曲资料。资料所列音质为文件档位 |
 | `discover.recommendations` | 使用独立曲库会话获取每日推荐歌曲，外接客户端需 `music.library.read` |
 | `catalog.video` | 以酷狗 MV 哈希作为 `id`，返回名称、歌手和原始视频 ID |
-| `track.lyrics` | 歌曲 `id`。返回逐字 KRC 时间轴，或返回逐行 LRC。酷狗提供的译文与罗马音分别写入同一行的 `trans`、`roma` |
+| `track.lyrics` | 歌曲 `id`。优先返回经时间轴清洗后的逐字 KRC（含 `w` 与真实词尾 `words`）；若酷狗仅提供逐行 LRC 且已配置 LDDC，会经元数据与正文复核补全真实逐字，未命中则返回 `kugou:lrc`。酷狗提供的译文与罗马音分别写入同一行的 `trans`、`roma` |
 | `track.comments` | 歌曲 `id`。支持 `sort: "hot"` 或 `"recommended"`，按 `page` 和 `limit` 分页 |
 | `track.comment.replies` | 按页读取评论楼层。传原歌曲 `id`、评论 `commentId` 和该评论返回的 `replyThread`，支持 `page` 与 `limit` |
 | `track.comment.add` | 歌曲 `id`、`text`（最多 300 字）和写入确认。需要本人酷狗绑定和 `music.comment.write` |

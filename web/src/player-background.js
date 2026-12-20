@@ -1,4 +1,5 @@
 import { GLOW_DEFAULTS, GLOW_FIELDS, readGlow, saveGlow } from './glow-preferences.js';
+import { renderGlowPreview } from './player-glow.js';
 import { mdui } from './md.js';
 import { blobToBase64, shrinkImage } from './api.js';
 import { coverColors, toast } from './ui.js';
@@ -87,13 +88,15 @@ async function readBackground(file) {
   return 'data:image/jpeg;base64,' + await blobToBase64(blob);
 }
 
-function bindGlowControls(diag) {
+function bindGlowControls(diag, onUpdate) {
   const toggle = diag.querySelector('#glowEnabled');
+  const vocalRingToggle = diag.querySelector('#glowVocalRing');
   const fields = diag.querySelector('#glowFields');
   const sliders = fields.querySelectorAll('[data-glow]');
   function refresh() {
     const options = readGlow();
     toggle.checked = options.enabled;
+    vocalRingToggle.checked = options.vocalRing !== false;
     fields.hidden = !options.enabled;
     for (const slider of sliders) {
       const value = options[slider.dataset.glow];
@@ -103,12 +106,14 @@ function bindGlowControls(diag) {
       slider.setAttribute('aria-valuetext', label);
       slider.parentElement.querySelector('output').textContent = label;
     }
+    onUpdate?.(options);
   }
   function apply(changes) {
     saveGlow(changes);
     refresh();
   }
   toggle.onchange = () => apply({ enabled: toggle.checked });
+  vocalRingToggle.onchange = () => apply({ vocalRing: vocalRingToggle.checked });
   for (const slider of sliders) {
     slider.oninput = () => apply({ [slider.dataset.glow]: slider.valueAsNumber / 100 });
   }
@@ -121,7 +126,7 @@ export function openPlayerBackground(getCover) {
   const diag = mdui.dialog({
     headline: '播放背景',
     body: `<div class="cm-player-bg-settings">
-      <div class="cm-player-bg-preview pl-background" aria-hidden="true"><div class="pl-ambient"></div></div>
+      <div class="cm-player-bg-preview pl-background" aria-hidden="true"><div class="pl-ambient"></div><canvas class="pl-glow pl-glow-preview" id="glowPreview"></canvas></div>
       <div class="cm-more-chips" role="group" aria-label="背景方案">
         ${MODES.map(([key, label]) => `<button type="button" data-mode="${key}" aria-pressed="false">${label}</button>`).join('')}
       </div>
@@ -146,7 +151,14 @@ export function openPlayerBackground(getCover) {
         <mdui-switch id="glowEnabled" aria-label="辉光律动"></mdui-switch>
       </div>
       <div id="glowFields" hidden>
-        <div class="cm-more-s">双栏时以右侧歌词区为准，单栏时以整个播放页为准。人声突出调至 0% 可关闭人声增强。</div>
+        <div class="cm-more-row">
+          <div>
+            <div class="cm-more-t">独立人声内圈</div>
+            <div class="cm-more-s">基于立体声与频谱人声分离，内圈独立跟随人声律动</div>
+          </div>
+          <mdui-switch id="glowVocalRing" aria-label="独立人声内圈"></mdui-switch>
+        </div>
+        <div class="cm-more-s">自动居中时双栏跟随右侧歌词区、单栏以整个播放页为准；手动调节水平位置可覆盖全屏。人声突出调至 0% 可隐藏内圈并关闭人声增强。</div>
         ${GLOW_FIELDS.map(({ key, label, min, max }) => `<div class="cm-more-field cm-bg-speed">
           <label class="cm-more-t" for="glow-${key}">${label}</label>
           <output for="glow-${key}"></output>
@@ -163,9 +175,13 @@ export function openPlayerBackground(getCover) {
   diag.classList.add('cm-glass-dialog');
   setTimeout(() => {
     if (!diag.open) return;
-    bindGlowControls(diag);
     const surface = diag.querySelector('.cm-player-bg-preview');
+    const glowPreview = diag.querySelector('#glowPreview');
     preview = surface;
+    let previewColors = null;
+    let previewCover = '';
+    const paintPreviewGlow = (options = readGlow()) => renderGlowPreview(glowPreview, options, previewColors);
+    bindGlowControls(diag, paintPreviewGlow);
     const buttons = [...diag.querySelectorAll('[data-mode]')];
     const speedField = diag.querySelector('#plBgSpeedField'), speedInput = speedField.querySelector('input');
     const blurField = diag.querySelector('#plBgBlurField'), blurInput = blurField.querySelector('input');
@@ -180,7 +196,23 @@ export function openPlayerBackground(getCover) {
       speedField.querySelector('output').textContent = `${speed.toFixed(1)}×`;
       speedInput.setAttribute('aria-valuetext', `${speed.toFixed(1)} 倍`);
       blurField.querySelector('output').textContent = `${blur}%`;
-      applyPlayerBackground(getCover());
+      const cover = getCover();
+      applyPlayerBackground(cover);
+      if (cover !== previewCover) {
+        previewCover = cover;
+        if (!cover) {
+          previewColors = null;
+          paintPreviewGlow();
+        } else {
+          coverColors(cover, { fallback: false }).then(colors => {
+            if (!diag.open || previewCover !== cover) return;
+            previewColors = colors;
+            paintPreviewGlow();
+          });
+        }
+      } else {
+        paintPreviewGlow();
+      }
     }
     function setMode(value) {
       localStorage.setItem(MODE_KEY, value);

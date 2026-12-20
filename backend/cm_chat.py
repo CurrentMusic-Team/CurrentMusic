@@ -24,6 +24,7 @@ import secrets
 import time
 
 import cm_db
+import cm_permissions
 
 CHAT_DIR = os.environ.get("CM_CHAT_DIR", os.path.join(os.path.dirname(cm_db.DB_PATH), "chat"))
 
@@ -351,7 +352,8 @@ def delete_message(mid, user, *, guard=None):
     conn = cm_db.connect()
     try:
         conn.execute("BEGIN IMMEDIATE")
-        moderator = guard(conn) if guard else (user.get("is_admin") or user.get("is_super") or user.get("is_owner"))
+        moderator = guard(conn) if guard else cm_permissions.allowed(
+                user, "chat.moderate", cm_permissions.overrides(user["id"], conn))
         r = conn.execute("SELECT * FROM chat_messages WHERE id=? AND deleted=0", (int(mid),)).fetchone()
         if not r or (r["user_id"] != user["id"] and not moderator):
             return False
@@ -465,28 +467,28 @@ def events_since(since_seq, limit=50):
             except ValueError:
                 continue
             if r["type"] == "message":
-                _redact_legacy_event(conn, payload)
+                _refresh_event_nicknames(conn, payload)
             out.append({"seq": r["seq"], "type": r["type"], "payload": payload, "createdAt": r["created_at"]})
         return out
     finally:
         conn.close()
 
 
-def _redact_legacy_event(conn, payload):
-    """旧事件可能仍在 SSE 回放窗口中，读取时移除旧版公开账号字段。"""
+def _refresh_event_nicknames(conn, payload):
+    """回放旧事件时移除登录字段并刷新曾被替换的昵称。"""
     actors = [payload.get("user"), *payload.get("mentions", [])]
-    if not any(actor and "username" in actor for actor in actors):
-        return
+    legacy = any(actor and "username" in actor for actor in actors)
     for actor in actors:
-        if actor:
-            username = actor.pop("username", "")
-            row = conn.execute("SELECT phone FROM users WHERE id=?", (actor["id"],)).fetchone()
-            actor["nickname"] = cm_db.public_nickname(
-                actor["id"], actor["nickname"] if row else "", username, row["phone"] if row else "",
-                actor.get("isBot", False),
-            )
+        if not actor:
+            continue
+        uid = actor["id"]
+        alias = f"用户#{uid}"
+        if legacy or actor.get("nickname") == alias:
+            actor.pop("username", None)
+            row = conn.execute(f"SELECT {cm_db.PUBLIC_NICKNAME} FROM users u WHERE id=?", (uid,)).fetchone()
+            actor["nickname"] = row[0] if row else alias
     quote = payload.get("quote")
-    if quote:
+    if quote and (legacy or quote.get("nickname") == f"用户#{quote['userId']}"):
         row = conn.execute(f"SELECT {cm_db.PUBLIC_NICKNAME} FROM users u WHERE id=?", (quote["userId"],)).fetchone()
         quote["nickname"] = row[0] if row else "已注销用户"
 

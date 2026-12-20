@@ -9,6 +9,7 @@ import secrets
 import sqlite3
 import time
 import unicodedata
+from urllib.parse import urlsplit
 
 import cm_levels
 
@@ -147,6 +148,11 @@ CREATE TABLE IF NOT EXISTS email_codes (
   sent_at INTEGER NOT NULL,
   tries INTEGER DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS status_mail_preferences (
+  email TEXT PRIMARY KEY,
+  token TEXT NOT NULL UNIQUE,
+  unsubscribed_at INTEGER
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS phone_codes (
   phone TEXT PRIMARY KEY,
   code TEXT DEFAULT '',        -- 自建网关模式存码；网易云通道由上游生成，此处留空
@@ -173,6 +179,21 @@ CREATE TABLE IF NOT EXISTS sessions (
   last_seen INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id, last_seen);
+CREATE TABLE IF NOT EXISTS user_listening (
+  user_id INTEGER PRIMARY KEY,
+  active INTEGER NOT NULL DEFAULT 1,
+  platform TEXT NOT NULL DEFAULT 'netease',
+  track_id TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL DEFAULT '',
+  artists TEXT NOT NULL DEFAULT '',
+  album TEXT NOT NULL DEFAULT '',
+  pic TEXT NOT NULL DEFAULT '',
+  duration INTEGER NOT NULL DEFAULT 0,
+  client TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_user_listening_active_updated
+  ON user_listening(active, updated_at);
 -- 落雪音源专用令牌：每账号一条（user_id 主键），轮换即整行替换。
 -- 与 sessions 同口径只存 sha256；明文令牌仅签发时返回一次。
 CREATE TABLE IF NOT EXISTS lx_tokens (
@@ -264,6 +285,7 @@ CREATE INDEX IF NOT EXISTS idx_favs_user ON favs(user_id);
 CREATE INDEX IF NOT EXISTS idx_pl_owner ON playlists(user_id);
 CREATE INDEX IF NOT EXISTS idx_plt_pl ON playlist_tracks(playlist_id);
 CREATE INDEX IF NOT EXISTS idx_plays_user ON plays(user_id, played_at);
+CREATE INDEX IF NOT EXISTS idx_plays_ncm ON plays(ncm_id);
 /* 管理台「近 14 天播放」按时间倒序聚合，与按用户查历史的索引分开 */
 CREATE INDEX IF NOT EXISTS idx_plays_at ON plays(played_at);
 CREATE INDEX IF NOT EXISTS idx_users_created ON users(created_at);
@@ -536,16 +558,24 @@ def admin_delete_donation(donation_id):
 
 
 PUBLIC_NICKNAME = "public_nickname(u.id, u.nickname, u.username, u.phone, u.is_bot)"
+_PHONE_NAME_SEPARATORS = str.maketrans("", "", " +().-")
 
 
 def public_nickname(uid, nickname, username, phone, is_bot=False):
     if uid is None:
         return None
     name = str(nickname or "").strip()
-    normalized = unicodedata.normalize("NFKC", name).casefold()
-    login_name = unicodedata.normalize("NFKC", username or "").casefold()
-    if not name or (not is_bot and (normalized == login_name or normalized == phone)):
+    if not name:
         return f"用户#{uid}"
+    if not is_bot:
+        normalized = unicodedata.normalize("NFKC", name).casefold()
+        digits = normalized.translate(_PHONE_NAME_SEPARATORS)
+        if phone and digits == unicodedata.normalize("NFKC", phone):
+            return f"用户#{uid}"
+        # Older registrations used the username as the default nickname.
+        if "@" in normalized or (digits.isdecimal() and 5 <= len(digits) <= 15):
+            if normalized == unicodedata.normalize("NFKC", username or "").casefold():
+                return f"用户#{uid}"
     return name
 
 
@@ -639,7 +669,11 @@ def init():
     import cm_usage
     import cm_kugou_library
     import cm_bilibili
-    conn.executescript(SCHEMA + cm_2fa.SCHEMA + cm_usage.SCHEMA + cm_kugou_library.SCHEMA + cm_bilibili.SCHEMA)
+    import cm_permissions
+    import cm_status_events
+    import cm_status_notifications
+    conn.executescript(SCHEMA + cm_2fa.SCHEMA + cm_usage.SCHEMA + cm_permissions.SCHEMA
+                       + cm_status_events.SCHEMA + cm_status_notifications.SCHEMA + cm_kugou_library.SCHEMA + cm_bilibili.SCHEMA)
     conn.execute("INSERT OR IGNORE INTO usage_started VALUES (1, ?)", (int(time.time()),))
     receipt_columns = {r[1] for r in conn.execute("PRAGMA table_info(feedback_receipts)")}
     for column in ("diagnostics_id", "media_group", "content_sha256", "media_manifest"):
@@ -754,6 +788,7 @@ def init():
     for column in ("ncm_playback_uid", "ncm_plv_reported", "ncm_reported_seconds", "ncm_finished"):
         if column not in pcols:
             conn.execute(f"ALTER TABLE plays ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_plays_ncm ON plays(ncm_id)")
     # v1.17.24 曾有自建关注表，关注已改为同步网易云账号，这里清理遗留表
     conn.execute("DROP TABLE IF EXISTS artist_follows")
     # donations 表后加的列（老库补列；新库由 SCHEMA 直接建全）
@@ -838,7 +873,7 @@ def upsert_song(meta):
         conn.close()
 
 
-def upsert_songs_many(metas):
+def upsert_songs_many(metas, *, conn=None):
     """批量写入歌曲元数据（单连接单事务，NCM 同步用）。字段留空时保留旧值。"""
     rows = []
     for m in metas or []:
@@ -852,25 +887,27 @@ def upsert_songs_many(metas):
         ))
     if not rows:
         return 0
-    conn = connect()
-    try:
-        conn.executemany(
-            "INSERT INTO songs(ncm_id,name,artists,album,pic,duration,pop,fee,created_at)"
-            " VALUES(?,?,?,?,?,?,?,?,?)"
-            " ON CONFLICT(ncm_id) DO UPDATE SET"
-            " name=CASE WHEN excluded.name!='' THEN excluded.name ELSE songs.name END,"
-            " artists=CASE WHEN excluded.artists!='' THEN excluded.artists ELSE songs.artists END,"
-            " album=CASE WHEN excluded.album!='' THEN excluded.album ELSE songs.album END,"
-            " pic=CASE WHEN excluded.pic!='' THEN excluded.pic ELSE songs.pic END,"
-            " duration=CASE WHEN excluded.duration>0 THEN excluded.duration ELSE songs.duration END,"
-            " pop=CASE WHEN excluded.pop>0 THEN excluded.pop ELSE songs.pop END,"
-            " fee=CASE WHEN excluded.fee>0 THEN excluded.fee ELSE songs.fee END",
-            rows,
-        )
-        conn.commit()
-        return len(rows)
-    finally:
-        conn.close()
+    if conn is None:
+        with closing(connect()) as owned_conn, owned_conn:
+            return _upsert_song_rows(owned_conn, rows)
+    return _upsert_song_rows(conn, rows)
+
+
+def _upsert_song_rows(conn, rows):
+    conn.executemany(
+        "INSERT INTO songs(ncm_id,name,artists,album,pic,duration,pop,fee,created_at)"
+        " VALUES(?,?,?,?,?,?,?,?,?)"
+        " ON CONFLICT(ncm_id) DO UPDATE SET"
+        " name=CASE WHEN excluded.name!='' THEN excluded.name ELSE songs.name END,"
+        " artists=CASE WHEN excluded.artists!='' THEN excluded.artists ELSE songs.artists END,"
+        " album=CASE WHEN excluded.album!='' THEN excluded.album ELSE songs.album END,"
+        " pic=CASE WHEN excluded.pic!='' THEN excluded.pic ELSE songs.pic END,"
+        " duration=CASE WHEN excluded.duration>0 THEN excluded.duration ELSE songs.duration END,"
+        " pop=CASE WHEN excluded.pop>0 THEN excluded.pop ELSE songs.pop END,"
+        " fee=CASE WHEN excluded.fee>0 THEN excluded.fee ELSE songs.fee END",
+        rows,
+    )
+    return len(rows)
 
 
 def songs_by_ids(ncm_ids):
@@ -1856,28 +1893,282 @@ _SQUARE_SORTS = {
 # 「正在听歌」判定窗口（秒）：与广场头部统计、个人主页「当前在听」一致
 LISTENING_WINDOW = 300
 
+# 统一音乐平台目录：(canonical_id, label, is_private)
+LISTENING_PLATFORMS = (
+    ("netease", "网易云音乐", False),
+    ("qqmusic", "QQ 音乐", False),
+    ("kugou", "酷狗音乐", False),
+    ("qishui", "汽水音乐", False),
+    ("bilibili", "哔哩哔哩", False),
+    ("ytmusic", "YouTube Music", False),
+    ("apple_music", "Apple Music", False),
+    ("spotify", "Spotify", False),
+    ("navidrome", "Navidrome", True),
+    ("emby", "Emby", True),
+    ("local", "本地音乐", True),
+    ("kuwo", "酷我音乐", False),
+    ("migu", "咪咕音乐", False),
+    ("other", "其他平台", False),
+)
+LISTENING_PLATFORM_LABELS = {pid: label for pid, label, _ in LISTENING_PLATFORMS}
+LISTENING_PLATFORM_ORDER = {pid: idx for idx, (pid, _, _) in enumerate(LISTENING_PLATFORMS)}
+LISTENING_PRIVATE_PLATFORMS = frozenset(pid for pid, _, priv in LISTENING_PLATFORMS if priv)
+_LISTENING_PLATFORM_ALIASES = {
+    "ncm": "netease",
+    "qq": "qqmusic",
+    "qq_music": "qqmusic",
+    "qq-music": "qqmusic",
+    "kg": "kugou",
+    "soda": "qishui",
+    "luna": "qishui",
+    "bili": "bilibili",
+    "youtube": "ytmusic",
+    "youtube_music": "ytmusic",
+    "youtube-music": "ytmusic",
+    "yt": "ytmusic",
+    "apple": "apple_music",
+    "applemusic": "apple_music",
+    "apple-music": "apple_music",
+    "kw": "kuwo",
+    "mg": "migu",
+}
 
-def square_stats():
-    """广场页头部统计：总注册用户数 + 公开用户中的当前在听人数。
+
+def normalize_listening_platform(raw):
+    """将各端传入的平台标识归一化为标准平台 ID，未知则返回空串。"""
+    if not isinstance(raw, str):
+        return ""
+    key = raw.strip().lower()
+    if not key:
+        return ""
+    key = _LISTENING_PLATFORM_ALIASES.get(key, key)
+    if key in LISTENING_PLATFORM_LABELS:
+        return key
+    normalized = key.replace("-", "_").replace(" ", "_")
+    normalized = _LISTENING_PLATFORM_ALIASES.get(normalized, normalized)
+    return normalized if normalized in LISTENING_PLATFORM_LABELS else ""
+
+
+def listening_platform_catalog():
+    return [{"id": pid, "label": label, "private": priv} for pid, label, priv in LISTENING_PLATFORMS]
+
+
+def sanitize_listening_pic(url, platform):
+    """清洗在听封面 URL：仅保留无凭据的 http/https 公开链接，隐私曲库一律剥离。"""
+    if platform in LISTENING_PRIVATE_PLATFORMS or not isinstance(url, str):
+        return ""
+    cleaned = url.strip()
+    if not cleaned:
+        return ""
+    try:
+        parsed = urlsplit(cleaned)
+    except ValueError:
+        return ""
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        return ""
+    if parsed.username is not None or parsed.password is not None:
+        return ""
+    return cleaned[:512]
+
+
+def _clean_listening_text(value, limit):
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.replace("\r", " ").replace("\n", " ").split())[:limit]
+
+
+def _format_listening(platform, track_id, name, artists, album, pic, duration, client, updated_at):
+    return {
+        "platform": platform,
+        "platformLabel": LISTENING_PLATFORM_LABELS.get(platform, platform),
+        "trackId": track_id or "",
+        "name": name or "",
+        "artists": artists or "",
+        "album": album or "",
+        "pic": pic or "",
+        "duration": max(0, int(duration or 0)),
+        "client": client or "",
+        "updatedAt": int(updated_at),
+    }
+
+
+def _upsert_listening_conn(conn, uid, platform, *, track_id="", name="", artists="",
+                           album="", pic="", duration=0, client="", now=None):
+    plat = normalize_listening_platform(platform)
+    if not plat:
+        raise ValueError("不支持的音乐平台")
+    ts = int(time.time() if now is None else now)
+    tid = _clean_listening_text(str(track_id or ""), 128)
+    s_name = _clean_listening_text(name or "", 160)
+    s_artists = _clean_listening_text(artists or "", 160)
+    s_album = _clean_listening_text(album or "", 160)
+    s_client = _clean_listening_text(client or "", 32)
+    s_pic = sanitize_listening_pic(pic or "", plat)
+    s_dur = max(0, min(int(duration or 0), 24 * 60 * 60 * 1000))
+    conn.execute(
+        """INSERT INTO user_listening(
+               user_id, active, platform, track_id, name, artists, album, pic, duration, client, updated_at
+           ) VALUES(?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+               active=1,
+               platform=excluded.platform,
+               track_id=excluded.track_id,
+               name=excluded.name,
+               artists=excluded.artists,
+               album=excluded.album,
+               pic=excluded.pic,
+               duration=excluded.duration,
+               client=excluded.client,
+               updated_at=excluded.updated_at""",
+        (int(uid), plat, tid, s_name, s_artists, s_album, s_pic, s_dur, s_client, ts),
+    )
+    return _format_listening(plat, tid, s_name, s_artists, s_album, s_pic, s_dur, s_client, ts)
+
+
+def upsert_listening(uid, platform, *, track_id="", name="", artists="", album="",
+                     pic="", duration=0, client="", now=None):
+    conn = connect()
+    try:
+        info = _upsert_listening_conn(
+            conn, uid, platform, track_id=track_id, name=name, artists=artists,
+            album=album, pic=pic, duration=duration, client=client, now=now,
+        )
+        conn.commit()
+        return info
+    finally:
+        conn.close()
+
+
+def clear_listening(uid, *, now=None):
+    ts = int(time.time() if now is None else now)
+    conn = connect()
+    try:
+        conn.execute(
+            """INSERT INTO user_listening(
+                   user_id, active, platform, track_id, name, artists, album, pic, duration, client, updated_at
+               ) VALUES(?, 0, '', '', '', '', '', '', 0, '', ?)
+               ON CONFLICT(user_id) DO UPDATE SET
+                   active=0,
+                   updated_at=excluded.updated_at""",
+            (int(uid), ts),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _active_listening_map(conn, user_ids=None, *, now=None, platform=""):
+    """计算当前仍在 LISTENING_WINDOW 窗口内且未暂停的用户在听状态。"""
+    ts = int(time.time() if now is None else now)
+    cutoff = ts - LISTENING_WINDOW
+    ul_by_uid = {}
+    play_by_uid = {}
+    if user_ids is not None:
+        ids = [int(i) for i in user_ids]
+        if not ids:
+            return {}
+        marks = ",".join("?" * len(ids))
+        ul_rows = conn.execute(
+            f"SELECT * FROM user_listening WHERE user_id IN ({marks})",
+            ids,
+        ).fetchall()
+        pl_rows = conn.execute(
+            f"""SELECT p.user_id, p.ncm_id, p.played_at, p.playback_client,
+                       s.name, s.artists, s.album, s.pic, s.duration
+                  FROM plays p LEFT JOIN songs s ON s.ncm_id=p.ncm_id
+                 WHERE p.user_id IN ({marks}) AND p.played_at >= ?
+                 ORDER BY p.played_at DESC, p.rowid DESC""",
+            ids + [cutoff],
+        ).fetchall()
+    else:
+        ul_rows = conn.execute("SELECT * FROM user_listening").fetchall()
+        pl_rows = conn.execute(
+            """SELECT p.user_id, p.ncm_id, p.played_at, p.playback_client,
+                      s.name, s.artists, s.album, s.pic, s.duration
+                 FROM plays p LEFT JOIN songs s ON s.ncm_id=p.ncm_id
+                WHERE p.played_at >= ?
+                ORDER BY p.played_at DESC, p.rowid DESC""",
+            (cutoff,),
+        ).fetchall()
+    for r in ul_rows:
+        ul_by_uid[int(r["user_id"])] = dict(r)
+    for r in pl_rows:
+        uid = int(r["user_id"])
+        if uid not in play_by_uid:
+            play_by_uid[uid] = dict(r)
+    out = {}
+    for uid in set(ul_by_uid) | set(play_by_uid):
+        ul = ul_by_uid.get(uid)
+        pl = play_by_uid.get(uid)
+        entry = None
+        if ul is not None and (pl is None or int(ul["updated_at"]) >= int(pl["played_at"])):
+            if int(ul["active"]) == 1 and int(ul["updated_at"]) >= cutoff:
+                plat = normalize_listening_platform(ul["platform"]) or "other"
+                entry = _format_listening(
+                    plat, ul["track_id"], ul["name"], ul["artists"], ul["album"],
+                    sanitize_listening_pic(ul["pic"], plat), ul["duration"],
+                    ul["client"], ul["updated_at"],
+                )
+        elif pl is not None and int(pl["played_at"]) >= cutoff:
+            entry = _format_listening(
+                "netease", str(pl["ncm_id"]), pl["name"] or "", pl["artists"] or "",
+                pl["album"] or "", sanitize_listening_pic(pl["pic"] or "", "netease"),
+                pl["duration"] or 0, pl["playback_client"] or "", pl["played_at"],
+            )
+        if entry is not None and (not platform or entry["platform"] == platform):
+            out[uid] = entry
+    return out
+
+
+def get_user_listening(uid, *, now=None):
+    conn = connect()
+    try:
+        return _active_listening_map(conn, [int(uid)], now=now).get(int(uid))
+    finally:
+        conn.close()
+
+
+def square_stats(*, conn=None, now=None):
+    """广场页头部统计：总注册用户数 + 公开用户中的当前在听人数与平台分布。
 
     “正在听歌”必须与 ``square_users(listening_only=True)`` 使用同一套可见性过滤，
     否则关闭公开资料/被禁用的用户会让头部数字大于列表人数。
     """
-    conn = connect()
+    own_conn = conn is None
+    if own_conn:
+        conn = connect()
     try:
         users = conn.execute(
             "SELECT COUNT(*) FROM users WHERE username != '__internal__'"
         ).fetchone()[0]
-        listening = conn.execute(
-            """SELECT COUNT(DISTINCT p.user_id) FROM plays p
-                 JOIN users u ON u.id=p.user_id
-                WHERE p.played_at >= ? AND u.disabled=0
-                  AND u.username != '__internal__' AND u.public_square=1""",
-            (int(time.time()) - LISTENING_WINDOW,),
-        ).fetchone()[0]
-        return {"users": int(users), "listening": int(listening)}
+        active_map = _active_listening_map(conn, now=now)
+        platforms = {}
+        listening = 0
+        if active_map:
+            ids = list(active_map.keys())
+            marks = ",".join("?" * len(ids))
+            rows = conn.execute(
+                f"""SELECT id FROM users
+                     WHERE id IN ({marks}) AND disabled=0
+                       AND username != '__internal__' AND public_square=1""",
+                ids,
+            ).fetchall()
+            for r in rows:
+                info = active_map.get(int(r["id"]))
+                if info:
+                    listening += 1
+                    plat = info["platform"]
+                    platforms[plat] = platforms.get(plat, 0) + 1
+        ordered_platforms = dict(
+            sorted(
+                platforms.items(),
+                key=lambda item: (-item[1], LISTENING_PLATFORM_ORDER.get(item[0], 999)),
+            )
+        )
+        return {"users": int(users), "listening": int(listening), "platforms": ordered_platforms}
     finally:
-        conn.close()
+        if own_conn:
+            conn.close()
 
 
 # ---------- 帖子（发现页） ----------
@@ -2130,23 +2421,36 @@ def posts_count(author_id=None):
         conn.close()
 
 
-def square_users(query="", sort="composite", limit=30, offset=0, listening_only=False):
-    """用户广场：公开资料（头像/昵称/个签）+ 轻统计（含听歌时长）；管理员恒置顶。
+def square_users(query="", sort="composite", limit=30, offset=0, listening_only=False, platform=""):
+    """用户广场：公开资料（头像/昵称/个签）+ 轻统计（含听歌时长与在听平台）；管理员恒置顶。
     内部账户、被禁用用户、以及主动关闭「公开到广场」的用户都不出现。
-    listening_only=True 时只返回「正在听歌」（近 LISTENING_WINDOW 秒内有播放）的用户。"""
+    listening_only=True 或传入 platform 时只返回正在听歌的用户。"""
+    plat_filter = ""
+    if platform:
+        plat_filter = normalize_listening_platform(platform)
+        if not plat_filter:
+            raise ValueError("不支持的音乐平台")
+        listening_only = True
     order = _SQUARE_SORTS.get(sort, _SQUARE_SORTS["composite"])
     where = "WHERE u.disabled=0 AND u.username != '__internal__' AND u.public_square=1"
     args = []
     if query:
         where += f" AND ({PUBLIC_NICKNAME} LIKE ? OR u.bio LIKE ?)"
         args = [f"%{query}%"] * 2
-    if listening_only:
-        # 与 square_stats 同一口径：近 5 分钟内有播放记录即视为「正在听歌」
-        where += (" AND EXISTS (SELECT 1 FROM plays pl2 WHERE pl2.user_id=u.id"
-                  " AND pl2.played_at >= ?)")
-        args = args + [int(time.time()) - LISTENING_WINDOW]
     conn = connect()
     try:
+        now = int(time.time())
+        active_map = _active_listening_map(conn, now=now)
+        if listening_only:
+            eligible_uids = [
+                uid for uid, info in active_map.items()
+                if not plat_filter or info["platform"] == plat_filter
+            ]
+            if not eligible_uids:
+                return {"total": 0, "users": [], "stats": square_stats(conn=conn, now=now)}
+            marks = ",".join("?" * len(eligible_uids))
+            where += f" AND u.id IN ({marks})"
+            args = args + eligible_uids
         rows = conn.execute(
             f"""SELECT u.id, {PUBLIC_NICKNAME} AS nickname, u.avatar, u.bio, u.created_at,
                    u.is_admin, u.is_super, u.is_owner,
@@ -2172,8 +2476,9 @@ def square_users(query="", sort="composite", limit=30, offset=0, listening_only=
             d["isOwner"] = bool(d.get("is_owner"))
             d["ipRegion"] = d.get("ip_region") or ""
             d["isBot"] = bool(d.get("is_bot"))
+            d["listening"] = active_map.get(int(d["id"]))
             users.append(d)
-        return {"total": total, "users": users, "stats": square_stats()}
+        return {"total": total, "users": users, "stats": square_stats(conn=conn, now=now)}
     finally:
         conn.close()
 
@@ -2214,7 +2519,7 @@ def get_profile_banner(uid, *, include_image=False, version="", if_none_match=""
 
 def public_profile(uid):
     """公开用户主页：统计（点赞/歌单/听歌天数/累计时长）+ 最近听过 + 当前在听 + 公开歌单。
-    当前在听 = 最近一次播放发生在 5 分钟内。"""
+    当前在听 = LISTENING_WINDOW 秒内未主动清除的多平台在听状态；current 仅在听网易云曲目时返回。"""
     u = get_user(uid)
     if not u or u.get("disabled") or u["username"] == "__internal__":
         return None
@@ -2223,10 +2528,8 @@ def public_profile(uid):
         listen_ms = conn.execute(
             "SELECT COALESCE(SUM(ms),0) d FROM plays WHERE user_id=?", (uid,)
         ).fetchone()["d"]
-        cur = conn.execute(
-            "SELECT p.ncm_id, p.played_at FROM plays p WHERE p.user_id=?"
-            " ORDER BY p.played_at DESC LIMIT 1", (uid,)
-        ).fetchone()
+        now = int(time.time())
+        listening = _active_listening_map(conn, [uid], now=now).get(int(uid))
         pls = conn.execute(
             "SELECT id, name, cover, source,"
             " (SELECT COUNT(*) FROM playlist_tracks t WHERE t.playlist_id=playlists.id) AS track_count"
@@ -2236,11 +2539,24 @@ def public_profile(uid):
     finally:
         conn.close()
     recent_ids = recent_plays(uid, 10)
-    now = int(time.time())
     current = None
-    if cur and now - int(cur["played_at"]) <= 300:
-        m = song_rows_to_meta(songs_by_ids([cur["ncm_id"]]))
-        current = (m or [None])[0]
+    if listening and listening.get("platform") == "netease":
+        tid_raw = str(listening.get("trackId") or "").strip()
+        tid = int(tid_raw) if tid_raw.isdigit() else 0
+        if tid > 0:
+            m = song_rows_to_meta(songs_by_ids([tid]))
+            current = (m or [None])[0]
+            if current is None and listening.get("name"):
+                current = {
+                    "ncm_id": tid,
+                    "name": listening["name"],
+                    "artists": listening.get("artists") or "",
+                    "album": listening.get("album") or "",
+                    "pic": listening.get("pic") or "",
+                    "duration": int(listening.get("duration") or 0),
+                    "pop": 0,
+                    "fee": 0,
+                }
     return {
         "user": {"id": u["id"], "nickname": public_nickname(uid, u["nickname"], u["username"], u["phone"], u["is_bot"]),
                  "avatar": u["avatar"], "bio": u["bio"],
@@ -2255,6 +2571,7 @@ def public_profile(uid):
                  "public": bool(u.get("public_square", 1))},   # 关闭公开的人不对外暴露关注等社交数据
         "stat": dict(user_stat(uid), listenMs=int(listen_ms)),
         "current": current,
+        "listening": listening,
         "recent": song_rows_to_meta(songs_by_ids(recent_ids)),
         "playlists": [dict(p) for p in pls],
     }
@@ -2425,6 +2742,24 @@ def like_counts(ncm_ids):
         conn.close()
 
 
+def play_counts(ncm_ids):
+    if not ncm_ids:
+        return {}
+    conn = connect()
+    try:
+        out = {int(i): 0 for i in ncm_ids}
+        marks = ",".join("?" * len(ncm_ids))
+        rows = conn.execute(
+            f"SELECT ncm_id, COUNT(*) AS c FROM plays WHERE ncm_id IN ({marks}) GROUP BY ncm_id",
+            list(ncm_ids),
+        ).fetchall()
+        for r in rows:
+            out[r["ncm_id"]] = r["c"]
+        return out
+    finally:
+        conn.close()
+
+
 def user_stat(uid):
     conn = connect()
     try:
@@ -2452,8 +2787,22 @@ def record_play(uid, ncm_id, *, playback_client=""):
     """
     conn = connect()
     try:
+        now = int(time.time())
         cur = conn.execute("INSERT INTO plays(user_id,ncm_id,played_at,ms,playback_client) VALUES(?,?,?,0,?)",
-                           (uid, ncm_id, int(time.time()), playback_client))
+                           (uid, ncm_id, now, playback_client))
+        song = conn.execute(
+            "SELECT name, artists, album, pic, duration FROM songs WHERE ncm_id=?",
+            (int(ncm_id),),
+        ).fetchone()
+        _upsert_listening_conn(
+            conn, uid, "netease", track_id=str(ncm_id),
+            name=song["name"] if song else "",
+            artists=song["artists"] if song else "",
+            album=song["album"] if song else "",
+            pic=song["pic"] if song else "",
+            duration=song["duration"] if song else 0,
+            client=playback_client, now=now,
+        )
         conn.commit()
         return cur.lastrowid
     finally:
@@ -2498,13 +2847,18 @@ def add_play_ms(uid, ncm_id, ms, *, playback_client=None):
             (add, int(uid), int(ncm_id), playback_client, playback_client)).fetchone()
         if row:
             _reward_play(conn, int(uid), int(ncm_id), row["rowid"])
+            conn.execute(
+                "UPDATE user_listening SET updated_at=MAX(updated_at, ?) "
+                "WHERE user_id=? AND active=1 AND platform='netease' AND track_id=?",
+                (int(time.time()), int(uid), str(int(ncm_id))),
+            )
         conn.commit()
         return add if row else 0
     finally:
         conn.close()
 
 
-def update_play_total(uid, ncm_id, play_id, ms):
+def update_play_total(uid, ncm_id, play_id, ms, *, refresh_listening=True):
     """写入指定播放的累计时长，允许进度与结束请求重试或乱序抵达。"""
     conn = connect()
     try:
@@ -2514,6 +2868,12 @@ def update_play_total(uid, ncm_id, play_id, ms):
         )
         if cur.rowcount and ms >= cm_levels.LISTEN_SECONDS * 1000:
             _reward_play(conn, uid, ncm_id, play_id)
+        if cur.rowcount and refresh_listening:
+            conn.execute(
+                "UPDATE user_listening SET updated_at=MAX(updated_at, ?) "
+                "WHERE user_id=? AND active=1 AND platform='netease' AND track_id=?",
+                (int(time.time()), int(uid), str(int(ncm_id))),
+            )
         conn.commit()
         return cur.rowcount > 0
     finally:

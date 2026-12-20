@@ -40,9 +40,9 @@
 
 ## 发现用户排序
 
-`GET /cm/users/square` 继续支持 `query`、`listening`、`limit` 与 `offset`。新增的 `sort` 值如下。
+`GET /cm/users/square` 继续支持 `query`、`listening`、`limit` 与 `offset`，并新增 `platform` 可选参数（按平台筛选当前在听用户，如 `qqmusic`、`kugou`、`qishui`、`netease` 等，隐式启用 `listening=1`）。`stats` 除 `users` 与 `listening` 外新增各平台在听人数 `platforms`，每个用户对象新增 `listening` 字段（详见[多平台正在听歌状态与上报](listening-status-api.md)）。新增的 `sort` 值如下。
 
-`query` 匹配公开昵称或个签。与登录名或绑定手机号相同的昵称会在公开资料中显示为 `用户#<id>`。
+`query` 匹配公开昵称或个签。普通昵称即使与登录名相同也照常显示。空昵称、与绑定手机号相同的昵称，以及与手机号或邮箱形式的登录名相同的昵称显示为 `用户#<id>`。公开资料只提供 `nickname` 作为显示名。
 
 | 值 | 排序方式 |
 | --- | --- |

@@ -1,12 +1,19 @@
+import { musicPlatform } from './music-platform.js';
 // UI 工具：转义、toast、时长格式、歌曲行渲染（含点赞/收藏状态）、对话框封装。
 import { isKugouSong } from './kugou.js';
-import { musicPlatform } from './music-platform.js';
-import { favoriteKey, favoriteStates, libraryCall, libraryPreferences, trackRef } from './library-v2.js';
+import { isQqSong } from './qqmusic.js';
+import { favoriteKey, favoriteStates, libraryCall, libraryPreferences, trackProviderLabels, trackRef } from './library-v2.js';
 import { mdui } from './md.js';
 import { api, auth, decorScale, settings } from './api.js';
 import { levelBadge } from './level-badges.js';
 import { layoutRect, layoutScale } from './tablet-scale.js';
-import { argbFromHex, Scheme } from '@material/material-color-utilities';
+import {
+  DEFAULT_MONET_SEED,
+  extractMonetSeedFromRgba,
+  monetColorRoleTriplets,
+  monetCoverPalette,
+  normalizeHex,
+} from './monet.js';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -35,21 +42,31 @@ export const fmtListen = ms => {
 
 export const fmtCount = n => n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, '') + '万' : String(n ?? 0);
 
-// 音质档位（高 → 低），与后端探测逻辑一致
+/** 播放页紧凑计数：用于按钮角标/底部字幕数字，避免破坏紧凑控件排版。 */
+export function fmtCompactCount(n) {
+  const v = Math.max(0, Number(n) || 0);
+  if (v >= 1e8) return (v / 1e8).toFixed(1).replace(/\.0$/, '') + '亿';
+  if (v >= 100000) return Math.floor(v / 10000) + '万';
+  if (v >= 10000) return (v / 10000).toFixed(1).replace(/\.0$/, '') + '万';
+  return String(Math.floor(v));
+}
+
+// 音质档位（标准立体声优先 + 空间/环绕声分组），与后端探测逻辑一致
 export const QUALITY_TIERS = [
-  { key: 'auto', label: '自动·最高' },
-  // 后三个属「高解析度/多声道」：对设备解码与重采样要求高，部分机型会有杂音，
-  // 标签里直接标出规格，让用户选之前就有预期。
-  { key: 'jymaster', label: '超清母带', spec: '192kHz/24bit' },
-  { key: 'jyeffect', label: '高清臻音', spec: '96kHz/24bit' },
-  { key: 'sky', label: '沉浸环绕声', spec: '6 声道' },
-  { key: 'hires', label: 'Hi-Res' },
-  { key: 'lossless', label: '无损 FLAC' },
-  { key: 'exhigh', label: '极高 320k' },
-  { key: 'standard', label: '标准 128k' },
+  { key: 'auto', label: '自动·最高', spec: '立体声优先', group: 'stereo' },
+  { key: 'jymaster', label: '超清母带', spec: '192kHz/24bit', group: 'stereo' },
+  { key: 'hires', label: 'Hi-Res', group: 'stereo' },
+  { key: 'jyeffect', label: '高清臻音', spec: '96kHz/24bit', group: 'stereo' },
+  { key: 'lossless', label: '无损 FLAC', group: 'stereo' },
+  { key: 'exhigh', label: '极高 320k', group: 'stereo' },
+  { key: 'standard', label: '标准 128k', group: 'stereo' },
+  { key: 'vivid', label: '臻音全景声', spec: 'AV3A 空间音频', group: 'spatial' },
+  { key: 'dolby', label: '杜比全景声', spec: 'OpenJOC / 原生 EC-3', group: 'spatial' },
+  { key: 'sky', label: '沉浸环绕声', spec: '6 声道', group: 'spatial' },
 ];
 export function tierLabel(k) {
   if (k === 'matched') return '匹配音源';
+  if (k === 'ytmusic') return 'YouTube Music';
   if (k === 'dolby') return '杜比全景声';
   if (k === 'vivid') return '臻音全景声';
   return QUALITY_TIERS.find(t => t.key === k)?.label || k;
@@ -91,66 +108,12 @@ export function initRipple() {
   }, { passive: true });
 }
 
-// ---------- 封面取色（动态取色 / 渐变背景共用，带缓存） ----------
+// ---------- 封面取色（Material You 莫奈 QuantizerCelebi + Score，带缓存） ----------
 
 const _coverColorCache = new Map();
-
-// 亮度收敛：让取出的主色在深浅色主题上都可读（L 收敛到 0.46~0.62）
-function _clampL(hex) {
-  let n = parseInt(hex.slice(1), 16);
-  let r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
-  let h = 0, s = 0;
-  if (mx !== mn) {
-    const d = mx - mn;
-    s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn);
-    if (mx === r) h = ((g - b) / d + (g < b ? 6 : 0));
-    else if (mx === g) h = (b - r) / d + 2;
-    else h = (r - g) / d + 4;
-    h /= 6;
-  }
-  const cl = Math.min(.62, Math.max(.46, l));
-  const q = cl < .5 ? cl * (1 + s) : cl + s - cl * s;
-  const p = 2 * cl - q;
-  const f = t => {
-    if (t < 0) t += 1;
-    if (t > 1) t -= 1;
-    if (t < 1 / 6) return p + (q - p) * 6 * t;
-    if (t < 1 / 2) return q;
-    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
-    return p;
-  };
-  const to = x => Math.round(x * 255);
-  return '#' + ((1 << 24) + (to(f(h + 1 / 3)) << 16) + (to(f(h)) << 8) + to(f(h - 1 / 3))).toString(16).slice(1);
-}
-
-function _shadeL(hex, dl) {
-  let n = parseInt(hex.slice(1), 16);
-  const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = Math.min(1, Math.max(0, (mx + mn) / 2 + dl));
-  const k = l / ((mx + mn) / 2 || 1e-6);
-  const to = x => Math.min(255, Math.round(x * 255 * k));
-  return '#' + ((1 << 24) + (to(r) << 16) + (to(g) << 8) + to(b)).toString(16).slice(1);
-}
-
-// 色相（0~1），用于挑「与主色差得够远」的强调色
-function _hue(r, g, b) {
-  r /= 255; g /= 255; b /= 255;
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
-  if (!d) return 0;
-  let h;
-  if (mx === r) h = ((g - b) / d) % 6;
-  else if (mx === g) h = (b - r) / d + 2;
-  else h = (r - g) / d + 4;
-  h /= 6;
-  return h < 0 ? h + 1 : h;
-}
+const _COVER_SAMPLE_SIZE = 64;
 
 // 画布取色（crossOrigin 匿名；CDN 带 ACAO:* 不污染 canvas）
-//
-// 从「饱和度加权平均」改成**分桶直方图**：平均会把封面里的大面积灰底/白边一起拌进来，
-// 结果普遍发灰发闷；分桶后按「频次 × 饱和度 × 中间亮度权重」取最高分桶，既鲜活又稳定，
-// 再挑一个色相相距较远的桶做强调色（同色系双色会让界面发闷）。
 function _extract(imgUrl) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -158,39 +121,13 @@ function _extract(imgUrl) {
     img.onload = () => {
       try {
         const cv = document.createElement('canvas');
-        cv.width = cv.height = 32;
+        cv.width = cv.height = _COVER_SAMPLE_SIZE;
         const cx = cv.getContext('2d', { willReadFrequently: true });
-        cx.drawImage(img, 0, 0, 32, 32);
-        const d = cx.getImageData(0, 0, 32, 32).data;
-        const buckets = new Map();
-        for (let i = 0; i < d.length; i += 4) {
-          const R = d[i], G = d[i + 1], B = d[i + 2], A = d[i + 3];
-          if (A < 128) continue;                       // 透明像素不算
-          const mx = Math.max(R, G, B), mn = Math.min(R, G, B);
-          const lum = mx / 255;
-          if (lum < .08 || lum > .97) continue;        // 死黑/纯白不算（多是边框留白）
-          const sat = (mx - mn) / (mx || 1);
-          const key = ((R >> 4) << 8) | ((G >> 4) << 4) | (B >> 4);
-          const cur = buckets.get(key) || { r: 0, g: 0, b: 0, n: 0, sat: 0 };
-          cur.r += R; cur.g += G; cur.b += B; cur.n++; cur.sat += sat;
-          buckets.set(key, cur);
-        }
-        if (!buckets.size) return reject(new Error('empty'));
-        const avg = v => ({ r: v.r / v.n, g: v.g / v.n, b: v.b / v.n, sat: v.sat / v.n, n: v.n });
-        const ranked = [...buckets.values()].map(avg).map(c => {
-          const lum = Math.max(c.r, c.g, c.b) / 255;
-          // 中间亮度（.45~.65）最讨喜：太亮在深色播放页上发飘，太暗又看不出色
-          c.score = c.n * (.35 + c.sat) * (1 - Math.abs(lum - .55) * 1.2);
-          return c;
-        }).sort((a, b) => b.score - a.score);
-        const toHex = c => '#' + ((1 << 24) + (Math.round(c.r) << 16) + (Math.round(c.g) << 8) + Math.round(c.b)).toString(16).slice(1);
-        const main = ranked[0];
-        const h0 = _hue(main.r, main.g, main.b);
-        const accent = ranked.find(c => {
-          const dh = Math.abs(_hue(c.r, c.g, c.b) - h0);
-          return Math.min(dh, 1 - dh) > .08;           // 色相至少差 ~29°
-        }) || ranked[1] || main;
-        resolve({ hex: toHex(main), accent: toHex(accent) });
+        cx.drawImage(img, 0, 0, _COVER_SAMPLE_SIZE, _COVER_SAMPLE_SIZE);
+        const d = cx.getImageData(0, 0, _COVER_SAMPLE_SIZE, _COVER_SAMPLE_SIZE).data;
+        const res = extractMonetSeedFromRgba(d);
+        if (!res) return reject(new Error('empty'));
+        resolve(res);
       } catch (e) { reject(e); }   // canvas 污染等
     };
     img.onerror = () => reject(new Error('load'));
@@ -201,16 +138,9 @@ function _extract(imgUrl) {
 // 全局配色可沿用最近一次成功的色组；播放页背景可为无封面的歌曲使用自己的底色。
 let _lastPalette = null;
 
-/** 主色 + 深浅档 + 强调色（强调色给进度条/高亮等次级元素用）。 */
+/** 莫奈派生色板（基于 HCT / SchemeTonalSpot：seed + 深浅主色 + 第三强调色）。 */
 function _paletteOf(raw) {
-  const p = _clampL(raw.hex), a = _clampL(raw.accent || raw.hex);
-  return {
-    primary: p,
-    deep: _shadeL(p, -.16),
-    dark: _shadeL(p, -.30),
-    accent: a,
-    accentDeep: _shadeL(a, -.22),
-  };
+  return monetCoverPalette(raw?.seed || raw?.hex);
 }
 
 async function _loadCoverColors(pic) {
@@ -277,10 +207,22 @@ export function setFontScaleKey(key) {
 /** 启动时应用（放在首屏渲染前，避免先按标准画一遍再跳）。 */
 export function bootFontScale() { applyFontScale(); }
 
-// ---------- 配色方案（默认动态取色） ----------
+// ---------- 配色方案（默认莫奈动态取色） ----------
+
+const LS_MONET_SEED = 'cm.monetSeed';
+
+function cachedMonetSeed() {
+  try { return normalizeHex(localStorage.getItem(LS_MONET_SEED), DEFAULT_MONET_SEED); }
+  catch { return DEFAULT_MONET_SEED; }
+}
+
+function saveMonetSeed(hex) {
+  try { localStorage.setItem(LS_MONET_SEED, normalizeHex(hex, DEFAULT_MONET_SEED)); }
+  catch { /* 存储空间满时不阻塞切歌 */ }
+}
 
 export const COLOR_SCHEMES = [
-  { key: 'dynamic', label: '动态取色（随封面）', color: null, swatch: 'gradient' },
+  { key: 'dynamic', label: '莫奈动态取色（随封面）', color: null, swatch: 'gradient' },
   { key: 'purple', label: '紫罗兰', color: '#6750A4' },
   { key: 'blue', label: '海洋蓝', color: '#1565C0' },
   { key: 'teal', label: '青碧', color: '#00695C' },
@@ -292,38 +234,42 @@ export const COLOR_SCHEMES = [
 export const getColorSchemeKey = () => localStorage.getItem('cm.colorScheme') || 'dynamic';
 export function setColorSchemeKey(key) {
   localStorage.setItem('cm.colorScheme', key);
-  if (key !== 'dynamic') applyColorScheme((COLOR_SCHEMES.find(s => s.key === key) || {}).color || '#6750A4');
+  if (key !== 'dynamic') {
+    applyColorScheme((COLOR_SCHEMES.find(s => s.key === key) || {}).color || DEFAULT_MONET_SEED);
+  } else {
+    applyColorScheme(_lastPalette?.seed || cachedMonetSeed(), _lastPalette);
+  }
   try { document.dispatchEvent(new CustomEvent('cm-colorscheme-mode', { detail: { key } })); } catch { /* 旧内核 */ }
 }
 
 function colorRoleTriplets(hex) {
-  const source = argbFromHex(hex);
-  const out = {};
-  for (const [mode, scheme] of [['light', Scheme.light(source).toJSON()], ['dark', Scheme.dark(source).toJSON()]]) {
-    for (const [name, argb] of Object.entries(scheme)) {
-      const kebab = name.replace(/[A-Z]/g, c => '-' + c.toLowerCase());
-      out[`--cm-m3-${kebab}-${mode}`] = [argb >> 16 & 255, argb >> 8 & 255, argb & 255].join(', ');
-    }
-  }
-  return out;
+  return monetColorRoleTriplets(hex);
 }
 
 export function applyColorScheme(hex, pal) {
-  if (!hex) return;
-  try { mdui.setColorScheme(hex); } catch { /* 部分内核 */ }
+  if (!hex && !pal?.seed) return;
+  const seed = normalizeHex(pal?.seed || hex, DEFAULT_MONET_SEED);
+  try { mdui.setColorScheme(seed); } catch { /* 部分内核 */ }
   const root = document.documentElement;
   const st = root.style;
-  const roles = colorRoleTriplets(hex);
+  // Material You / 莫奈：全套主题与控件角色均来自同一个 HCT TonalSpot 种子。
+  const roles = colorRoleTriplets(seed);
   for (const [name, value] of Object.entries(roles)) st.setProperty(name, value);
-  root.dataset.colorScheme = getColorSchemeKey() === 'dynamic' ? 'dynamic' : 'fixed';
-  for (const name of ['--cm-primary', '--cm-primary-deep', '--cm-primary-dark', '--cm-accent', '--cm-accent-deep']) st.removeProperty(name);
-  try { document.dispatchEvent(new CustomEvent('cm-colorscheme', { detail: { primary: hex } })); } catch { /* 旧内核 */ }
+  const mode = getColorSchemeKey() === 'dynamic' ? 'dynamic' : 'fixed';
+  root.dataset.colorScheme = mode;
+  if (mode === 'dynamic') saveMonetSeed(seed);
+  for (const name of ['--cm-primary', '--cm-primary-deep', '--cm-primary-dark', '--cm-accent', '--cm-accent-deep']) {
+    st.removeProperty(name);
+  }
+  try { document.dispatchEvent(new CustomEvent('cm-colorscheme', { detail: { primary: seed, seed } })); } catch { /* 旧内核 */ }
 }
 
 export function bootColorScheme() {
   const key = getColorSchemeKey();
   if (key !== 'dynamic') {
-    applyColorScheme((COLOR_SCHEMES.find(s => s.key === key) || {}).color || '#6750A4');
+    applyColorScheme((COLOR_SCHEMES.find(s => s.key === key) || {}).color || DEFAULT_MONET_SEED);
+  } else {
+    applyColorScheme(cachedMonetSeed());
   }
 }
 
@@ -422,7 +368,7 @@ async function fetchKugouStatus(ids) {
 
 async function fetchStatus(ids) {
   const missing = ids.filter(i => !statusCache.has(i));
-  const need = missing.filter(i => !hasKugouId(i));
+  const need = missing.filter(i => !hasKugouId(i) && !String(i).startsWith('qq:'));
   const kgStatus = fetchKugouStatus(missing.filter(hasKugouId));
   const token = auth.token;
   if (need.length) {
@@ -445,10 +391,10 @@ async function fetchStatus(ids) {
 }
 
 export function setStatus(ncmId, patch) {
-  const cur = statusCache.get(ncmId) || { liked: false, faved: false, count: 0 };
+  const cur = statusCache.get(ncmId) || { liked: false, faved: false, count: 0, playCount: 0 };
   statusCache.set(ncmId, Object.assign(cur, patch));
 }
-export const getStatus = ncmId => statusCache.get(ncmId) || { liked: false, faved: false, count: 0 };
+export const getStatus = ncmId => statusCache.get(ncmId) || { liked: false, faved: false, count: 0, playCount: 0 };
 
 /** 强制刷新单首歌的喜欢/计数状态（切歌用——直接读缓存会让红心停留在上一首状态）。 */
 export async function ensureStatus(ncmId) {
@@ -458,6 +404,7 @@ export async function ensureStatus(ncmId) {
       liked: (st.liked || []).includes(ncmId),
       faved: (st.faved || []).includes(ncmId),
       count: (st.ncmCounts || {})[ncmId] ?? (st.counts || {})[ncmId] ?? 0,
+      playCount: (st.playCounts || {})[ncmId] ?? 0,
     };
     statusCache.set(ncmId, s);
     return s;
@@ -513,7 +460,7 @@ export function setNcmLiked(id, on) {
   if (!_ncmLikedSet) _ncmLikedSet = new Set();
   on ? _ncmLikedSet.add(id) : _ncmLikedSet.delete(id);
   _ncmLikeIntents.set(id, { on, at: Date.now() });
-  window.dispatchEvent(new CustomEvent('cm-likechange', { detail: { id, source: 'ncm' } }));
+  window.dispatchEvent(new CustomEvent('cm-likechange', { detail: { id, source: 'ncm', liked: !!on } }));
 }
 export function resetNcmLiked() {
   _ncmLikedSet = _ncmLikedPromise = null;
@@ -588,7 +535,7 @@ export async function toggleLikeDefault(song, onChange, sourceOverride) {
     if (token !== auth.token) return;
     if (platform === 'netease' && source === 'native') setNcmLiked(song.ncm_id, result.selected);
     setStatus(song.ncm_id, { liked: result.selected });
-    window.dispatchEvent(new CustomEvent('cm-likechange', { detail: { id: song.ncm_id, source } }));
+    window.dispatchEvent(new CustomEvent('cm-likechange', { detail: { id: song.ncm_id, source, liked: result.selected } }));
     toast(result.selected ? '已加入我喜欢' : '已移出我喜欢');
     onChange?.();
   } catch (error) { if (token === auth.token) toast(error.message); }
@@ -669,7 +616,7 @@ export function openLikeMenu(song, onChange) {
  * @param offset data-i 的起始下标——追加渲染时传已有条数，保证 data-i 始终是
  *               在**完整数组**里的绝对下标（点击行为依赖它）
  */
-export async function songListHTML(songs, { removable = false, offset = 0, likeSource: sourceOverride, cached = false, showLyric = false, readOnly = false, enqueue = false } = {}) {
+export async function songListHTML(songs, { removable = false, enqueue = false, offset = 0, likeSource: sourceOverride, cached = false, showLyric = false, showProvider = false, addQq = false, readOnly = false } = {}) {
   const st = readOnly ? [] : cached ? songs.map(s => getStatus(s.ncm_id)) : await fetchStatus(songs.map(s => s.ncm_id));
   const override = sourceOverride === 'ncm' ? 'native' : sourceOverride === 'local' ? 'aggregate' : undefined;
   const selected = auth.token && !cached && !readOnly ? await favoriteStates(songs,
@@ -686,6 +633,7 @@ export async function songListHTML(songs, { removable = false, offset = 0, likeS
         <div class="cm-song-name">${esc(s.name)}</div>
         <div class="cm-song-sub">
           <span>${esc(s.artists || '未知歌手')}${s.album ? ' · ' + esc(s.album) : ''}</span>
+          ${showProvider ? `<span class="cm-song-provider">${esc(trackProviderLabels[s.provider] || trackProviderLabels.netease)}</span>` : ''}
           ${s.pop ? `<span class="cm-pop" title="网易云热度"><span class="mi">local_fire_department</span>${s.pop}</span>` : ''}
           ${st[i]?.count ? `<span class="cm-like-n" title="网易云红心数"><span class="mi">favorite</span>${fmtCount(st[i].count)}</span>` : ''}
         </div>
@@ -693,12 +641,13 @@ export async function songListHTML(songs, { removable = false, offset = 0, likeS
           ? s.lyricContext.map(line => line.matched ? `<mark>${esc(line.txt)}</mark>` : `<span>${esc(line.txt)}</span>`).join('')
           : `<span>${esc(s.lyric || s.lyricMatch || '')}</span>`}</div>` : ''}
       </div>
-      ${s.mv || musicPlatform() === 'bilibili' ? `<button type="button" class="cm-song-mv" data-act="mv" data-i="${offset + i}" title="播放 MV" aria-label="播放 MV"><span class="material-icons-outlined" aria-hidden="true">smart_display</span></button>` : ''}
+      ${s.mv || (musicPlatform() === 'bilibili' && !isQqSong(s)) ? `<button type="button" class="cm-song-mv" data-act="mv" data-i="${offset + i}" title="播放 MV" aria-label="播放 MV"><span class="material-icons-outlined" aria-hidden="true">smart_display</span></button>` : ''}
       <span class="cm-song-dur">${fmtDur(s.duration)}</span>
       ${enqueue ? `<button type="button" class="cm-song-mv" data-act="queue" title="加入播放队列" aria-label="加入播放队列"><span class="material-icons-outlined" aria-hidden="true">queue</span></button>` : ''}
-      ${readOnly ? '' : `<span class="cm-song-like ${liked ? 'on' : ''}" data-act="like" data-i="${offset + i}" title="加入我喜欢">
-        <span class="material-icons-outlined">${liked ? 'favorite' : 'favorite_border'}</span>
-      </span>`}
+      ${readOnly ? '' : isQqSong(s) ? (addQq ? '<button type="button" class="cm-song-mv" data-act="add" title="加入流声歌单" aria-label="加入流声歌单"><span class="material-icons-outlined" aria-hidden="true">playlist_add</span></button>' : '') : `
+        <span class="cm-song-like ${liked ? 'on' : ''}" data-act="like" data-i="${offset + i}" title="加入我喜欢">
+          <span class="material-icons-outlined">${liked ? 'favorite' : 'favorite_border'}</span>
+        </span>`}
       ${removable ? `<span class="cm-song-more" data-act="remove" data-i="${offset + i}"><span class="material-icons-outlined">remove_circle_outline</span></span>` : ''}
     </div>`;
   }).join('') + `</div>`;
@@ -723,7 +672,8 @@ export async function renderSongList(el, songs, opts = {}) {
   }
   const slice = songs.slice(from);
   if (!slice.length) return [];
-  const htmlOptions = { removable: !!opts.onRemove, offset: from, likeSource: opts.likeSource, showLyric: !!opts.showLyric, readOnly: !!opts.readOnly, enqueue: !!opts.onQueue };
+  const htmlOptions = { removable: !!opts.onRemove, enqueue: !!opts.onQueue, offset: from, likeSource: opts.likeSource, showLyric: !!opts.showLyric,
+    showProvider: !!opts.showProvider, addQq: !!opts.onAddQq, readOnly: !!opts.readOnly };
   const token = auth.token, mode = settings.likeMode;
   const html = await songListHTML(slice, { ...htmlOptions, cached: !!opts.deferStatus });
 
@@ -756,6 +706,11 @@ export async function renderSongList(el, songs, opts = {}) {
         toggleLikeDefault(songs[i], opts.onLikeChange || (() => renderSongList(el, songs, opts)), opts.likeSource);
         return;
       }
+      if (act && act.dataset.act === 'add') {
+        e.stopPropagation();
+        opts.onAddQq?.(i);
+        return;
+      }
       if (act && act.dataset.act === 'remove') {
         e.stopPropagation();
         opts.onRemove && opts.onRemove(i);
@@ -781,7 +736,8 @@ export async function renderSongList(el, songs, opts = {}) {
       const updated = tmp.querySelectorAll('.cm-song');
       rows.forEach((row, i) => {
         if (!mounted.contains(row)) return;
-        row.querySelector('.cm-song-like').replaceWith(updated[i].querySelector('.cm-song-like'));
+        const like = updated[i].querySelector('.cm-song-like');
+        if (like) row.querySelector('.cm-song-like')?.replaceWith(like);
         row.querySelector('.cm-like-n')?.remove();
         const count = updated[i].querySelector('.cm-like-n');
         if (count) row.querySelector('.cm-song-sub').appendChild(count);
@@ -842,9 +798,13 @@ export function confirmDialog({ title, body = '', onOk }) {
 // transform 只是视觉溢出仍会被裁，改尺寸则不存在越界。
 export function decorHTML(user, size) {
   const id = user && user.avatarDecoration;
-  const url = id && api.decorUrl(id);
-  if (!url) return '';
+  if (!id) return '';
   const s = Math.round(size * decorScale(id) * 100) / 100;
+  // 按实际显示像素向上取固定档位：同一挂件在不同位置只生成少量缓存文件。
+  const bucket = s <= 32 ? 32 : s <= 48 ? 48 : s <= 64 ? 64
+    : s <= 96 ? 96 : s <= 128 ? 128 : s <= 192 ? 192 : 256;
+  const url = api.decorUrl(id, bucket);
+  if (!url) return '';
   return `<span class="cm-decor" style="width:${size}px;height:${size}px">`
     + `<img src="${esc(url)}" width="${s}" height="${s}" alt="" aria-hidden="true"></span>`;
 }

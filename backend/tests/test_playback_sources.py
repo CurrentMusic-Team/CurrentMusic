@@ -85,8 +85,8 @@ class PlaybackSourceTests(unittest.TestCase):
             self.assertEqual(requested, [])
 
     def test_auto_validates_each_candidate_in_quality_priority_order(self):
-        expected = ('dolby', 'vivid', 'jymaster', 'sky', 'jyeffect', 'hires',
-                    'lossless', 'exhigh', 'higher', 'standard')
+        expected = ('dolby', 'vivid', 'jymaster', 'hires', 'jyeffect', 'lossless',
+                    'exhigh', 'higher', 'standard')
         checked = []
 
         def upstream(path, q, *args, **kwargs):
@@ -112,7 +112,7 @@ class PlaybackSourceTests(unittest.TestCase):
             out = cm_server.resolve_play_url(1, real_ip=IP_A, supports_dolby=True, supports_vivid=True)
             self.assertEqual(out['level'], 'standard')
             match.assert_not_called()
-        self.assertEqual(checked, [('vivid', True), ('sky', False), ('jyeffect', False),
+        self.assertEqual(checked, [('vivid', True), ('jyeffect', False),
                                    ('lossless', False), ('exhigh', False), ('higher', False), ('standard', False)])
 
     def test_auto_refresh_falls_from_dolby_to_vivid_then_to_regular(self):
@@ -300,3 +300,35 @@ class PlaybackSourceTests(unittest.TestCase):
         with mock.patch.object(cm_ncm, 'song_url_match') as match:
             self.assertEqual(self.call('GET', '/ncm/song/url?id=1')[0], 401)
             match.assert_not_called()
+
+    def test_match_mode_none_and_only_isolate_official_from_matching(self):
+        token = self.token()
+        with mock.patch.object(cm_server, '_resolve_official_play_url', side_effect=cm_ncm.NcmError('no URL')) as official, \
+             mock.patch.object(cm_ncm, 'song_url_match', return_value=MATCHED) as match:
+            status, body = self.call('GET', '/ncm/song/url?id=1&match=0', token=token, ip=IP_A)
+            self.assertEqual((status, body['code']), (502, 'official_unavailable'))
+            official.assert_called_once()
+            match.assert_not_called()
+
+        with mock.patch.object(cm_server, '_resolve_official_play_url') as official, \
+             mock.patch.object(cm_ncm, 'song_url_match', return_value=MATCHED) as match:
+            status, body = self.call('GET', '/ncm/song/url?id=1&match=only', token=token, ip=IP_A)
+            self.assertEqual((status, body['level']), (200, 'matched'))
+            official.assert_not_called()
+            match.assert_called_once_with(1, real_ip=IP_A)
+
+        cm_db.cache_clear() if hasattr(cm_db, 'cache_clear') else None
+        with mock.patch.object(cm_server, '_resolve_official_play_url') as official, \
+             mock.patch.object(cm_ncm, 'song_url_match', side_effect=cm_ncm.NcmError('no match')):
+            status, body = self.call('GET', '/ncm/song/url?id=2&match=only', token=token, ip=IP_A)
+            self.assertEqual((status, body['code']), (502, 'playback_match_failed'))
+            official.assert_not_called()
+
+    def test_songs_status_reports_station_play_counts(self):
+        uid = cm_db.create_user('play-count-fixture', 'fixture-password', 'Play Counter')
+        cm_db.record_play(uid, 1901371647)
+        cm_db.record_play(uid, 1901371647)
+        with mock.patch.object(cm_server, '_ncm_like_counts', return_value={'1901371647': 100}):
+            status, body = self.call('GET', '/songs/status?ids=1901371647,186016')
+        self.assertEqual(status, 200)
+        self.assertEqual(body['playCounts'], {'1901371647': 2, '186016': 0})

@@ -25,8 +25,12 @@ automatically installed.
   Update the matching backend ranges when refreshing the allowlist. See [RealIP](../docs/realip.md).
 - Web/CDN caching: publish with `python3 tools/deploy-web.py --target data/app`.
   It creates content-addressed JS/CSS paths, retains previous bundles, and switches
-  the index last. Enable the optional `/app/` locations in the Nginx template;
-  mirrors must bypass HTML caching and respect `CDN-Cache-Control`.
+  the index last. Enable the optional `/app/` locations in the Nginx template.
+  HTML and non-fingerprinted assets should use `no-cache` (nginx returns 304 via
+  ETag/Last-Modified); only content-addressed bundles and API-doc `assets/` should
+  use `immutable`. Mirrors must bypass HTML caching and respect `CDN-Cache-Control`.
+  Fixed monitoring user agents may be answered with a tiny `no-store` health
+  response on `/` instead of the full landing page.
   Run `python3 tools/check-web-mirrors.py` after deployment to compare public
   mirror bundles with the local files. See [mirror troubleshooting](../docs/network-performance.md#镜像同步与回源排查).
 - `php/` — optional PHP front-controller entry for PHP-only hosts (Apache/nginx+FPM),
@@ -36,19 +40,32 @@ automatically installed.
   reads a small, sanitized snapshot from that database with the CurrentMusic
   backend offline as well as online. With the repository at `/srv/currentmusic`:
 
-  1. Create `/srv/currentmusic/data/status` and copy the three assets from
-     `gatus/status/` into it.
-  2. Install `gatus/currentmusic-status.{service,timer}` into
-     `/etc/systemd/system/`, adjust the paths if needed, then run
-     `systemctl daemon-reload`, `systemctl start currentmusic-status.service`
-     and `systemctl enable --now currentmusic-status.timer`.
+  1. Create `/srv/currentmusic/data/status`. Copy the three files from
+     `gatus/status/` and `app/src/main/assets/www/material-icons-outlined.woff2`
+     into it.
+  2. Install `gatus/currentmusic-status.{service,timer}` and
+     `gatus/currentmusic-status-notifications.service` into `/etc/systemd/system/`.
+     Set the paths and the same database environment used by the backend.
+     Configure the notification service with the existing `CM_SMTP_USER` and
+     `CM_SMTP_PASS` values from a protected environment file or service drop-in.
+     Start the backend once to initialize the schema, reload systemd, then
+     enable the notifications service and the status timer.
   3. Include `gatus/status.nginx.conf` in each public or emergency Nginx
      virtual host. Adjust the alias to the same destination and validate
      the Nginx configuration before reloading.
 
   The calendar displays 30 days. Days beyond Gatus's retained uptime
-  data display as missing. The exporter reads the v5 SQLite schema and
-  should be verified when upgrading Gatus.
+  data display as missing. The notifications service writes a sanitized
+  `status-editorial.json` in the CurrentMusic data directory. The Gatus
+  exporter reads that file to include published notices and progress in the
+  page and RSS, and does not need access to the account database.
+  The exporter reads the v5 Gatus SQLite schema and should be verified
+  when upgrading Gatus.
+
+  Status emails use the same SMTP sender and HTML layout as registration
+  messages. The notifications service sends at up to 24 recipients per
+  minute by default. Set `CM_STATUS_MAIL_PER_MINUTE` in its environment to tune
+  the rate for the sender's quota. Failed deliveries are retried from SQLite.
 
 ## First boot
 

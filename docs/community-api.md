@@ -4,7 +4,7 @@
 
 ## 主页横幅
 
-`GET /cm/auth/me`、`GET /cm/profile` 返回当前账号的 `bannerUrl`。`GET /cm/users/{id}/profile` 可匿名读取，横幅字段位于 `user` 对象。`bannerUrl` 为空串表示未设置。视频横幅同时返回 `bannerType: "video"`，图片横幅省略此字段。将非空路径接在当前 API 基地址（包含 `/cm`）后，例如 `https://music.20110208.xyz/cm/users/42/banner?v=...`。
+`GET /cm/auth/me`、`GET /cm/profile` 返回当前账号的 `bannerUrl`。`GET /cm/users/{id}/profile` 可匿名读取，横幅字段位于 `user` 对象；同时顶层返回多平台在听状态 `listening` 与兼容网易云 `current`（详见[多平台正在听歌状态与上报](listening-status-api.md)）。`bannerUrl` 为空串表示未设置。视频横幅同时返回 `bannerType: "video"`，图片横幅省略此字段。将非空路径接在当前 API 基地址（包含 `/cm`）后，例如 `https://music.20110208.xyz/cm/users/42/banner?v=...`。
 
 | 方法 | 路径 | 行为 |
 | --- | --- | --- |

@@ -1,19 +1,87 @@
-// 播放地址解析（阶段二）：三级回退，解决「地区受限 / 已下架」的曲目播放
-//
-//   1) 项目路由 /ncm/song/url —— 服务端按客户端能力并行探测音质，必要时匹配
-//   2) /song/url/match        —— 兼容旧服务端
-//   3) /song/url              —— 老接口，兜底
-//   4) /check/music           —— 都失败时判断「是版权不可播还是网络问题」，给出准确文案
+// 播放地址解析：当前源（含 OpenJOC / AV3A 软解）→ YouTube Music（ytmusic）→ 匹配音源（match=only / /song/url/match）→ 旧版兜底
 import { network, sourceIdentity } from './network.js';
-import { api } from './api.js';
+import { api, settings } from './api.js';
+import { importedServerAudio, resolveServerAudio } from './server-audio-source.js';
+import { hasQqSession, isQqSong, resolveQqSong } from './qqmusic.js';
 import { isKugouSong, resolveKugouSong } from './kugou.js';
 import { bilibiliMediaUrl, isBilibiliSong, resolveBilibiliSong } from './bilibili.js';
+import { supportsBinauralAudio } from './binaural-audio.js';
+import { av3aCapabilities, supportsAv3aAudio } from './av3a-audio.js';
+import { buildYtmusicQuery, pickMatchingTrack, preferredYtmusicFormat, resolveYtmusicFallback, ytmusicCapabilities } from './ytmusic.js';
 
-// EC-3 解码能力由当前浏览器报告。实际输出由系统和音频设备决定。
-function supportsDolby() {
+let prewarmed = false;
+export function prewarmFallbackCapabilities() {
+  if (prewarmed) return;
+  prewarmed = true;
+  ytmusicCapabilities().catch(() => null);
+}
+
+function createLinkedController(parentSignal, timeoutMs = 0) {
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timer = 0;
+  let onAbort = null;
+  if (ctl) {
+    if (parentSignal?.aborted) ctl.abort();
+    else if (parentSignal) {
+      onAbort = () => ctl.abort();
+      parentSignal.addEventListener('abort', onAbort, { once: true });
+    }
+    if (timeoutMs > 0) timer = setTimeout(() => ctl.abort(), timeoutMs);
+  }
+  const cleanup = () => {
+    if (timer) clearTimeout(timer);
+    if (parentSignal && onAbort) parentSignal.removeEventListener('abort', onAbort);
+  };
+  return { ctl, signal: ctl?.signal, cleanup };
+}
+
+function firstValidResult(factories, parentSignal) {
+  if (!factories.length || parentSignal?.aborted) return Promise.resolve(null);
+  const linked = createLinkedController(parentSignal, 0);
+  return new Promise((resolve, reject) => {
+    let remaining = factories.length;
+    let settled = false;
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      linked.ctl?.abort();
+      linked.cleanup();
+      fn(value);
+    };
+    const stepDone = () => {
+      remaining--;
+      if (!settled && remaining <= 0) finish(resolve, null);
+    };
+    for (const run of factories) {
+      Promise.resolve().then(() => run(linked.signal)).then(
+        res => {
+          if (res && res.url) finish(resolve, res);
+          else stepDone();
+        },
+        err => {
+          if (err && (err.status === 401 || err.noAutoNext)) finish(reject, err);
+          else stepDone();
+        },
+      );
+    }
+  });
+}
+
+const NCM_NUM_ID = /^[1-9]\d{0,17}$/;
+
+// EC-3 原生解码能力由当前浏览器报告；若不支持则在网页端启用 OpenJOC 软件双耳渲染。
+export function supportsNativeDolby() {
   if (typeof Audio === 'undefined') return false;
   const support = new Audio().canPlayType?.('audio/mp4; codecs="ec-3"');
   return support === 'probably' || support === 'maybe';
+}
+
+export function supportsOpenJocDolby() {
+  return settings.spatialWeb && supportsBinauralAudio();
+}
+
+export function supportsDolby() {
+  return supportsNativeDolby() || supportsOpenJocDolby();
 }
 
 /** 把上游三种不同的响应形状统一成 { url, type, level }。 */
@@ -27,24 +95,159 @@ function pickUrl(d) {
   return null;
 }
 
+function formatSongUrl(info, level, options = {}) {
+  const url = pickUrl(info);
+  if (!url) return null;
+  const resultLevel = (info && info.level) || level || 'auto';
+  const rawType = String(info?.type || '').toLowerCase();
+  const isDolbyContainer = !rawType || rawType === 'm4a' || rawType === 'mp4' || rawType === 'ec-3' || rawType === 'eac3' || rawType === 'dolby';
+  const openjoc = resultLevel === 'dolby' && isDolbyContainer && !info?.nativeAtmos && !supportsNativeDolby() && supportsOpenJocDolby();
+  const isAv3aContainer = !rawType || rawType === 'av3a' || rawType === 'm4a' || rawType === 'mp4';
+  const av3a = resultLevel === 'vivid' && isAv3aContainer && supportsAv3aAudio() && !!options.av3aReady;
+  const autoSpatial = level === 'auto' && ((resultLevel === 'dolby' && options.supportsDolby) ||
+    (resultLevel === 'vivid' && options.supportsVivid !== false)) ? resultLevel : '';
+  return Object.assign({}, info, {
+    url: info?.provider === 'bilibili' ? bilibiliMediaUrl(url) : url,
+    type: (info && info.type) || 'mp3',
+    level: resultLevel,
+    ...(openjoc ? { binaural: true, decoder: 'openjoc' } : {}),
+    ...(av3a ? { av3a: true, decoder: 'av3a', av3aAssets: options.av3aAssets } : {}),
+    autoSpatial,
+  });
+}
+
+export function pickMatchedNcmId(songs, meta) {
+  const picked = pickMatchingTrack(songs, meta, {
+    getId: s => s?.ncm_id != null ? String(s.ncm_id) : '',
+    getDuration: s => s?.duration,
+    idPattern: NCM_NUM_ID,
+  });
+  return picked ? Number(picked.ncm_id) : 0;
+}
+
+async function findNcmIdForMeta(meta, { signal, timeoutMs = 4000 } = {}) {
+  const query = buildYtmusicQuery(meta);
+  if (!query || signal?.aborted) return 0;
+  const linked = createLinkedController(signal, timeoutMs);
+  try {
+    const res = await api.search(query, 0, 5, 'song', { signal: linked.signal });
+    const songs = res?.songs || res?.result?.songs || [];
+    return pickMatchedNcmId(songs, meta);
+  } catch {
+    return 0;
+  } finally {
+    linked.cleanup();
+  }
+}
+
+async function resolveMatchedSource(ncmId, level, immerse, opts) {
+  if (!ncmId || opts?.signal?.aborted) return null;
+  const linked = createLinkedController(opts?.signal, opts?.timeoutMs || 12000);
+  let matchErr = null;
+  try {
+    try {
+      const options = { alts: true, ...opts, signal: linked.signal, match: 'only' };
+      const info = await api.songUrl(ncmId, level || 'auto', immerse, options);
+      const formatted = formatSongUrl(info, level || 'auto', options);
+      if (formatted) return formatted;
+    } catch (e) {
+      if (e.status === 401) throw e;
+      matchErr = e;
+    }
+
+    // 兼容未部署 match=only 的旧后端：主路径已返回 playback_match_failed 或已取消时跳过重复探测。
+    if (!linked.signal?.aborted && matchErr?.code !== 'playback_match_failed') {
+      try {
+        const d = await api.ncm('/song/url/match', { id: ncmId }, { signal: linked.signal });
+        const url = pickUrl(d);
+        if (url) return { url, type: 'mp3', level: 'unblock' };
+      } catch { /* 解灰服务不可用时继续兜底 */ }
+    }
+    return null;
+  } finally {
+    linked.cleanup();
+  }
+}
+
+async function resolveLegacyNetease(ncmId, signal) {
+  if (!ncmId || signal?.aborted) return null;
+  try {
+    const d = await api.ncm('/song/url', { id: ncmId, br: 320000 }, { signal });
+    const url = pickUrl(d);
+    const song = Array.isArray(d?.data) ? d.data[0] : d?.data || d;
+    if (url && !song?.freeTrialInfo) {
+      return { url, type: song?.type || 'mp3', level: 'legacy', size: song?.size, br: song?.br };
+    }
+  } catch { /* 忽略 */ }
+  return null;
+}
+
+async function resolveCrossPlatformFallback(meta, opts, { ncmId = 0, level = 'auto', immerse, includeLegacy = false } = {}) {
+  if (opts?.signal?.aborted) return null;
+  if (!opts?._fallbackNotified) {
+    if (opts) opts._fallbackNotified = true;
+    try { opts?.onFallback?.(); } catch { /* 忽略 */ }
+  }
+  const branches = [];
+  if (!opts?.skipYtmusic) {
+    branches.push(signal => resolveYtmusicFallback(meta, { timeoutMs: 9000, signal }));
+  }
+  branches.push(async signal => {
+    const targetNcmId = ncmId || await findNcmIdForMeta(meta, { signal, timeoutMs: 4000 });
+    if (!targetNcmId || signal?.aborted) return null;
+    return resolveMatchedSource(targetNcmId, level, immerse, { ...opts, signal, timeoutMs: 12000 });
+  });
+  if (includeLegacy && ncmId) {
+    branches.push(signal => resolveLegacyNetease(ncmId, signal));
+  }
+  return firstValidResult(branches, opts?.signal);
+}
+
 /**
  * 解析可播放地址。
  * @param {object} meta 歌曲对象（需 ncm_id）
  * @param {string} level 音质档（auto 时由服务端择优）
  * @param {string} [immerse] 仅 sky 生效：c51(5.1) / ste(环绕立体声)
  * @param {object} [opts] 透传给后端的开关：{ refresh:true 重拿地址、host: 指定 CDN 边缘 }
- *   常规请求固定带 alts（响应含 host/hosts 已验证可换边缘）——线路优选
- *   （player.js lineBest）靠它判断「锁定的最优线」对当前对象是否适用。
  * @returns {Promise<{url:string,type:string,level:string,host?:string,hosts?:string[]}>}
  */
 export async function resolveSongUrl(meta, level, immerse, opts) {
   if (isBilibiliSong(meta)) return resolveBilibiliSong(meta, level, opts);
-  if (isKugouSong(meta)) return resolveKugouSong(meta, level, opts?.supportsDolby ?? supportsDolby());
+  if (isKugouSong(meta)) {
+    try {
+      const serverSource = network.provider === 'server' ? importedServerAudio() : null;
+      if (serverSource?.selected && serverSource.platforms?.includes('kugou')) {
+        const raw = await resolveServerAudio(meta.kugou_id, level, {
+          platform: 'kugou',
+          refresh: !!opts?.refresh,
+        });
+        return formatSongUrl(raw, level) || raw;
+      }
+      return await resolveKugouSong(meta, level, opts?.supportsDolby ?? supportsDolby());
+    } catch (e) {
+      if (e.status === 401 || e.code === 'account_access_restricted' || opts?.noFallback) throw e;
+      const fallback = await resolveCrossPlatformFallback(meta, opts);
+      if (fallback) return fallback;
+      e.noAutoNext = true;
+      throw e;
+    }
+  }
+  if (isQqSong(meta)) {
+    try {
+      return await resolveQqSong(meta, level);
+    } catch (e) {
+      if (!hasQqSession() || e.status === 401 || e.code === 'account_access_restricted' || opts?.noFallback) throw e;
+      const fallback = await resolveCrossPlatformFallback(meta, opts);
+      if (fallback) return fallback;
+      e.noAutoNext = true;
+      throw e;
+    }
+  }
   const identity = sourceIdentity();
   let info;
   try { info = await resolveProviderUrl(meta, level, immerse, opts); }
   catch (e) {
-    if (/Key/.test(e.message || '') || identity !== sourceIdentity()) e.noAutoNext = true;
+    if (network.provider === 'server' || /Key/.test(e.message || '') || identity !== sourceIdentity()) e.noAutoNext = true;
     throw e;
   }
   if (identity !== sourceIdentity()) throw Object.assign(new Error('音源设置已改变，请重新播放'), { noAutoNext: true });
@@ -53,21 +256,77 @@ export async function resolveSongUrl(meta, level, immerse, opts) {
 
 async function resolveProviderUrl(meta, level, immerse, opts, provider = network.provider) {
   if (!meta || !meta.ncm_id) throw new Error('缺少歌曲信息');
+  if (provider === 'server') {
+    const serverOpts = { ...opts, supportsDolby: level === 'auto' && opts?.supportsDolby === true && supportsDolby() };
+    if (level === 'auto') {
+      if (serverOpts.supportsVivid === true) {
+        const caps = supportsAv3aAudio() ? await av3aCapabilities() : null;
+        if (!caps?.enabled) serverOpts.supportsVivid = false;
+        else { serverOpts.av3aReady = true; serverOpts.av3aAssets = caps.assets; }
+      } else {
+        serverOpts.supportsVivid = false;
+      }
+    } else if (level === 'dolby') {
+      if (!supportsDolby()) throw new Error('当前环境暂不支持杜比全景声解码');
+    } else if (level === 'vivid') {
+      const caps = supportsAv3aAudio() ? await av3aCapabilities() : null;
+      if (caps?.enabled) {
+        serverOpts.av3aReady = true;
+        serverOpts.av3aAssets = caps.assets;
+      } else {
+        throw new Error('当前环境暂不支持臻音全景声软件解码');
+      }
+    }
+    try {
+      const raw = await resolveServerAudio(meta.ncm_id, level, serverOpts);
+      return formatSongUrl(raw, level, serverOpts) || raw;
+    } catch (err) {
+      const serverSource = importedServerAudio();
+      if (
+        !opts?.noFallback &&
+        !opts?.skipYtmusic &&
+        err?.status !== 401 &&
+        err?.code !== 'account_access_restricted' &&
+        serverSource?.selected &&
+        serverSource.platforms?.includes('ytmusic') &&
+        meta?.name
+      ) {
+        try {
+          const fallback = await resolveServerAudio('', 'auto', {
+            platform: 'ytmusic',
+            title: meta.name,
+            artist: meta.artists || '',
+            durationMs: Number(meta.duration) || 0,
+            format: preferredYtmusicFormat(),
+          });
+          if (fallback?.url) return { ...fallback, fallback: true };
+        } catch { /* fall through to primary error */ }
+      }
+      throw err;
+    }
+  }
   if (provider === 'leiz') {
     const key = network.key;
     if (!key) throw new Error('请先填写 LeiZ API Key');
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
     try {
-      const q = new URLSearchParams({ id: meta.ncm_id, level: level === 'auto' ? 'jymaster' : (level || 'exhigh') });
-      const r = await fetch('https://api.bileizhen.top/api/netease?' + q,
-        { headers: { 'x-api-key': key, Accept: 'application/json' }, credentials: 'omit', redirect: 'error', signal: ctl.signal });
-      if (!r.ok) throw Error(r.status === 401 || r.status === 403 ? 'LeiZ API Key 无效或无权限' : 'LeiZ 请求失败（HTTP ' + r.status + '）');
-      const d = await r.json();
-      if (d.success !== true || !d.data || !d.data.url) throw Error('LeiZ 未提供可用音源');
-      const url = new URL(d.data.url);
-      if (url.protocol !== 'https:' || url.username || url.password) throw Error('音源未提供安全 HTTPS 地址');
-      return { ...d.data, url: url.href, provider };
-    } finally { clearTimeout(timer); }
+      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
+      try {
+        const q = new URLSearchParams({ id: meta.ncm_id, level: level === 'auto' ? 'jymaster' : (level || 'exhigh') });
+        const r = await fetch('https://api.bileizhen.top/api/netease?' + q,
+          { headers: { 'x-api-key': key, Accept: 'application/json' }, credentials: 'omit', redirect: 'error', signal: ctl.signal });
+        if (!r.ok) throw Error(r.status === 401 || r.status === 403 ? 'LeiZ API Key 无效或无权限' : 'LeiZ 请求失败（HTTP ' + r.status + '）');
+        const d = await r.json();
+        if (d.success !== true || !d.data || !d.data.url) throw Error('LeiZ 未提供可用音源');
+        const url = new URL(d.data.url);
+        if (url.protocol !== 'https:' || url.username || url.password) throw Error('音源未提供安全 HTTPS 地址');
+        return { ...d.data, url: url.href, provider };
+      } finally { clearTimeout(timer); }
+    } catch (e) {
+      if (/Key/.test(e.message || '') || opts?.noFallback) throw e;
+      const fallback = await resolveCrossPlatformFallback(meta, opts, { ncmId: meta.ncm_id });
+      if (fallback) return fallback;
+      throw e;
+    }
   }
   return resolveCurrentMusicUrl(meta, level, immerse, opts);
 }
@@ -77,53 +336,58 @@ async function resolveCurrentMusicUrl(meta, level, immerse, opts) {
   const id = meta.ncm_id;
   let lastErr = null;
 
-  // 1) 主路径：服务端 SVIP 档位择优
+  // 1) 主路径：服务端官方档位择优（match=0 仅查官方，失败后再进入 ytmusic -> 匹配音源）
   try {
-    // immerse 必须一起传：音效「沉浸环绕声·环绕」就是 sky + immerseType=ste，
-    // 漏传会静默降级成默认的 c51(5.1) 流。
-    const options = { alts: true, allowBilibili: true, ...opts };
-    if (level === 'auto' && options.supportsDolby === undefined) options.supportsDolby = supportsDolby();
+    const options = { alts: true, allowBilibili: true, match: '0', ...opts };
+    if (level === 'auto') {
+      options.supportsDolby = opts?.supportsDolby === true && supportsDolby();
+      if (opts?.supportsVivid === true) {
+        const caps = supportsAv3aAudio() ? await av3aCapabilities() : null;
+        if (caps?.enabled) {
+          options.av3aReady = true;
+          options.av3aAssets = caps.assets;
+        } else {
+          options.supportsVivid = false;
+        }
+      } else {
+        options.supportsVivid = false;
+      }
+    } else if (level === 'dolby') {
+      if (!supportsDolby()) throw new Error('当前环境暂不支持杜比全景声解码');
+    } else if (level === 'vivid') {
+      const caps = supportsAv3aAudio() ? await av3aCapabilities() : null;
+      if (caps?.enabled) {
+        options.av3aReady = true;
+        options.av3aAssets = caps.assets;
+      } else {
+        throw new Error('当前环境暂不支持臻音全景声软件解码');
+      }
+    }
     const info = await api.songUrl(id, level, immerse, options);
-    const url = pickUrl(info);
-    // 透传上游字段：sr/bits/ch（文件头解析出的真实规格，客户端据此提示高解析度档位）、
-    // br/size/md5（展示与缓存判断）、host（卡顿上报要指名是哪条 CDN 线）——
-    // 曾经只挑 url/type/level，导致规格信息丢失。
-    const autoSpatial = level === 'auto' && ((info?.level === 'dolby' && options.supportsDolby) ||
-      (info?.level === 'vivid' && options.supportsVivid !== false)) ? info.level : '';
-    if (url) return Object.assign({}, info, {
-      url: info?.provider === 'bilibili' ? bilibiliMediaUrl(url) : url, type: (info && info.type) || 'mp3', level: (info && info.level) || level || 'auto',
-      autoSpatial,
-    });
+    const formatted = formatSongUrl(info, level, options);
+    if (formatted) return formatted;
     lastErr = new Error('该音质档位无可用地址');
   } catch (e) {
     if (e.status === 401) throw e;
     lastErr = e;
   }
 
-  // 2) 旧服务端兼容：主路径已尝试匹配时，跳过这次耗时的重复请求。
-  if (lastErr?.code !== 'playback_match_failed') {
-    try {
-      const d = await api.ncm('/song/url/match', { id });
-      const url = pickUrl(d);
-      if (url) return { url, type: 'mp3', level: 'unblock' };
-    } catch { /* 解灰服务不可用时继续兜底 */ }
+  if (opts?.noFallback) {
+    throw new Error(lastErr && lastErr.message ? lastErr.message : '该音质档位无可用地址');
   }
 
-  // 3) 老接口兜底
-  try {
-    const d = await api.ncm('/song/url', { id, br: 320000 });
-    const url = pickUrl(d);
-    const song = Array.isArray(d?.data) ? d.data[0] : d?.data || d;
-    if (url && !song?.freeTrialInfo) return { url, type: song?.type || 'mp3', level: 'legacy',
-      size: song?.size, br: song?.br };
-  } catch { /* 继续 */ }
+  // 2) 跨平台并行竞速回退：YouTube Music ∥ 匹配音源 ∥ 老接口兜底（首达即胜出，中止其余分支）
+  const fallback = await resolveCrossPlatformFallback(meta, opts, { ncmId: id, level, immerse, includeLegacy: true });
+  if (fallback) return fallback;
 
-  // 4) 明确失败原因：能区分「版权不可播」与「网络/上游异常」
-  try {
-    const c = await api.ncm('/check/music', { id });
-    if (c && c.success === false) throw new Error('该歌曲当前不可播放（版权或地区限制）');
-  } catch (e) {
-    if (e && /不可播放/.test(e.message || '')) throw e;
+  // 3) 明确失败原因：能区分「版权不可播」与「网络/上游异常」
+  if (!opts?.signal?.aborted) {
+    try {
+      const c = await api.ncm('/check/music', { id }, { signal: opts?.signal });
+      if (c && c.success === false) throw new Error('该歌曲当前不可播放（版权或地区限制）');
+    } catch (e) {
+      if (e && /不可播放/.test(e.message || '')) throw e;
+    }
   }
 
   throw new Error(lastErr && lastErr.message ? lastErr.message : '无法获取播放地址');

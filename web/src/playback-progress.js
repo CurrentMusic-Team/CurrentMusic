@@ -1,4 +1,4 @@
-import { coverColors, fmtDur } from './ui.js';
+import { coverColors, fmtDur, getColorSchemeKey } from './ui.js';
 import { api, settings } from './api.js';
 
 const clamp = value => Math.max(0, Math.min(100, Number(value) || 0));
@@ -122,9 +122,18 @@ function createProgress(root, player, full, current, remaining) {
     const pic = meta?.pic || '';
     if (cover !== pic) {
       cover = pic;
-      coverColors(pic, { fallback: false }).then(colors => {
-        if (active && cover === pic) root.style.setProperty('--pl-seek-color', colors?.primary || '');
-      });
+      if (!full) {
+        root.style.removeProperty('--pl-seek-color');
+      } else {
+        coverColors(pic, { fallback: false }).then(colors => {
+          if (!active || cover !== pic) return;
+          if (getColorSchemeKey() === 'dynamic' && colors?.primary) {
+            root.style.setProperty('--pl-seek-color', colors.primary);
+          } else {
+            root.style.removeProperty('--pl-seek-color');
+          }
+        });
+      }
     }
     if (chorusId !== id || chorusBase !== settings.base) {
       chorusId = id;

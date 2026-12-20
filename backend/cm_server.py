@@ -18,6 +18,7 @@ from base64 import b64decode, b64encode
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeout
+from email.utils import formatdate, mktime_tz, parsedate_tz
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
@@ -28,6 +29,8 @@ import cm_passkeys
 import cm_db
 import cm_currenttv
 import cm_bilibili
+import cm_spatial
+import cm_ytmusic
 import cm_decor
 import cm_feedback
 import cm_feedback_diagnostics
@@ -38,6 +41,7 @@ import cm_lx
 import cm_lddc
 import cm_levels
 import cm_mail
+import cm_status_mail
 import cm_music_service
 import cm_kugou
 import cm_kugou_catalog
@@ -64,6 +68,8 @@ import cm_social
 import cm_region
 import cm_lines
 import cm_usage
+import cm_permissions
+import cm_status_events
 import cm_x_releases
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -84,10 +90,18 @@ BANNER_MAX_BYTES = 1024 * 1024
 # dolby/vivid：音效变体（API 文档 /song/url/v1）。实测本账号 dolby 会被上游
 # 降级为 jyeffect（需设备支持），vivid 偶发返回错误页——由 url_is_audio 拦截后走阶梯降档。
 VALID_LEVELS = ("standard", "exhigh", "lossless", "hires", "sky", "jyeffect", "jymaster", "dolby", "vivid")
-AUDIO_SOURCE_CATALOG = {
-    "version": 1,
-    "sources": [{"id": "currentmusic-engine", "name": "流声引擎", "platforms": ["netease"]}],
-}
+
+
+def _audio_source_catalog():
+    platforms = ["netease"]
+    if cm_kugou.playback_enabled():
+        platforms.append("kugou")
+    if cm_ytmusic.playback_enabled():
+        platforms.append("ytmusic")
+    return {
+        "version": 1,
+        "sources": [{"id": "currentmusic-engine", "name": "流声引擎", "platforms": platforms}],
+    }
 
 
 # 私人漫游模式/场景（与 CurrentMusicX v1.1.18 的目录保持一致）。
@@ -820,7 +834,7 @@ def best_level(ncm_id, real_ip=None, max_br=0, supports_dolby=False, cn_ip=False
     ip_ident = "cn" if cn_ip else (real_ip or "")
     ip_key = hashlib.sha256(ip_ident.encode()).hexdigest()[:16]
     capability = _audio_capability_key("dolby" in tiers, "vivid" in tiers)
-    key = f"blevel-ip:v3:{int(ncm_id)}:{max_br}:{ip_key}:{immerse or ''}{capability}"
+    key = f"blevel-ip:v4:{int(ncm_id)}:{max_br}:{ip_key}:{immerse or ''}{capability}"
 
     def fetch(level):
         return _probe_one(ncm_id, level, real_ip, cn_ip, immerse)
@@ -835,19 +849,22 @@ def best_level(ncm_id, real_ip=None, max_br=0, supports_dolby=False, cn_ip=False
 
         candidates = tuple(level for level in tiers if level != cached)
         started = time.monotonic()
-        with ThreadPoolExecutor(max_workers=max(1, len(candidates))) as executor:
-            results = list(executor.map(fetch, candidates))
-        level_ms = int((time.monotonic() - started) * 1000)
-
-        for level, result in zip(candidates, results):
-            out = _verify_auto_audio(ncm_id, level, result)
-            if out is None:
-                continue
-            ttl = PLAY_URL_TTL if capability or cached else 7 * 86400
-            cm_db.cache_set(key, json.dumps(level), ttl)
-            if level_ms >= 2000:
-                log.warning("档位探测偏慢 song=%s 取址=%dms 档位=%s", ncm_id, level_ms, level)
-            return level, out
+        ex = ThreadPoolExecutor(max_workers=max(1, len(candidates)))
+        try:
+            futures = [(level, ex.submit(fetch, level)) for level in candidates]
+            for level, fut in futures:
+                result = fut.result()
+                out = _verify_auto_audio(ncm_id, level, result)
+                if out is None:
+                    continue
+                level_ms = int((time.monotonic() - started) * 1000)
+                ttl = PLAY_URL_TTL if capability or cached else 7 * 86400
+                cm_db.cache_set(key, json.dumps(level), ttl)
+                if level_ms >= 2000:
+                    log.warning("档位探测偏慢 song=%s 取址=%dms 档位=%s", ncm_id, level_ms, level)
+                return level, out
+        finally:
+            ex.shutdown(wait=False, cancel_futures=True)
         raise cm_ncm.NcmError("该歌曲不可播放（版权/地区限制）")
 
     return _resolve_flight.do(key, select)
@@ -921,9 +938,13 @@ class PlaybackMatchError(cm_ncm.NcmError):
     """官方和匹配音源均未解析成功。"""
 
 
+class OfficialPlaybackError(cm_ncm.NcmError):
+    """仅请求官方音源时未解析成功。"""
+
+
 def resolve_play_url(ncm_id, level="auto", immerse=None, real_ip=None,
                      max_br=0, refresh=False, alts=False, want_host="", supports_dolby=False,
-                     cn_ip=False, *, supports_vivid=True):
+                     cn_ip=False, *, supports_vivid=True, match_mode="auto"):
     """官方音源优先；失败后仅下发经过严格音频校验的灰色曲目匹配结果。
 
     ``cn_ip`` 只在**落雪直链**路径启用：官方取址改走上游 randomCNIP（固定国内 IP），
@@ -938,12 +959,14 @@ def resolve_play_url(ncm_id, level="auto", immerse=None, real_ip=None,
     supports_vivid = supports_vivid and spatial_allowed
     capability = _audio_capability_key(supports_dolby, supports_vivid)
     key = f"smatch:v2:{ncm_id}:{ip_key}:{source}{capability}"
-    try:
-        return _resolve_official_play_url(ncm_id, level, immerse, real_ip, max_br, refresh, alts, want_host,
-                                          supports_dolby=supports_dolby, cn_ip=cn_ip,
-                                          supports_vivid=supports_vivid)
-    except cm_ncm.NcmError:
-        pass
+    if match_mode != "only":
+        try:
+            return _resolve_official_play_url(ncm_id, level, immerse, real_ip, max_br, refresh, alts, want_host,
+                                              supports_dolby=supports_dolby, cn_ip=cn_ip,
+                                              supports_vivid=supports_vivid)
+        except cm_ncm.NcmError as exc:
+            if match_mode == "none":
+                raise OfficialPlaybackError(str(exc) or "官方音源暂不可用") from None
     cached = None if refresh else cm_db.cache_get(key)
     if cached:
         out = json.loads(cached)
@@ -959,7 +982,7 @@ def resolve_play_url(ncm_id, level="auto", immerse=None, real_ip=None,
             return result
 
         try:
-            out = dict(_resolve_flight.do(key, match, timeout=24.0))
+            out = dict(_resolve_flight.do(key, match, timeout=14.0))
         except cm_ncm.NcmError as error:
             reason, attempts = cm_ncm.match_failure_codes(error)
             log.warning("匹配音源失败 song=%s level=%s officialMs=%d matchMs=%d reason=%s attempts=%s",
@@ -998,7 +1021,7 @@ def _resolve_official_play_url(ncm_id, level="auto", immerse=None, real_ip=None,
     ip_ident = "cn" if cn_ip else (real_ip or "")
     if auto:
         capability = _audio_capability_key(supports_dolby, supports_vivid)
-        rt_key = f"surl:auto:v4:{ncm_id}:{immerse or ''}:{max_br}:{ip_ident}{capability}"
+        rt_key = f"surl:auto:v5:{ncm_id}:{immerse or ''}:{max_br}:{ip_ident}{capability}"
         req_key = rt_key
     else:
         req_key = f"surl_req:{ncm_id}:{level}:{immerse or ''}:{max_br}:{ip_ident}"
@@ -1303,9 +1326,9 @@ def jresp(handler, code, obj, cache_control=None, extra_headers=None):
         cache_control = "no-store"
     if path == "/audio-sources" or path.startswith("/audio-sources/"):
         cache_control = "no-store"
-    if path.startswith(("/music-service/", "/kugou/")) or path == "/passport/token":
+    if path.startswith(("/music-service/", "/kugou/", "/ytmusic/")) or path == "/passport/token":
         cache_control = "no-store"
-    if path.rstrip("/") == "/feedback" or path.startswith(("/feedback/", "/admin/feedback/")):
+    if path.rstrip("/") == "/feedback" or path.startswith(("/feedback/", "/admin/")):
         cache_control = "no-store"
     if path.startswith(("/social/", "/admin/social/")):
         cache_control = "private, no-store"
@@ -1322,12 +1345,12 @@ def jresp(handler, code, obj, cache_control=None, extra_headers=None):
     handler.wfile.write(body)
 
 
-def hresp(handler, code, html):
+def hresp(handler, code, html, cache_control="no-cache"):
     """HTML 响应（通行证文档页等；不缓存，避免发版后仍看到旧文档）。"""
     body = html.encode("utf-8")
     handler.send_response(code)
     handler.send_header("Content-Type", "text/html; charset=utf-8")
-    handler.send_header("Cache-Control", "no-cache")
+    handler.send_header("Cache-Control", cache_control)
     handler.send_header("Content-Length", str(len(body)))
     handler.end_headers()
     handler.wfile.write(body)
@@ -1343,15 +1366,60 @@ def docs_redirect(handler, section):
     handler.end_headers()
 
 
-def serve_file(handler, fp, content_type, download_name=None, cache="public, max-age=3600"):
+def serve_file(handler, fp, content_type, download_name=None,
+               cache="public, max-age=3600", cdn_cache=None):
     """流式分发本地文件，带 Range 支持（安装包共用）。
 
     为什么要 Range：安卓系统下载器与浏览器在断网、切后台后会带 `Range` 续传，
     不支持时只能整包重下（40MB）；另外部分下载工具会先探测 `Accept-Ranges`。
+
+    为什么要 ETag：`latest` 这类稳定入口必须保持 no-cache，但重复请求若只能
+    整包回源，CDN/镜像就永远学不到“文件没变”。ETag/Last-Modified 让条件请求
+    直接得到 304；版本化 APK 则配合长缓存，避免每次更新都把整包算进源站出站。
     """
-    size = os.path.getsize(fp)
+    st = os.stat(fp)
+    size = st.st_size
+    etag = f'"{size:x}-{st.st_mtime_ns:x}"'
+    last_modified = formatdate(st.st_mtime, usegmt=True)
+
+    def _not_modified():
+        handler.send_response(304)
+        handler.send_header("ETag", etag)
+        handler.send_header("Last-Modified", last_modified)
+        handler.send_header("Cache-Control", cache)
+        if cdn_cache:
+            handler.send_header("CDN-Cache-Control", cdn_cache)
+        handler.send_header("Access-Control-Allow-Origin", "*")
+        handler.end_headers()
+
+    inm = (handler.headers.get("If-None-Match") or "").strip()
+    if inm:
+        tags = {x.strip() for x in inm.split(",")}
+        if inm == "*" or etag in tags:
+            return _not_modified()
+    else:
+        ims = (handler.headers.get("If-Modified-Since") or "").strip()
+        if ims:
+            try:
+                if int(st.st_mtime) <= int(mktime_tz(parsedate_tz(ims))):
+                    return _not_modified()
+            except (TypeError, ValueError, OverflowError):
+                pass
+
     start, end = 0, size - 1
     rng = handler.headers.get("Range") or ""
+    # If-Range：文件已变化时忽略 Range，回整包 200；否则断点续传可能拼出坏包。
+    if rng:
+        ir = (handler.headers.get("If-Range") or "").strip()
+        if ir:
+            try:
+                if ir.startswith(('"', "W/")):
+                    if ir != etag:
+                        rng = ""
+                elif int(st.st_mtime) > int(mktime_tz(parsedate_tz(ir))):
+                    rng = ""
+            except (TypeError, ValueError, OverflowError):
+                rng = ""
     mr = re.match(r"bytes=(\d*)-(\d*)", rng)
     if mr:
         if not mr.group(1) and mr.group(2):
@@ -1376,6 +1444,10 @@ def serve_file(handler, fp, content_type, download_name=None, cache="public, max
         handler.send_header("Content-Range", f"bytes {start}-{end}/{size}")
     handler.send_header("Content-Length", str(length))
     handler.send_header("Cache-Control", cache)
+    if cdn_cache:
+        handler.send_header("CDN-Cache-Control", cdn_cache)
+    handler.send_header("ETag", etag)
+    handler.send_header("Last-Modified", last_modified)
     handler.end_headers()
     with open(fp, "rb") as f:
         f.seek(start)
@@ -1401,55 +1473,78 @@ class ApiError(Exception):
         self.code, self.msg = code, msg
 
 
-def require_admin(handler):
-    """要求管理员或超级管理员（面板/公告管理用）。站长隐含超管+管理员，一并放行。"""
-    u = require_user(handler)
-    if not (u.get("is_admin") or u.get("is_super") or u.get("is_owner")):
-        raise ApiError(403, "需要管理员权限")
-    return u
+role_rank = cm_permissions.role_rank
 
 
-# 站内角色等级：站长(2) > 超管(1) > 管理员(0)。用于「不能对更高角色动手」的越权保护。
-def role_rank(u):
-    if not u:
-        return -1
-    if u.get("is_owner"):
-        return 2
-    if u.get("is_super"):
-        return 1
-    if u.get("is_admin"):
-        return 0
-    return -1
+def _session_identity(handler, token):
+    cached = getattr(handler, "_auth_identity", None)
+    if cached and cached[0] == token:
+        return cached[1]
+    user = cm_db.user_by_token(token)
+    handler._auth_identity = token, user
+    return user
+
+
+def _permitted(handler, user, permission):
+    values = None
+    if user and role_rank(user) < 1 and (role_rank(user) == 0 or permission in cm_permissions.ACCESS):
+        cached = getattr(handler, "_permission_values", None)
+        if not cached or cached[0] != user["id"]:
+            cached = handler._permission_values = user["id"], cm_permissions.overrides(user["id"])
+        values = cached[1]
+    return cm_permissions.allowed(user, permission, values)
+
+
+def _check_access(handler, user):
+    permission = getattr(handler, "_access_permission", None)
+    required = (permission, "access.playback") if permission == "access.rooms" else (permission,)
+    for key in required:
+        if key and not _permitted(handler, user, key):
+            raise ApiError(403, "当前账号的这项服务访问权限已被限制")
 
 
 def optional_user(handler):
-    """未登录返回 None（不抛 401）；帖子流游客可看，登录则附带互动状态。"""
+    """帖子等公开资源允许游客查看，登录后按账号权限返回。"""
     auth = handler.headers.get("Authorization", "")
-    token = auth[7:].strip() if auth.startswith("Bearer ") else ""
-    if not token:
+    if not auth.startswith("Bearer ") or not auth[7:].strip():
         return None
-    u = cm_db.user_by_token(token)
-    return u if u and not u.get("disabled") else None
+    u = _session_identity(handler, auth[7:].strip())
+    if u:
+        _check_access(handler, u)
+    return u
 
 
 def require_user(handler, *, allow_query=True):
     auth = handler.headers.get("Authorization", "")
     token = auth[7:].strip() if auth.startswith("Bearer ") else ""
     if not token and allow_query:
-        # SSE(EventSource) / 长轮询无法携带自定义请求头 → 允许从查询参数取 token
-        try:
-            token = (parse_qs(urlparse(handler.path).query).get("token") or [""])[0].strip()
-        except Exception:  # noqa: BLE001
-            token = ""
+        # SSE(EventSource) / 长轮询无法携带自定义请求头。
+        token = (parse_qs(urlparse(handler.path).query).get("token") or [""])[0].strip()
     if not token:
         raise ApiError(401, "未登录")
-    u = cm_db.user_by_token(token)
+    u = _session_identity(handler, token)
     if not u:
         raise ApiError(401, "登录已失效，请重新登录（会话可能已退出或被下线）")
+    _check_access(handler, u)
     u["_token"] = token
-    # v1.28.38：顺带刷新 IP 属地（内部已节流 + 异步，异常静默，绝不影响鉴权）
     cm_region.note(u["id"], cm_ncm_gateway.client_ip(handler))
     return u
+
+
+def require_admin(handler, permission=None, *, allow_query=True):
+    u = require_user(handler) if allow_query else require_user(handler, allow_query=False)
+    if role_rank(u) < 0:
+        raise ApiError(403, "需要管理员权限")
+    if permission and not _permitted(handler, u, permission):
+        raise ApiError(403, "当前账号没有这项管理权限")
+    return u
+
+
+def _policy_call(operation, *args):
+    try:
+        return operation(*args)
+    except cm_permissions.Error as exc:
+        raise ApiError(exc.status, str(exc)) from exc
 
 
 def require_music_user(handler, *, allow_query=True):
@@ -1463,6 +1558,7 @@ def require_music_user(handler, *, allow_query=True):
         raw = auth[7:].strip()
         u = cm_db.lx_shared_token_user(raw) or cm_db.lx_token_user(raw)
         if u is not None:
+            _check_access(handler, u)
             cm_region.note(u["id"], cm_ncm_gateway.client_ip(handler))
             return u
     return require_user(handler, allow_query=allow_query)
@@ -1650,8 +1746,11 @@ def _room_event_feed(handler, user, room_id, since, wait, sse):
             now = time.monotonic()
             touch = now >= next_heartbeat
             terminal = None
-            if touch and not cm_db.user_by_token(user["_token"]):
-                terminal = "session"
+            if touch:
+                member_user = cm_db.user_by_token(user["_token"])
+                if not (cm_permissions.allowed(member_user, "access.rooms")
+                        and cm_permissions.allowed(member_user, "access.playback")):
+                    terminal = "session"
             with cm_rooms.transaction(write=touch and not terminal) as conn:
                 room = cm_rooms.room_by_ident(conn, str(room_id))
                 # 仅按稳定 ID 校验，避免已删除房间的 ID 被当成别的房间号。
@@ -1703,13 +1802,6 @@ def me_username(handler):
     except Exception:  # noqa: BLE001
         return "?"
 
-
-def require_admin(handler):
-    """管理员校验：会话有效 且 users.is_admin=1。"""
-    u = require_user(handler)
-    if not u.get("is_admin"):
-        raise ApiError(403, "需要管理员权限")
-    return u
 
 
 def device_label(handler, body=None):
@@ -2090,10 +2182,21 @@ def _ncm_forward(handler, method, path, q, body):
                      sorted(k for k in q if k != "confirm"))
 
     params = _comment_write_params(upstream, q) if comment_write else cm_ncm_gateway.normalize_params(
-        path, q, "POST" if tier == cm_ncm_registry.T2 else method)
+        path, q, "POST" if tier == cm_ncm_registry.T2 else method,
+        # T0 公共只读的 timestamp 是客户端缓存破坏参数，不应参与上游/服务端缓存键。
+        drop_timestamp=(method == "GET" and tier == cm_ncm_registry.T0),
+    )
+    # 搜索与音源都受用户网络位置影响；先注入可信 IP，再计算隔离缓存键。
     if cm_ncm_gateway.is_search_path(upstream) or cm_ncm_gateway.is_media_url_path(upstream):
         params["realIP"] = cm_ncm_gateway.client_ip(handler)
-    client_cache = "private, no-store" if tier != cm_ncm_registry.T0 else None
+    # 公共只读 GET 允许浏览器缓存 5 分钟（private：按用户隔离，CDN 不共享）。
+    # 媒体直链有有效期且 refresh=1 要求实时换线，不能套这个缓存。
+    client_cache = None
+    if tier != cm_ncm_registry.T0:
+        client_cache = "private, no-store"
+    if (method == "GET" and tier == cm_ncm_registry.T0 and ttl > 0
+            and not cm_ncm_gateway.is_media_url_path(upstream)):
+        client_cache = f"private, max-age={min(int(ttl), 300)}"
     ck = None
     if ttl > 0 and method == "GET" and tier == cm_ncm_registry.T0:
         ck = cm_ncm_gateway.cache_key(upstream, params)
@@ -2323,7 +2426,17 @@ def respond_play_url(handler, q, *, cn_ip=False, uid=0):
         level = "lossless"
     supports_dolby = _truthy(q.get('supportsDolby', '0'))
     max_br = q.get('maxBr') or q.get('maxbr') or 0
-    if (uid and not cn_ip and level == 'auto' and supports_dolby and not cm_stream.quantize_max_br(max_br)
+    match_param = (q.get("match") or "").strip().lower()
+    if cn_ip:
+        match_mode = "auto"
+    elif match_param in ("0", "false", "none", "off"):
+        match_mode = "none"
+    elif match_param == "only":
+        match_mode = "only"
+    else:
+        match_mode = "auto"
+    if (match_mode != "only" and uid and not cn_ip and level == 'auto' and supports_dolby
+            and not cm_stream.quantize_max_br(max_br)
             and _truthy(q.get('allowBilibili')) and cm_bilibili.playback_enabled()):
         real_ip = cm_ncm_gateway.client_ip(handler)
         native = _verify_auto_audio(ncm_id, 'dolby', _probe_one(ncm_id, 'dolby', real_ip, False, None))
@@ -2346,7 +2459,10 @@ def respond_play_url(handler, q, *, cn_ip=False, uid=0):
             supports_dolby=supports_dolby,
             supports_vivid=_truthy(q.get("supportsVivid", "1")),
             cn_ip=cn_ip,
+            match_mode=match_mode,
         )
+    except OfficialPlaybackError as e:
+        return jresp(handler, 502, {"error": str(e), "code": "official_unavailable"})
     except PlaybackMatchError as e:
         if cn_ip:
             # LX 令牌仅用于当前取链路由。在这里完成 Web 的旧版官方取址兜底。
@@ -2389,6 +2505,7 @@ _LIBRARY_ENDPOINTS = {
     ('GET', '/library/v2/playlists'): 'list',
     ('POST', '/library/v2/playlists'): 'create',
     ('POST', '/library/v2/playlists/import'): 'import',
+    ('GET', '/library/v2/playlists/import/sources'): 'import.sources',
     ('GET', '/library/v2/favorites'): 'favorites',
     ('POST', '/library/v2/favorites/status'): 'favorites.status',
     ('PUT', '/library/v2/favorites'): 'favorites.set',
@@ -2415,12 +2532,15 @@ def _library_route(handler, method, path, query, body):
         raise ApiError(404, "歌单接口不存在")
     uid = None
     if action != 'shared':
-        user = require_user(handler, allow_query=False)
+        try:
+            user = require_user(handler, allow_query=False)
+        except ApiError as exc:
+            return jresp(handler, exc.code, {"error": exc.msg}, cache_control="no-store")
         if not cm_kugou.authorized_user(user, "access.library"):
             return jresp(handler, 403, {"code": "account_access_restricted", "error": "当前账号无法访问曲库"}, cache_control="no-store")
         uid = user['id']
     try:
-        result = cm_library_api.dispatch(uid, action, query, body, playlist=ref,
+        result = cm_library_api.dispatch(uid, action, query, body, playlist=ref, headers=handler.headers,
                                          real_ip=cm_ncm_gateway.client_ip(handler))
     except cm_kugou.Error as exc:
         return jresp(handler, exc.status, {"code": exc.code, "error": str(exc)}, cache_control="no-store")
@@ -2484,13 +2604,15 @@ def route(handler, method):
     q = {k: v[0] for k, v in parse_qs(parsed.query, keep_blank_values=True).items()}
     feedback_post = path == "/feedback" and method == "POST"
     banner_put = path == "/profile/banner" and method == "PUT"
+    unsubscribe_post = path == "/status/email/unsubscribe" and method == "POST"
     feedback_media = re.fullmatch(r"/feedback/([0-9a-f]{32})/media/(screenshot-[123]|video-1)", path)
     audio_report = path == "/usage/audio" and method == "POST"
     if audio_report:
         size = handler.headers.get("Content-Length") or "0"
         if not size.isdecimal() or len(size) > 3 or int(size) > 256:
             raise ApiError(400, "请求体过大")
-    body = read_json(handler) if method in ("POST", "PUT", "DELETE") and not (feedback_post or feedback_media or banner_put) else None
+    body = read_json(handler) if method in ("POST", "PUT", "DELETE") and not (
+        feedback_post or feedback_media or unsubscribe_post or banner_put) else None
     # 限速按**真实客户端**分桶。此前用 handler.client_address（= nginx 的 127.0.0.1），
     # 全站共用一个 300/min 的桶：几个用户同时切歌就会把播放地址解析打成 429。
     ip = cm_ncm_gateway.rate_key(handler)
@@ -2498,6 +2620,17 @@ def route(handler, method):
         return jresp(handler, 429, {"error": "请求过于频繁，请稍后再试"})
     if path in _AUTH_PATHS and auth_rate_limited(ip):
         return jresp(handler, 429, {"error": "登录尝试过于频繁，请稍后再试"})
+
+    handler._auth_identity = handler._permission_values = None
+    upstream = path.removeprefix("/ncm") if path.startswith("/ncm/") else ""
+    qq_media = re.match(r"^/qqmusic/(?:song/url|native/(?:getMusicPlay|mv/url))(?:/|$)", path)
+    ncm_entry = cm_ncm_registry.entry(upstream) if upstream.startswith("/playlist/") else None
+    handler._access_permission = cm_permissions.access_permission(
+        path, method, bool(qq_media or cm_ncm_gateway.is_media_url_path(upstream)),
+        bool(ncm_entry and ncm_entry[0] != cm_ncm_registry.T0))
+    administrative = cm_permissions.admin_permission(path, method)
+    if administrative:
+        require_admin(handler, administrative, allow_query=not path.startswith("/admin/"))
 
     if cm_qq.is_path(path):
         if path == "/qqmusic/login/qr/key" and method == "POST" and auth_rate_limited(ip):
@@ -2514,6 +2647,15 @@ def route(handler, method):
         return docs_redirect(handler, "guide-network-lines-api")
     if path == "/health" and method == "GET":
         return jresp(handler, 200, {"ok": True, "now": int(time.time())})
+
+    if path == "/status/email/unsubscribe" and method in ("GET", "POST"):
+        token = q.get("token") if method == "GET" else cm_status_mail.form_token(handler)
+        try:
+            status, page = cm_status_mail.confirmation(method, token)
+        except sqlite3.Error:
+            log.exception("服务状态邮件退订暂不可用")
+            return hresp(handler, 503, "暂时无法处理退订，请稍后再试。", cache_control="no-store")
+        return hresp(handler, status, page, cache_control="no-store")
 
     if path == "/usage" and method == "GET":
         return jresp(handler, 200, cm_usage.snapshot(), cache_control="public, max-age=15")
@@ -2541,14 +2683,52 @@ def route(handler, method):
     if currenttv_media and method in ("GET", "HEAD"):
         return cm_currenttv.stream(handler, currenttv_media[1], int(currenttv_media[2]))
 
+    if path == "/ytmusic/capabilities" and method == "GET":
+        return jresp(handler, 200, cm_ytmusic.capabilities(), cache_control="no-store")
+
+    ytmusic_operation = re.fullmatch(r"/ytmusic/v1/([a-z.]{3,64})", path)
+    if ytmusic_operation and method == "POST":
+        name = ytmusic_operation[1]
+        uid = require_user(handler, allow_query=False)["id"] if name.startswith("playback.") else 0
+        return jresp(handler, 200, cm_ytmusic.operation(name, body, uid, base_url(handler)), cache_control="no-store")
+
+    ytmusic_media = re.fullmatch(r"/ytmusic/media/([A-Za-z0-9_-]{32})", path)
+    if ytmusic_media and method in ("GET", "HEAD"):
+        return cm_ytmusic.stream(handler, ytmusic_media[1])
+
+    if path == "/spatial/av3a/capabilities" and method == "GET":
+        return jresp(handler, 200, cm_spatial.capabilities(), cache_control="public, max-age=60")
+
+    av3a_asset = re.fullmatch(r"/spatial/av3a/assets/([a-z0-9_]+\.bin)", path)
+    if av3a_asset and method in ("GET", "HEAD"):
+        data, digest = cm_spatial.asset_bytes(av3a_asset[1])
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/octet-stream")
+        handler.send_header("Cache-Control", "public, max-age=31536000, immutable")
+        handler.send_header("Access-Control-Allow-Origin", "*")
+        handler.send_header("Cross-Origin-Resource-Policy", "cross-origin")
+        handler.send_header("ETag", f'"{digest}"')
+        handler.send_header("Content-Length", str(len(data)))
+        handler.end_headers()
+        handler.wfile.write(data)
+        return
+
     if path == "/music-service/descriptor" and method == "GET":
         return jresp(handler, 200, cm_music_service.descriptor(base_url(handler)))
 
     if path == "/music-service/connect" and method == "GET":
         return hresp(handler, 200, cm_music_service.connection_page(base_url(handler)))
 
+    if path == "/bilibili/lyrics" and method == "GET":
+        import cm_bilibili_lyrics
+        try:
+            result = cm_bilibili_lyrics.lyrics(q.get("id"), q.get("title"), q.get("artist"))
+        except cm_bilibili.Error as exc:
+            return jresp(handler, exc.status, {"code": exc.code, "error": str(exc)}, cache_control="no-store")
+        return jresp(handler, 200, result, cache_control="no-store")
+
     if path == "/bilibili/capabilities" and method == "GET":
-        return jresp(handler, 200, {"catalog": bool(cm_bilibili.base()), "playback": cm_bilibili.playback_enabled()})
+        return jresp(handler, 200, {"catalog": bool(cm_bilibili.base()), "playback": cm_bilibili.playback_enabled(), "bangumiPlayback": cm_bilibili.playback_enabled()})
 
     bili_operation = re.fullmatch(r"/bilibili/v1/([a-z.]{3,64})", path)
     if bili_operation and method == "POST":
@@ -2562,9 +2742,7 @@ def route(handler, method):
 
     bili_admin = re.fullmatch(r"/admin/bilibili/(status|settings|candidates|link)", path)
     if bili_admin and method == ("GET" if bili_admin[1] == "status" else "POST"):
-        account = require_user(handler, allow_query=False)
-        if role_rank(account) < 0:
-            raise ApiError(403, "需要管理员权限")
+        account = require_admin(handler, "bilibili.manage", allow_query=False)
         return jresp(handler, 200, cm_bilibili.admin(bili_admin[1], body, account["id"]), cache_control="no-store")
 
     if path == "/kugou/capabilities" and method == "GET":
@@ -2613,17 +2791,103 @@ def route(handler, method):
 
     if path == "/audio-sources" and method == "GET":
         require_user(handler, allow_query=False)
-        return jresp(handler, 200, AUDIO_SOURCE_CATALOG)
+        return jresp(handler, 200, _audio_source_catalog())
 
     if path == "/audio-sources/currentmusic-engine/resolve" and method == "GET":
-        require_user(handler, allow_query=False)
-        return respond_play_url(handler, {
-            "id": q.get("id"),
-            "level": q.get("level"),
-            "refresh": q.get("refresh"),
-            "supportsDolby": q.get("supportsDolby"),
-            "supportsVivid": q.get("supportsVivid", "1"),
-        })
+        user = require_user(handler, allow_query=False)
+        platform = (q.get("platform") or "netease").strip().lower()
+        if platform == "netease":
+            return respond_play_url(handler, {
+                "id": q.get("id"),
+                "level": q.get("level"),
+                "refresh": q.get("refresh"),
+                "supportsDolby": q.get("supportsDolby"),
+                "supportsVivid": q.get("supportsVivid", "1"),
+            })
+        if platform == "kugou":
+            if not cm_kugou.authorized_user(user):
+                return jresp(handler, 403, {"code": "account_access_restricted", "error": "当前账号没有酷狗播放权限"})
+            if not cm_kugou.playback_enabled():
+                return jresp(handler, 404, {"code": "unsupported_operation", "error": "当前流声引擎未启用酷狗播放"})
+            ident = (q.get("id") or "").strip().lower()
+            quality = (q.get("level") or q.get("quality") or "auto").strip().lower()
+            try:
+                result = cm_kugou.resolve(ident, quality, user["id"], base_url(handler), allow_hash_lookup=True)
+            except cm_kugou.Error as exc:
+                return jresp(handler, exc.status, {"code": exc.code, "error": str(exc)})
+            return jresp(handler, 200, {
+                "url": result["url"],
+                "level": result["quality"],
+                "quality": result["quality"],
+                "requestedLevel": quality,
+                "type": result["format"],
+                "format": result["format"],
+                "br": result["bitrate"],
+                "bitrate": result["bitrate"],
+                "expi": result["expiresIn"],
+                "expiresIn": result["expiresIn"],
+                "provider": "kugou",
+                "source": "currentmusic-engine:kugou",
+            })
+        if platform == "ytmusic":
+            if not cm_ytmusic.authorized(user["id"]):
+                return jresp(handler, 403, {"code": "account_access_restricted", "error": "当前账号没有 YouTube Music 播放权限"})
+            if not cm_ytmusic.playback_enabled():
+                return jresp(handler, 404, {"code": "unsupported_operation", "error": "当前流声引擎未启用 YouTube Music 播放"})
+            ident = (q.get("id") or "").strip()
+            title = (q.get("title") or "").strip()
+            artist = (q.get("artist") or "").strip()
+            raw_duration = (q.get("durationMs") or "").strip()
+            duration_ms = 0
+            if raw_duration:
+                try:
+                    duration_ms = int(raw_duration)
+                except ValueError:
+                    return jresp(handler, 400, {"code": "invalid_input", "error": "durationMs 必须是整数"})
+            raw_level = (q.get("level") or q.get("quality") or "auto").strip().lower()
+            quality = "high" if raw_level == "exhigh" else raw_level
+            fmt = (q.get("format") or "auto").strip().lower()
+            if not ident and not title:
+                return jresp(handler, 400, {"code": "invalid_input", "error": "需要提供 YouTube 视频 id 或曲目 title"})
+            try:
+                if ident:
+                    result = cm_ytmusic.resolve(
+                        {"id": ident, "quality": quality, "format": fmt},
+                        user["id"],
+                        base_url(handler),
+                    )
+                    matched = False
+                else:
+                    result = cm_ytmusic.resolve_match(
+                        title, artist, duration_ms, quality, fmt,
+                        uid=user["id"], origin=base_url(handler),
+                    )
+                    matched = True
+            except cm_ytmusic.Error as exc:
+                return jresp(handler, exc.status, {"code": exc.code, "error": str(exc)})
+            payload = {
+                "url": result["url"],
+                "level": "matched" if matched else result["quality"],
+                "quality": result["quality"],
+                "requestedLevel": raw_level or "auto",
+                "type": result["format"],
+                "format": result["format"],
+                "codec": result.get("codec", ""),
+                "br": result["bitrate"],
+                "bitrate": result["bitrate"],
+                "durationMs": result.get("durationMs", 0),
+                "expi": result["expiresIn"],
+                "expiresIn": result["expiresIn"],
+                "provider": "ytmusic",
+                "source": "currentmusic-engine:ytmusic",
+                "sourceId": result["id"],
+            }
+            if matched:
+                payload["matchSource"] = "ytmusic"
+                payload["sourceTitle"] = result.get("sourceTitle", "")
+                payload["expectedDurationMs"] = result.get("expectedDurationMs", 0)
+            return jresp(handler, 200, payload)
+        return jresp(handler, 400, {"code": "invalid_input", "error": "不支持的音源平台"})
 
     if path == "/badges/powered-by.svg" and method == "GET":
         lang = q.get("lang", "zh-CN")
@@ -2682,6 +2946,7 @@ def route(handler, method):
         user = (cm_db.lx_shared_token_user(token) or cm_db.lx_token_user(token)
                 or cm_db.user_by_token(token))
         if user:
+            _check_access(handler, user)
             script = cm_lx.build_source_script(
                 cm_lx.api_base_for(handler), token, kugou_enabled=cm_kugou.playback_enabled())
         else:
@@ -2828,7 +3093,7 @@ def route(handler, method):
                 "authorId": a["user_id"],
                 "author": a.get("author_nickname") or a.get("author_username") or "",
                 # 权限：本人发布的 或 超管（前端据此置灰按钮，服务端仍会再校验一次）
-                "canEdit": is_super or a["user_id"] == u["id"],
+                "canEdit": _permitted(handler, u, "announcements.write") and (is_super or a["user_id"] == u["id"]),
             })
         return jresp(handler, 200, {"items": out, "isSuper": is_super, "isOwner": is_owner})
 
@@ -3305,7 +3570,7 @@ def route(handler, method):
         app = cm_db.passport_app_get(key)
         if not app:
             raise ApiError(404, "应用不存在")
-        is_admin = bool(u.get("is_admin") or u.get("is_super"))
+        is_admin = _permitted(handler, u, "developer.manage")
         if write and not is_admin and app["owner_uid"] != u["id"]:
             raise ApiError(403, "只能管理自己登记的应用")
         return app, is_admin
@@ -3379,15 +3644,24 @@ def route(handler, method):
             ("GET", "/bilibili/capabilities", "公开", "哔哩哔哩曲库与播放能力。"),
             ("POST", "/bilibili/v1/{operation}", "按能力", "哔哩哔哩搜索、分 P 详情、音轨与 DASH MV。"),
             ("GET", "/bilibili/media/{ticket}", "播放票据", "哔哩哔哩短时媒体地址，支持 HEAD 和单段 Range。"),
+            ("GET", "/ytmusic/capabilities", "公开", "YouTube Music 曲库与播放能力开关。"),
+            ("POST", "/ytmusic/v1/{operation}", "按能力", "YouTube Music 搜索、详情、联想、歌词与音频取址；播放需要 Bearer。"),
+            ("GET", "/ytmusic/media/{ticket}", "短期媒体票据", "YouTube Music 短时音频代理地址，支持 HEAD 和单段 Range。"),
+            ("GET", "/spatial/av3a/capabilities", "公开", "Web 端 AV3A 空间音频解码模型资产可用性及校验清单。"),
+            ("GET", "/spatial/av3a/assets/{name}", "公开", "Web 端 AV3A 运行时规范模型与查找表下载（白名单与 SHA-256 校验，不可变缓存）。"),
             ("POST", "/kugou/v1/{operation}", "按能力", "酷狗概念版曲库、发现、歌词、评论、音频和 MV 取址、私人漫游和个人音乐库。每日推荐、播放与个人操作使用 CurrentMusic Bearer，写入传 confirm=true。"),
+            ("GET", "/library/v2/playlists/import/sources", "Bearer", "列出当前账号绑定的网易云、酷狗概念版或 QQ 音乐的歌单，供导入流声歌单。"),
+            ("POST", "/library/v2/playlists/import", "Bearer", "从绑定账号或公开链接导入独立的流声歌单副本。QQ 账号来源需 X-QQ-Session。"),
             ("GET", "/kugou/account", "Bearer", "查询当前站内账号的酷狗个人绑定状态。"),
             ("POST", "/kugou/account/code", "Bearer", "发送酷狗绑定验证码。传 mobile。"),
             ("POST", "/kugou/account/verify", "Bearer", "以当前账号绑定验证码登录。传 code。"),
             ("DELETE", "/kugou/account", "Bearer", "解除当前账号的酷狗绑定。"),
             ("GET", "/kugou/media/{ticket}", "播放票据", "短时有效的 HTTPS 媒体地址，支持 HEAD 和单段 Range。"),
-            ("GET", "/audio-sources", "Bearer", "自研音源 v1 导入目录，返回音源名称和适用平台。详见 /api-docs/reference/guide-audio-sources-api/"),
-            ("GET", "/audio-sources/currentmusic-engine/resolve", "Bearer", "已导入的流声引擎音源取链，接受 id、level、refresh、supportsDolby、supportsVivid；网易云曲库。详见 /api-docs/reference/guide-audio-sources-api/"),
+            ("GET", "/audio-sources", "Bearer", "自研音源 v1 导入目录，返回音源名称和当前服务端已启用的平台（netease、kugou、ytmusic）。详见 /api-docs/reference/guide-audio-sources-api/"),
+            ("GET", "/audio-sources/currentmusic-engine/resolve", "Bearer", "已导入的流声引擎音源取链，按 platform（默认 netease，可选 kugou、ytmusic）分发；网易云接受 id/level/refresh/supportsDolby/supportsVivid，酷狗接受哈希或组合 id 与 level，YT Music 支持 videoId 直传或 title/artist/durationMs 跨平台匹配。详见 /api-docs/reference/guide-audio-sources-api/"),
             ("GET", "/badges/powered-by.svg", "公开", "流声引擎署名徽章，返回 SVG；lang 可选 zh-CN（默认）或 en。嵌入示例 /api-docs/reference/guide-engine-badge-api/"),
+            ("GET", "/status/email/unsubscribe", "邮件链接", "打开服务状态邮件退订确认页，需退订链接中的 token"),
+            ("POST", "/status/email/unsubscribe", "邮件链接", "确认退订服务状态邮件，表单字段 token，可重复提交"),
             ("GET", "/lx/source.js", "token 查询参数", "落雪音乐（LX Music）自定义音源脚本。接受个人音源令牌、公用音源令牌或登录会话。网易云（wy）和已启用的酷狗概念版（kg）支持 musicUrl。兼容宿主可使用网易云搜索与歌词扩展。脚本含令牌，禁止缓存。失效令牌返回提示脚本。详见 /api-docs/reference/guide-lx-music-source/"),
             ("GET", "/lx/kugou/url", "音源或登录会话 Bearer", "酷狗概念版录音取址。id 为录音哈希，可附加专辑音频 ID，quality 为 standard、exhigh、lossless 或 auto。返回短期 HTTPS 播放票据。详见 /api-docs/reference/guide-lx-music-source/"),
             ("GET", "/lx/token", "Bearer", "查看本人落雪音源专用令牌状态 `{enabled, createdAt, lastSeen}`（不返回明文；明文只在生成/轮换时返回一次）"),
@@ -3475,6 +3749,17 @@ def route(handler, method):
             ("POST", "/admin/ai", "管理员", "保存 z.ai 启用状态与思考强度 {enabled: boolean, effort: low|high|max}"),
             ("POST", "/admin/ai/test", "管理员", "单独测试指定模型的连通性 {provider: zai|deepseek}"),
             ("GET", "/admin/ai/history", "管理员", "近期 AI 对话消息，支持按 userId、scope 筛选并以 before 翻页"),
+            ("GET", "/admin/access/me", "管理员 Bearer", "当前账号有效管理权限"),
+            ("GET", "/admin/access/users/{uid}", "站长或超管 Bearer", "查看权限及审计记录"),
+            ("PUT", "/admin/access/users/{uid}", "站长或超管 Bearer", "更新账号权限覆盖"),
+            ("GET", "/admin/status/events", "管理员 Bearer", "按发布状态查询服务事件"),
+            ("POST", "/admin/status/events", "管理员 Bearer", "创建服务事件草稿"),
+            ("GET", "/admin/status/events/{id}", "管理员 Bearer", "查看服务事件和维护记录"),
+            ("PUT", "/admin/status/events/{id}", "管理员 Bearer", "编辑服务事件"),
+            ("DELETE", "/admin/status/events/{id}", "管理员 Bearer", "移除服务事件"),
+            ("POST", "/admin/status/events/{id}/publish", "管理员 Bearer", "发布服务事件"),
+            ("POST", "/admin/status/events/{id}/updates", "管理员 Bearer", "发布进展或变更状态"),
+            ("POST", "/admin/status/events/{id}/restore", "管理员 Bearer", "恢复已移除事件"),
             ("GET", "/admin/traffic", "管理员", "站点出站流量（需 CM_TRAFFIC_LOG；服务端 20s 缓存）"),
             ("GET", "/admin/users", "管理员", "用户搜索/分页/排序（含 points、level）；sort=reg/reg_asc/name/active/sessions/likes/plays/role"),
             ("POST", "/admin/users/{id}/progression", "管理员", "为指定账号设置积分和等级 {points,level}，7 表示 Lv.6 Plus"),
@@ -3487,7 +3772,7 @@ def route(handler, method):
             ("POST", "/admin/users/{id}/title", "管理员", "设置 / 清空用户头衔（''=清空；普通管理员不能改超管）"),
             ("POST", "/admin/users/{id}/super", "超管", "设置 / 取消超级管理员（仅超管/站长，至少保留一位）"),
             ("POST", "/admin/users/{id}/owner", "站长", "设置 / 取消站长（最高角色，仅站长，至少保留一位）"),
-            ("GET", "/users/square", "公开", "用户发现广场（含公开昵称、level、ipRegion）；仅按公开昵称和个签查询。sort 默认 composite，支持 active、level"),
+            ("GET", "/users/square", "公开", "用户发现广场（含公开昵称、level、ipRegion、多平台在听 listening 与 stats.platforms）；支持 listening、platform 筛选与 sort=composite/active/level 等"),
             ("GET", "/levels/rules", "公开", "活跃积分、等级门槛与试炼规则"),
             ("GET", "/donation/qr", "公开", "旧版客户端使用的 bileizhen 微信赞赏码（JPEG，可缓存 24 小时）"),
             ("GET", "/donation/qr/{recipientId}/{paymentMethod}", "公开", "按收款对象与支付方式读取二维码（PNG 或 JPEG，可缓存 24 小时；未知组合返回 404）"),
@@ -3559,7 +3844,7 @@ def route(handler, method):
             ("GET", "/chat/members", "公开", "聊天成员：?q= 实时搜索公开昵称（@ 提及使用用户 ID；无 q 返回近期活跃；尊重广场公开开关，AI 账号始终可搜到）"),
             ("GET", "/chat/live", "公开", "聊天实时流：?sse=1 走 SSE（message/delete/edit 事件，id=seq 断线续传；edit.payload={id,content,atts,streaming}，AI 流式回答用同一 id 反复更新）；不带则返回 JSON 增量"),
             ("POST", "/ai/live", "Bearer", "播放页「问AI」：SSE（start/delta/done/error）流式回答 {question≤500字, song:{type:'song',id,name,sub?,pic?}, reset?:bool}；delta.text 为累计文本；scope=player 与公共 Chat 隔离，reset=true 先清空播放页上下文"),
-            ("GET", "/users/{id}/profile", "公开", "公开用户主页（含 user.bannerUrl 和 user.ipRegion，视频横幅另含 user.bannerType）"),
+            ("GET", "/users/{id}/profile", "公开", "公开用户主页（含 user.bannerUrl、user.ipRegion、多平台当前在听 listening 及兼容网易云 current）"),
             ("GET", "/users/{id}/banner", "公开", "读取当前主页横幅 JPEG、PNG 或 MP4，v 可指定版本，支持 ETag 验证，MP4 支持单段 Range"),
             ("HEAD", "/users/{id}/banner", "公开", "查询当前主页横幅的响应头，v 可指定版本"),
             ("GET", "/posts", "可选登录", "发现动态列表，可按 author 筛选，支持 offset 与 limit"),
@@ -3573,6 +3858,9 @@ def route(handler, method):
             ("GET", "/posts/{id}/comments", "公开", "升序读取帖子评论，after 与 limit 启用游标分页，评论含 author 和 replyTo"),
             ("POST", "/posts/{id}/comments", "Bearer", "发评论 {content≤500字, replyTo?: 被回复评论id（须属同一帖子）}；DELETE /posts/comments/{id} 删除（本人或管理员）"),
             ("GET", "/plays/recent", "Bearer", "最近播放"),
+            ("GET", "/plays/listening", "Bearer", "查询本人实时在听状态与服务端支持的平台目录"),
+            ("PUT", "/plays/listening", "Bearer", "上报或心跳刷新多平台「正在听歌」状态；传 playing=false 可立即清除"),
+            ("DELETE", "/plays/listening", "Bearer", "立即清除本人「正在听歌」状态"),
             ("POST", "/plays/{ncmId}", "Bearer", "开始播放返回 playId，platform 可选 web/x/app；上报 {playId,totalMs,finished}，Web 播放中增量同步，结束时补报尾段；兼容旧版 ms 增量"),
             ("GET", "/songs/status", "可选登录", "歌曲列表状态：liked/faved 为本地状态，counts 为本地计数，ncmCounts 为网易云红心数"),
             ("GET", "/likes/count", "公开", "批量点赞数：counts 本地、ncmCounts 网易云红心数"),
@@ -3581,7 +3869,7 @@ def route(handler, method):
             ("GET", "/ncmbind/likelist", "Bearer", "绑定账号红心列表 {ids}；refresh=1 强制同步，短期合并已成功写入但上游尚未收敛的红心意图"),
             ("GET", "/daily", "可选登录", "每日推荐"),
             ("GET", "/ncm/search", "公开", "网易云搜索代理，透传 NGINX 提供的用户 RealIP 并按用户 IP 隔离缓存；单曲首屏可含 catalogSongs（公开专辑精确匹配，不计入上游分页）。type=lyric 按歌词搜索（1006），songs 含命中行及前后文 lyric/lyricContext，分页使用 totals.song/hasMore.song；失败通过 lyricContextStatus 明示。详见 /api-docs/reference/guide-search-catalog/ 与 /api-docs/reference/guide-search-lyrics-api/"),
-            ("GET", "/ncm/song/url", "Bearer", "播放地址解析（**仅限注册用户**；自动音质先尝试设备支持的杜比，随后默认尝试臻音，支持通过 supportsVivid=0 跳过臻音；level / maxBr 码率上限 / refresh 卡顿换线 / alts 候选边缘；透传用户 RealIP；官方取址失败或仅有试听时自动匹配，成功结果 level=matched 并附完整音频校验信息；落雪取链在匹配失败后还会尝试旧版官方取址（level=legacy）；无可用地址返回 502 与 code=playback_match_failed。详见 /api-docs/reference/guide-playback-sources/）"),
+            ("GET", "/ncm/song/url", "Bearer", "播放地址解析（**仅限注册用户**；自动音质先尝试设备支持的杜比，随后默认尝试臻音，支持通过 supportsVivid=0 跳过臻音；level / maxBr 码率上限 / refresh 卡顿换线 / alts 候选边缘；透传用户 RealIP；可选 match=0 仅查官方并在不可用时返回 code=official_unavailable，match=only 跳过官方直接运行灰色曲目匹配；默认自动先官方后匹配，成功结果 level=matched 并附完整音频校验信息；落雪取链在匹配失败后还会尝试旧版官方取址（level=legacy）；无可用地址返回 502 与 code=playback_match_failed。详见 /api-docs/reference/guide-playback-sources/）"),
             ("GET", "/ncm/song/detail", "公开", "歌曲详情（ids=逗号分隔，最多 100；分享落地页与客户端使用）"),
             ("GET", "/song/qualities", "公开", "歌曲音质文件资料（含沉浸声变体；不保证可播放）；详见 /api-docs/reference/guide-song-insights-api/"),
             ("GET", "/song/chorus", "公开", "播放器高潮（副歌）区间。按网易云歌曲 id 返回 segments，startMs/endMs 均为毫秒。没有区间时返回空数组。详见 /api-docs/reference/guide-song-insights-api/"),
@@ -3653,7 +3941,7 @@ def route(handler, method):
     # ---- 应用登记：CurrentDeveloper 开发者平台（任何登录用户都可自助接入）----
     if path == "/passport/apps" and method == "POST":
         u = require_user(handler)
-        is_admin = bool(u.get("is_admin") or u.get("is_super"))
+        is_admin = _permitted(handler, u, "developer.manage")
         b = body or {}
         mine = [a for a in cm_db.passport_app_list() if a["owner_uid"] == u["id"]]
         if not is_admin and len(mine) >= MAX_APPS_PER_USER:
@@ -3690,7 +3978,7 @@ def route(handler, method):
 
     if path == "/passport/apps" and method == "GET":
         u = require_user(handler)
-        is_admin = bool(u.get("is_admin") or u.get("is_super"))
+        is_admin = _permitted(handler, u, "developer.manage")
         want_all = q.get("all") in ("1", "true") and is_admin
         out = []
         for a in cm_db.passport_app_list():
@@ -4107,8 +4395,6 @@ def route(handler, method):
     # ---- 审计（管理员）----
     if path == "/passport/events" and method == "GET":
         u = require_user(handler)
-        if not (u.get("is_admin") or u.get("is_super")):
-            raise ApiError(403, "需要管理员权限")
         rows = cm_db.passport_events(int(q.get("limit") or 100),
                                      uid=int(q.get("uid") or 0), app_key=q.get("app_key") or "")
         return jresp(handler, 200, {"events": rows})
@@ -4381,12 +4667,14 @@ def route(handler, method):
         return jresp(handler, 200, {
             "version": cm_decor.catalog_version(),
             "scales": {d["id"]: d["scale"] for d in cat},
-        })
+        }, cache_control="public, max-age=3600")
 
     # 扩展名可选：挂件 id 唯一决定文件，目录里同时有 gif/png/apng（PNG 却请求 .gif 会 404）
+    # ?size= 按显示像素取缩略图；不带 size 默认 256px 原格式（旧客户端也能省流量）。
     m = re.fullmatch(r"/decor/([a-z0-9]{4,32})(?:\.(?:gif|png|apng))?", path)
     if m and method == "GET":
-        data, ctype = cm_decor.open_image(m.group(1))
+        size = cm_decor.thumb_size(q.get("size"))
+        data, ctype = cm_decor.open_image(m.group(1), max_px=size, want_webp=size is not None)
         if not data:
             raise ApiError(404, "挂件图片不存在")
         handler.send_response(200)
@@ -4472,6 +4760,7 @@ def route(handler, method):
             raise ApiError(400, "ids 参数错误")
         out = {"counts": cm_db.like_counts(id_list) if id_list else {},
                "ncmCounts": _ncm_like_counts(id_list) if id_list else {},
+               "playCounts": cm_db.play_counts(id_list) if id_list else {},
                "liked": [], "faved": []}
         if not id_list:
             return jresp(handler, 200, out)
@@ -4853,9 +5142,9 @@ def route(handler, method):
             if (type(play_id) is not int or not 0 < play_id < 2**63
                     or type(total_ms) is not int or total_ms < 0):
                 raise ApiError(400, "playId 或 totalMs 无效")
-            if not cm_db.update_play_total(u["id"], ncm_id, play_id, total_ms):
-                raise ApiError(404, "播放记录不存在")
             finished = body.get("finished") is True
+            if not cm_db.update_play_total(u["id"], ncm_id, play_id, total_ms, refresh_listening=not finished):
+                raise ApiError(404, "播放记录不存在")
             if (ncm_uid and cm_ncm.web_scrobble_available()
                     and cm_db.prepare_web_play_sync(u["id"], ncm_id, play_id, ncm_uid, finished)):
                 _queue_web_play_sync(u["id"], ncm_id, play_id, ncm_uid)
@@ -4889,6 +5178,65 @@ def route(handler, method):
     if path == "/plays/recent" and method == "GET":
         u = require_user(handler)
         return jresp(handler, 200, _payload_recent(u, int(q.get("limit") or 50)))
+
+    if path == "/plays/listening" and method == "GET":
+        u = require_user(handler)
+        return jresp(handler, 200, {
+            "listening": cm_db.get_user_listening(u["id"]),
+            "windowSeconds": cm_db.LISTENING_WINDOW,
+            "platforms": cm_db.listening_platform_catalog(),
+        }, cache_control="no-store")
+
+    if path == "/plays/listening" and method == "PUT":
+        u = require_user(handler)
+        if not isinstance(body, dict):
+            raise ApiError(400, "在听状态需要 JSON 对象")
+        playing = body.get("playing", True)
+        if not isinstance(playing, bool):
+            raise ApiError(400, "playing 必须为布尔值")
+        if not playing:
+            cm_db.clear_listening(u["id"])
+            return jresp(handler, 200, {"ok": True, "listening": None, "expiresIn": 0})
+        plat = cm_db.normalize_listening_platform(body.get("platform"))
+        if not plat:
+            raise ApiError(400, "platform 无效或不受支持")
+        duration = body.get("duration", 0)
+        if duration is None:
+            duration = 0
+        elif type(duration) is not int or duration < 0:
+            raise ApiError(400, "duration 必须为非负整数")
+        fields = {}
+        for key in ("trackId", "name", "artists", "album", "pic"):
+            val = body.get(key, "")
+            if val is None:
+                val = ""
+            elif not isinstance(val, str):
+                raise ApiError(400, f"{key} 必须为字符串")
+            fields[key] = val
+        client = body.get("client")
+        if not isinstance(client, str) or client not in cm_ncm.PLAYBACK_DEVICE_NAMES:
+            ua = handler.headers.get("User-Agent", "") or ""
+            client = "x" if ua.startswith("okhttp/") else device_label(handler)[1]
+        info = cm_db.upsert_listening(
+            u["id"], plat,
+            track_id=fields["trackId"],
+            name=fields["name"],
+            artists=fields["artists"],
+            album=fields["album"],
+            pic=fields["pic"],
+            duration=duration,
+            client=client,
+        )
+        return jresp(handler, 200, {
+            "ok": True,
+            "listening": info,
+            "expiresIn": cm_db.LISTENING_WINDOW,
+        })
+
+    if path == "/plays/listening" and method == "DELETE":
+        u = require_user(handler)
+        cm_db.clear_listening(u["id"])
+        return jresp(handler, 200, {"ok": True, "listening": None})
 
     # ---- 用户广场 / 公开主页（公开端点，无需登录） ----
     # ---- 帖子（发现页 · v1.21.15） ----
@@ -5144,9 +5492,16 @@ def route(handler, method):
             offset = max(int(q.get("offset") or 0), 0)
         except ValueError:
             raise ApiError(400, "分页参数错误")
+        raw_platform = (q.get("platform") or "").strip()
+        plat = ""
+        if raw_platform:
+            plat = cm_db.normalize_listening_platform(raw_platform)
+            if not plat:
+                raise ApiError(400, "不支持的音乐平台")
         return jresp(handler, 200, cm_db.square_users(
             (q.get("query") or "").strip()[:50], q.get("sort") or "composite", limit, offset,
-            listening_only=q.get("listening") in ("1", "true", "yes")))
+            listening_only=q.get("listening") in ("1", "true", "yes"),
+            platform=plat))
 
     m = re.fullmatch(r"/users/(\d+)/profile", path)
     if m and method == "GET":
@@ -5309,7 +5664,7 @@ def route(handler, method):
         if cn_ip:
             # 诊断：落雪直链走到取链阶段才会打这条（不含令牌），便于排查导入/播放失败。
             log.info("落雪取链 song=%s level=%s", q.get("id"), q.get("level") or "auto")
-        uid = music_user["id"] if _truthy(q.get("allowBilibili")) and optional_user(handler) else 0
+        uid = music_user["id"] if _truthy(q.get("allowBilibili")) and _session_identity(handler, auth[7:].strip()) else 0
         return respond_play_url(handler, q, cn_ip=cn_ip, uid=uid)
 
     # ---- 播放卡顿上报 / CDN 边缘健康度（v1.28.23） ----
@@ -5475,12 +5830,13 @@ def route(handler, method):
     if path == "/ncm/lyric" and method == "GET":
         ncm_id = int(q.get("id") or 0)
         auto = q.get("strategy") == "auto"
-        version = "auto-v2" if auto else cm_ncm.LYRIC_CACHE_VERSION
+        official_first = q.get("strategy") == "official-first"
+        version = "official-first-v2" if official_first else "auto-v2" if auto else cm_ncm.LYRIC_CACHE_VERSION
         key = f"lyric:{version}:{ncm_id}"
         cached = cm_db.cache_get(key)
         if cached:
             return jresp(handler, 200, json.loads(cached))
-        out = cm_ncm.lyric(ncm_id, auto=auto)
+        out = cm_ncm.lyric(ncm_id, auto=auto, official_first=official_first)
         cm_db.cache_set(key, json.dumps(out, ensure_ascii=False), cm_lddc.cache_ttl(out, auto=auto))
         return jresp(handler, 200, out)
 
@@ -5599,7 +5955,10 @@ def route(handler, method):
         fp = os.path.join(RELEASES_DIR, m.group(1))
         if not os.path.isfile(fp):
             raise ApiError(404, "安装包不存在")
-        return serve_file(handler, fp, "application/vnd.android.package-archive")
+        # 文件名自带版本号（CurrentMusic-vX.Y.Z.apk），同版本不会复用不同内容。
+        return serve_file(handler, fp, "application/vnd.android.package-archive",
+                          cache="public, max-age=31536000, immutable",
+                          cdn_cache="public, max-age=31536000")
 
     # CurrentMusicX CI 更新元数据镜像
     if path == "/x/releases" and method == "GET":
@@ -5615,8 +5974,8 @@ def route(handler, method):
     # 上游是第三方仓库（bileizhen/CurrentMusicX）的 GitHub Releases；本机由
     # tools/sync-cmx-releases.py + currentmusic-x-sync.timer 每 3 分钟镜像一次，
     # 于是国内用户拿到的是本域直链，不必直连 GitHub。nginx 会去掉 /cm 前缀：
-    #   /cm/x/download/latest   直链，直接回 APK 本体（200，不跳转、不套页面）
-    #   /cm/x/download/<file>   指定版本直链（Range/断点续传）
+    #   /cm/x/download/latest   稳定入口，302 到当前版本的直链（不套页面）
+    #   /cm/x/download/<file>   指定版本直链（Range/断点续传，可长缓存）
     #   /cm/x/version/latest    版本元数据 JSON（给客户端查最新版用）
     if path == "/x/download/latest" and method == "GET":
         info = {}
@@ -5631,10 +5990,17 @@ def route(handler, method):
         fname = os.path.basename(apk.get("fileName") or "")
         local = os.path.join(X_RELEASES_DIR, fname) if fname else ""
         if local and os.path.isfile(local):
-            # 直接吐文件：第三方下载器/系统更新器不必处理跳转，
-            # no-cache 保证「latest」这个地址不会被缓存成旧版本。
-            return serve_file(handler, local, "application/vnd.android.package-archive",
-                              download_name=fname, cache="no-cache")
+            # 稳定入口只做 302，把「最新版」与「版本化文件」分开：
+            # latest 保持 no-cache（发布后立刻指向新版本），真正占流量的版本化
+            # URL 才能被 CDN/镜像按缓存头复用。CurrentMusicX 的更新器与测速
+            # 探针都会跟随重定向（UpdateDownloader.kt / UpdateSourceProbe.kt）。
+            handler.send_response(302)
+            handler.send_header("Location", f"/cm/x/download/{quote(fname)}")
+            handler.send_header("Access-Control-Allow-Origin", "*")
+            handler.send_header("Cache-Control", "no-cache")
+            handler.send_header("Content-Length", "0")
+            handler.end_headers()
+            return
         # 镜像尚未就绪（首启、正在下载、上游异常）时退到 GitHub，入口不空转
         if apk.get("githubUrl"):
             handler.send_response(302)
@@ -5681,8 +6047,11 @@ def route(handler, method):
         fp = os.path.join(X_RELEASES_DIR, name)
         if not os.path.isfile(fp):
             raise ApiError(404, "安装包不存在（可能已被更新的版本替换）")
+        # 版本化文件名可变但同一版本极少重发；先用 7 天而不是 immutable，
+        # 避免上游同 tag 重发时旧缓存长期取不到新包。
         return serve_file(handler, fp, "application/vnd.android.package-archive",
-                          download_name=name, cache="public, max-age=86400")
+                          download_name=name, cache="public, max-age=604800",
+                          cdn_cache="public, max-age=604800")
 
     if feedback_post:
         media_type = handler.headers.get("Content-Type", "").partition(";")[0].strip().lower()
@@ -5736,9 +6105,7 @@ def route(handler, method):
 
     media_admin = re.fullmatch(r"/admin/feedback/(attachments|media)/([0-9a-f]{32})", path)
     if media_admin and method == "GET":
-        u = require_user(handler, allow_query=False)
-        if not u.get("is_admin"):
-            raise ApiError(403, "需要管理员权限")
+        u = require_admin(handler, allow_query=False)
         try:
             if media_admin[1] == "attachments":
                 return jresp(handler, 200, cm_feedback_media.attachments(media_admin[2]))
@@ -5772,9 +6139,7 @@ def route(handler, method):
 
     attachment = re.fullmatch(r"/admin/feedback/diagnostics/([0-9a-f]{32})", path)
     if attachment and method == "GET":
-        u = require_user(handler, allow_query=False)
-        if not u.get("is_admin"):
-            raise ApiError(403, "需要管理员权限")
+        u = require_admin(handler, allow_query=False)
         try:
             data = cm_feedback.download(attachment[1])
         except (cm_feedback.FeedbackError, cm_feedback_diagnostics.DiagnosticsError) as e:
@@ -5850,9 +6215,7 @@ def route(handler, method):
 
     # ---- 社交 ----
     if path.startswith("/admin/social/"):
-        u = require_user(handler, allow_query=False)
-        if not (u.get("is_admin") or u.get("is_super") or u.get("is_owner")):
-            raise ApiError(403, "需要站点聊天审核权限")
+        u = require_admin(handler, "chat.moderate", allow_query=False)
         return jresp(handler, 200, cm_social.review_reports(method, path, q, body, u["id"]))
 
     if path.startswith("/social/"):
@@ -5860,8 +6223,9 @@ def route(handler, method):
             u = None
         else:
             u = require_user(handler, allow_query=False)
-        staff = bool(u and (u.get("is_admin") or u.get("is_super") or u.get("is_owner")))
-        result = cm_social.dispatch(method, path, q, body, u, staff)
+        staff = bool(u and _permitted(handler, u, "chat.moderate"))
+        can_write_world = bool(u and _permitted(handler, u, "access.chat"))
+        result = cm_social.dispatch(method, path, q, body, u, staff, can_write_world)
         if isinstance(result, tuple):
             content_type, data = result
             handler.send_response(200)
@@ -5898,7 +6262,7 @@ def route(handler, method):
             mentions.append(bot)
         quote_id = cm_social.integer(b.get("quoteId"))
         mention_all = bool(b.get("mentionAll"))
-        staff = bool(u.get("is_admin") or u.get("is_super") or u.get("is_owner"))
+        staff = _permitted(handler, u, "chat.moderate")
 
         def guard(db):
             moderator = cm_social.world_permissions(db, u, sending=True, staff=staff)
@@ -5914,14 +6278,14 @@ def route(handler, method):
 
         sent = cm_chat.send(u, content, image, mentions, atts, quote=quote_id,
                             mention_all=mention_all, guard=guard)
-        if cm_ai.should_reply(u, mentions):
+        if cm_ai.should_reply(u, mentions) and _permitted(handler, u, "access.ai"):
             cm_ai.spawn_reply(u, content, atts, image)
         return jresp(handler, 200, sent)
 
     m = re.fullmatch(r"/chat/messages/(\d+)", path)
     if m and method == "DELETE":
         u = require_user(handler)
-        staff = bool(u.get("is_admin") or u.get("is_super") or u.get("is_owner"))
+        staff = _permitted(handler, u, "chat.moderate")
         if not cm_chat.delete_message(cm_social.integer(m.group(1)), u, guard=lambda db:
                                       cm_social.world_permissions(db, u, staff=staff)):
             raise ApiError(403, "只能删除自己的消息（管理员可删任何人的）")
@@ -6246,7 +6610,47 @@ def route(handler, method):
             seq = cm_rooms.latest_seq(conn, room["id"])
         return jresp(handler, 200, {"ok": True, "latestSeq": seq})
 
-    # ---- 管理员面板（均需 is_admin） ----
+    # ---- 管理员面板 ----
+    if path == "/admin/access/me" and method == "GET":
+        me = require_admin(handler, allow_query=False)
+        return jresp(handler, 200, cm_permissions.for_staff(me), cache_control="no-store")
+
+    access_user = re.fullmatch(r"/admin/access/users/(\d+)", path)
+    if access_user and method in ("GET", "PUT"):
+        actor = require_admin(handler, cm_permissions.POLICY_MANAGER, allow_query=False)
+        uid = _community_id(access_user[1])
+        result = (_policy_call(cm_permissions.read_account, actor["id"], uid) if method == "GET"
+                  else _policy_call(cm_permissions.update_account, actor["id"], uid, body))
+        return jresp(handler, 200, result, cache_control="no-store")
+
+    if path == "/admin/status/events" and method == "GET":
+        try:
+            before = int(q.get("before") or 2**63 - 1)
+        except ValueError:
+            raise ApiError(400, "无效的分页游标") from None
+        return jresp(handler, 200, _policy_call(cm_status_events.list_events, q.get("visibility") or "all", before))
+
+    if path == "/admin/status/events" and method == "POST":
+        actor = require_admin(handler, "status.draft", allow_query=False)
+        return jresp(handler, 201, _policy_call(cm_status_events.create_draft, actor["id"], body))
+
+    status_event = re.fullmatch(r"/admin/status/events/(\d+)", path)
+    if status_event and method == "GET":
+        return jresp(handler, 200, _policy_call(cm_status_events.get_event, _community_id(status_event[1])))
+
+    if status_event and method in ("PUT", "DELETE"):
+        actor = require_admin(handler, allow_query=False)
+        action = "edit" if method == "PUT" else "delete"
+        return jresp(handler, 200, _policy_call(cm_status_events.change_event, actor["id"],
+                                                _community_id(status_event[1]), action, body))
+
+    status_action = re.fullmatch(r"/admin/status/events/(\d+)/(publish|updates|restore)", path)
+    if status_action and method == "POST":
+        actor = require_admin(handler, allow_query=False)
+        action = "update" if status_action[2] == "updates" else status_action[2]
+        return jresp(handler, 200, _policy_call(cm_status_events.change_event, actor["id"],
+                                                _community_id(status_action[1]), action, body))
+
     if path == "/admin/ai" and method == "GET":
         require_admin(handler)
         return jresp(handler, 200, cm_ai.admin_status(), cache_control="no-store")
@@ -6360,106 +6764,13 @@ def route(handler, method):
         return jresp(handler, 200, cm_db.admin_list_users(
             q.get("query") or "", limit, offset, q.get("sort") or "reg"))
 
-    m = re.fullmatch(r"/admin/users/(\d+)/progression", path)
+    m = re.fullmatch(r"/admin/users/(\d+)/(progression|disable|password|kick|admin|title|super|owner)", path)
     if m and method == "POST":
-        me = require_admin(handler)
-        uid = int(m.group(1))
-        if not isinstance(body, dict):
-            raise ApiError(400, "请提供积分和等级")
-        points, level = body.get("points"), body.get("level")
-        if type(points) is not int or not 0 <= points <= cm_levels.MAX_POINTS:
-            raise ApiError(400, f"积分须为 0 至 {cm_levels.MAX_POINTS} 的整数")
-        if type(level) is not int or not 1 <= level <= cm_levels.PLUS_LEVEL:
-            raise ApiError(400, "等级须为 1 至 7 的整数（7 为 Lv.6 Plus）")
-        if not cm_db.set_progression(uid, points, level):
-            raise ApiError(404, "用户不存在")
-        log.info("管理员 %s 设置了用户 %s 的积分=%s、等级=%s", me["id"], uid, points, level)
-        return jresp(handler, 200, {"ok": True, "points": points, "level": level})
-
-    m = re.fullmatch(r"/admin/users/(\d+)/(disable|password|kick|admin|title|super|owner)", path)
-    if m and method == "POST":
-        me = require_admin(handler)
-        uid, act = int(m.group(1)), m.group(2)
-        if uid == me["id"] and act in ("disable", "admin", "super", "owner"):
-            raise ApiError(400, "不能对自己执行该操作")
-        target = cm_db.get_user(uid)
-        if not target:
-            raise ApiError(404, "用户不存在")
-        me_rank, tgt_rank = role_rank(me), role_rank(target)
-        # 等级保护：不能对等级高于自己的账号动手（站长 > 超管 > 管理员 > 普通用户）
-        if tgt_rank > me_rank:
-            raise ApiError(403, "不能对等级更高的账号执行该操作")
-        if act == "disable":
-            on = bool((body or {}).get("on", True))
-            cm_db.set_disabled(uid, on)
-            log.info("管理员 %s %s 用户 %s(%s)", me["username"], "禁用" if on else "启用", target["username"], uid)
-            return jresp(handler, 200, {"ok": True, "disabled": on})
-        if act == "password":
-            pw = str((body or {}).get("password") or "")
-            if not (6 <= len(pw) <= 64):
-                raise ApiError(400, "密码长度需 6~64 位")
-            import secrets as _s
-            salt = _s.token_hex(8)
-            conn = cm_db.connect()
-            conn.execute("UPDATE users SET pass_hash=?, salt=?, token_hash='' WHERE id=?",
-                         (cm_db.hash_password(pw, salt), salt, uid))
-            conn.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
-            conn.commit()
-            conn.close()
-            log.info("管理员 %s 重置了用户 %s(%s) 的密码", me["username"], target["username"], uid)
-            return jresp(handler, 200, {"ok": True})
-        if act == "kick":
-            conn = cm_db.connect()
-            cur = conn.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
-            conn.commit()
-            conn.close()
-            log.info("管理员 %s 踢下线用户 %s(%s) 共 %s 个会话", me["username"], target["username"], uid, cur.rowcount)
-            return jresp(handler, 200, {"ok": True, "kicked": cur.rowcount})
-        if act == "admin":
-            on = bool((body or {}).get("on", True))
-            cm_db.set_admin(uid, on)
-            log.info("管理员 %s %s 用户 %s(%s) 的管理员权限",
-                     me["username"], "授予" if on else "取消", target["username"], uid)
-            return jresp(handler, 200, {"ok": True, "isAdmin": on})
-        if act == "title":
-            # 头衔：管理员/超管/站长都可授予，但不能改等级比自己高的账号（上面的等级保护已拦）
-            raw = str((body or {}).get("title") or "")
-            t = cm_db.clean_title(raw)
-            if len(t) > cm_db.TITLE_MAX:
-                raise ApiError(400, f"头衔最多 {cm_db.TITLE_MAX} 字")
-            t = cm_db.set_title(uid, t)
-            log.info("管理员 %s 将用户 %s(%s) 的头衔设为「%s」", me["username"], target["username"], uid, t)
-            return jresp(handler, 200, {"ok": True, "title": t})
-        if act == "super":
-            # 超级管理员：超管与站长可授予/取消；不能取消最后一位超管（防锁死）
-            if me_rank < 1:
-                raise ApiError(403, "只有超级管理员可以设置超级管理员")
-            on = bool((body or {}).get("on", True))
-            if not on:
-                conn = cm_db.connect()
-                n = conn.execute("SELECT COUNT(*) FROM users WHERE is_super=1").fetchone()[0]
-                conn.close()
-                if n <= 1:
-                    raise ApiError(400, "至少保留一位超级管理员")
-            cm_db.set_super(uid, on)
-            log.info("超管 %s %s 用户 %s(%s) 的超级管理员权限",
-                     me["username"], "授予" if on else "取消", target["username"], uid)
-            return jresp(handler, 200, {"ok": True, "isSuper": on})
-        if act == "owner":
-            # 站长是最高角色：只有站长能授予/取消，且至少保留一位（防锁死）
-            if me_rank < 2:
-                raise ApiError(403, "只有站长可以设置站长")
-            on = bool((body or {}).get("on", True))
-            if not on:
-                conn = cm_db.connect()
-                n = conn.execute("SELECT COUNT(*) FROM users WHERE is_owner=1").fetchone()[0]
-                conn.close()
-                if n <= 1:
-                    raise ApiError(400, "至少保留一位站长")
-            cm_db.set_owner(uid, on)
-            log.info("站长 %s %s 用户 %s(%s) 的站长角色",
-                     me["username"], "授予" if on else "取消", target["username"], uid)
-            return jresp(handler, 200, {"ok": True, "isOwner": on})
+        me = require_admin(handler, allow_query=False)
+        uid, action = _community_id(m[1]), m[2]
+        result = _policy_call(cm_permissions.mutate_user, me["id"], uid, action, body)
+        log.info("账号管理 admin=%d user=%d action=%s", me["id"], uid, action)
+        return jresp(handler, 200, result, cache_control="no-store")
 
     if path == "/admin/sessions" and method == "GET":
         require_admin(handler)
@@ -6532,22 +6843,25 @@ def route(handler, method):
         # v1.28.33：这是「换取投屏地址」的唯一入口 → 必须登录；返回带签名的短链，
         # 设备（电视/音箱）凭签名拉流，不需要也发不出 Bearer。
         if q.get("warm"):
-            require_user(handler)
+            viewer = require_user(handler)
             try:
                 url_, ext_, lv_ = cast_resolve(ncm_id, None if level == "auto" else level)
             except Exception as e:  # noqa: BLE001
                 raise ApiError(502, f"音源获取失败: {e}")
-            exp, sig = cm_cast.sign_cast(ncm_id, level)
+            exp, sig = cm_cast.sign_cast(ncm_id, level, uid=viewer["id"])
             base = f"{'https' if handler.headers.get('X-Forwarded-Proto') == 'https' else 'http'}://" \
                    f"{handler.headers.get('Host') or DEFAULT_HOST}"
             return jresp(handler, 200, {"ok": True, "level": lv_, "ext": ext_,
                                         "url": f"{base}/cm/cast/{ncm_id}"
-                                               f"?level={quote(str(level))}&exp={exp}&sig={sig}",
+                                               f"?level={quote(str(level))}&exp={exp}&sig={sig}&uid={viewer['id']}",
                                         "expiresAt": exp})
 
         # 音源仅限注册用户：设备请求必须带有效签名（过期/篡改一律 401）
-        if not cm_cast.verify_cast(ncm_id, level, q.get("exp"), q.get("sig")):
+        cast_uid = _community_id(q["uid"]) if "uid" in q else None
+        if not cm_cast.verify_cast(ncm_id, level, q.get("exp"), q.get("sig"), uid=cast_uid):
             raise ApiError(401, "投屏地址无效或已过期，请重新在 App 内发起投屏")
+        if cast_uid is not None and not cm_permissions.allowed(cm_db.get_user(cast_uid), "access.playback"):
+            raise ApiError(403, "签发投屏地址的账号已失去播放权限")
 
         fp = cm_cast.find_cached(ncm_id)
         if not fp:
@@ -6800,7 +7114,7 @@ class Handler(BaseHTTPRequestHandler):
     def _run(self, method):
         path = self.path.split("?", 1)[0].rstrip("/")
         if path.startswith("/"):
-            cm_usage.note_api(path.rsplit("/", 1)[0] if path.startswith(("/kugou/media/", "/bilibili/media/")) else path)
+            cm_usage.note_api(path.rsplit("/", 1)[0] if path.startswith(("/kugou/media/", "/bilibili/media/", "/ytmusic/media/")) else path)
         # HEAD 语义 = 与 GET 同样的响应头、但不带响应体。BaseHTTPRequestHandler 不会自动
         # 抑制响应体，故这里把 wfile 换成一个丢弃写入的包装（Content-Length 仍如实声明）。
         if method == "HEAD":
@@ -6834,8 +7148,12 @@ class Handler(BaseHTTPRequestHandler):
             jresp(self, e.status, {"error": str(e), "code": e.code}, cache_control="no-store")
         except cm_bilibili.Error as e:
             jresp(self, e.status, {"error": str(e), "code": e.code}, cache_control="no-store")
+        except cm_ytmusic.Error as e:
+            jresp(self, e.status, {"error": str(e), "code": e.code}, cache_control="no-store")
+        except cm_spatial.Error as e:
+            jresp(self, e.status, {"error": str(e), "code": e.code}, cache_control="no-store")
         except Exception as e:  # noqa: BLE001
-            if urlparse(self.path).path.startswith(("/kugou/", "/bilibili/", "/currenttv/", "/admin/bilibili/")):
+            if urlparse(self.path).path.startswith(("/kugou/", "/bilibili/", "/ytmusic/", "/currenttv/", "/admin/bilibili/")):
                 log.error("音乐网关内部错误 %s", type(e).__name__)
                 jresp(self, 500, {"error": "音乐网关内部错误"})
             elif cm_qq.is_path(urlparse(self.path).path):
@@ -6874,10 +7192,10 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path.rstrip("/")
         qq = cm_qq.is_path(path)
         headers = "Authorization,Content-Type"
-        if path.startswith("/bilibili/media/"):
-            headers += ",Range"
-        if qq:
+        if qq or path in ("/library/v2/playlists/import", "/library/v2/playlists/import/sources"):
             headers += ",X-QQ-Session"
+        elif path.startswith(("/bilibili/media/", "/ytmusic/media/")):
+            headers += ",Range"
         elif path.startswith("/feedback/") and "/media/" in path:
             headers += ",X-Feedback-Media-Consent"
         self.send_response(204)
@@ -6890,7 +7208,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_request(self, code="-", size="-"):
         path = getattr(self, "path", "").split("?", 1)[0].rstrip("/")
-        if path.startswith(("/kugou/media/", "/bilibili/media/")):
+        if path.startswith(("/kugou/media/", "/bilibili/media/", "/ytmusic/media/")):
             return
         if cm_qq.is_path(path):
             entry = cm_qq_registry.match(path[len(cm_qq_registry.PREFIX):])
@@ -6900,7 +7218,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):  # 精简访问日志
         path = getattr(self, "path", "").split("?", 1)[0]
-        if path.startswith(("/kugou/media/", "/bilibili/media/")) or cm_qq.is_path(path):
+        if path.startswith(("/kugou/media/", "/bilibili/media/", "/ytmusic/media/")) or cm_qq.is_path(path):
             return
         log.info("%s %s %s", self.client_address[0], self.command, path)
 

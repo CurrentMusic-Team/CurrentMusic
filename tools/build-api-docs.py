@@ -25,17 +25,19 @@ GROUPS = {
     'auth': '账号与认证', 'profile': '个人资料', 'passport': '通行证与应用授权',
     'users': '用户与社交', 'social': '用户与社交', 'levels': '用户与社交', 'ncmbind': '网易云绑定与同步', 'ncm': '音乐与媒体',
     'network': '线路测速', 'rooms': '一起听房间', 'chat': '聊天与 AI', 'ai': '聊天与 AI', 'feedback': '聊天与 AI',
+    'status': '服务状态邮件',
     'usage': '服务用量', 'admin': '管理接口', 'announcements': '公告', 'posts': '动态', 'playlists': '歌单',
     'likes': '收藏与红心', 'favs': '收藏与红心', 'songs': '音乐与媒体', 'search': '搜索历史',
     'roaming': '私人漫游', 'share': '分享', 'plays': '播放历史', 'decorations': '头像挂件',
     'download': '客户端与资源', 'x': '客户端与资源', 'cast': '客户端与资源', 'badges': '客户端与资源',
     'lx': '客户端与资源', 'audio-sources': '客户端与资源', 'music-service': '外接音乐服务',
-    'kugou': '酷狗概念版', 'bilibili': '哔哩哔哩', 'currenttv': 'CurrentTV 影视', 'library': '曲库与聚合歌单',
+    'kugou': '酷狗概念版', 'bilibili': '哔哩哔哩', 'ytmusic': 'YouTube Music', 'currenttv': 'CurrentTV 影视', 'library': '曲库与聚合歌单',
 }
 MUSIC_PLATFORM_GUIDES = {
     'netease': ('netease-music-api', '网易云音乐 API'),
     'kugou': ('kugou-concept-api', '酷狗概念版 API'),
     'bilibili': ('bilibili-api', '哔哩哔哩 API'),
+    'ytmusic': ('ytmusic-api', 'YouTube Music API'),
     'currenttv': ('currenttv-api', 'CurrentTV 影视 API'),
 }
 GUIDES = {
@@ -43,8 +45,10 @@ GUIDES = {
     'community-api': '个人主页、横幅与帖子',
     'user-levels-api': '用户等级、试炼与发现排序',
     'admin-overview-api': '管理台用户来源统计',
+    'admin-status-access-api': '管理台服务事件与账号权限',
     'usage-api': 'API 调用与歌曲流量',
     'song-insights-api': '歌曲音质、副歌与其他版本',
+    'bilibili-lyrics-api': '哔哩哔哩 LDDC 歌词匹配',
     'search-history-api': '账号搜索历史与多端同步',
     'search-lyrics-api': '歌词搜索与命中前后文',
     'search-catalog': '搜索地区与公开曲库补充',
@@ -54,12 +58,14 @@ GUIDES = {
     'passkeys-api': '通行密钥登录与绑定',
     'two-factor-api': '登录两步验证', 'passport-api': '通行证完整接入', 'password-api': '密码找回与修改', 'lyrics-api': '歌词与逐字轴',
     'private-roaming-api': '私人漫游', 'play-history-sync': '网易云听歌历史同步',
+    'listening-status-api': '多平台正在听歌状态与上报',
     'social-api': '社交对话、好友与群组',
     'currentmusic-ai': '聊天 AI、SSE 与模型管理', 'chat-api': '聊天室消息、SSE 与互动',
     'feedback-api': '意见反馈与 CurrentMusicX Issues',
     'x-releases-api': 'CurrentMusicX CI 更新元数据',
     'share-api': '分享元数据与图片',
     'engine-badge-api': '流声引擎署名徽章',
+    'status-mail-api': '服务状态邮件退订',
     'lx-music-source': '落雪音乐自定义音源',
     'audio-sources-api': '自研音源导入与取链',
     'music-service-api': '外接音乐服务协议',
@@ -116,10 +122,12 @@ def path_templates(pattern):
         else:
             ident += 1
             name = 'filename' if pattern.startswith(('/avatar/','/chat/image/','/download/','/x/download/')) else 'id' if ident==1 else 'id'+str(ident)
+            if pattern.startswith('/admin/access/users/'): name='uid'
             if pattern.startswith('/passport/apps/'): name='client_id'
             if pattern.startswith('/passport/grants/'): name='grant_id'
-            if pattern.startswith(('/music-service/v1/', '/currenttv/v1/')): name='operation'
+            if pattern.startswith(('/music-service/v1/', '/currenttv/v1/', '/ytmusic/v1/')): name='operation'
             if pattern.startswith('/currenttv/media/'): name='ticket' if ident==1 else 'index'
+            if pattern.startswith('/ytmusic/media/'): name='ticket'
             if pattern.startswith('/donation/qr/'): name='recipientId' if ident==1 else 'paymentMethod'
             if pattern.startswith('/feedback/') and '/media/' in pattern: name='requestId' if ident==1 else 'slot'
             choices = ['{' + name + '}']
@@ -252,6 +260,10 @@ def endpoint_text(method, path, node, title, access=None):
         text += ['收款对象、支付方式和客户端兼容规则见[官方捐赠与第三方接入](guide-donations-api.md)。', '']
     if path.startswith(('/posts', '/profile/banner')) or path in ('/users/{id}/profile', '/users/{id}/banner', '/auth/me', '/profile'):
         text += ['请求与响应细节见[个人主页、横幅与帖子](guide-community-api.md)。', '']
+    if path in ('/plays/listening', '/users/square', '/users/{id}/profile'):
+        text += ['多平台在听状态、平台标识与筛选字段见[多平台正在听歌状态与上报](guide-listening-status-api.md)。', '']
+    if path.startswith(('/admin/status/', '/admin/access/')):
+        text += ['状态变更、权限覆盖与请求示例见[管理台服务事件与账号权限](guide-admin-status-access-api.md)。', '']
     if path.startswith('/admin/ai'):
         text += ['配置与响应字段见[CurrentMusicAI 管理接口](guide-currentmusic-ai.md#管理接口)。', '']
     if path == '/feedback':
@@ -325,6 +337,7 @@ def write_music_service_specs(output):
               **({"kugouSearchKinds": list(cm_music_service.cm_kugou_catalog.SEARCH_TYPES)}
                  if key == "catalog.search" else {}),
               **({"bilibiliSearchKinds": ["song", "mv"]} if key == "catalog.search" else {}),
+              **({"ytmusicSearchKinds": list(cm_music_service.cm_ytmusic.SEARCH_TYPES)} if key == "catalog.search" else {}),
               **({"currenttvSearchKinds": ["video"]} if key == "catalog.search" else {})}
         for key, op in cm_music_service.OPERATIONS.items()
     }
@@ -380,6 +393,31 @@ def write_music_service_specs(output):
                  'parameters': media_parameters,
                  'responses': {'200': {'description': 'HLS manifest or media'},
                                '206': {'description': 'Partial media content'},
+                               '410': {'description': 'Expired ticket'}, '416': {'description': 'Invalid range'}}}
+        for method in ('get', 'head')
+    }
+    spec['paths']['/cm/ytmusic/capabilities'] = {'get': {
+        'summary': 'YouTube Music platform capabilities', 'responses': {'200': json_response},
+    }}
+    spec['paths']['/cm/ytmusic/v1/{operation}'] = {'post': {
+        'summary': 'Execute a YouTube Music catalogue, lyrics or playback operation',
+        'description': 'Catalogue, suggest and lyrics calls are public. Playback requires a CurrentMusic session Bearer.',
+        'parameters': [{'name': 'operation', 'in': 'path', 'required': True,
+                        'schema': {'type': 'string', 'enum': list(cm_music_service.cm_ytmusic.OPERATIONS)}}],
+        'security': [{}, {'passport': []}],
+        'requestBody': {'required': True, 'content': {'application/json': {'schema': object_type}}},
+        'responses': {'200': json_response, 'default': {'description': 'Unavailable or rejected operation',
+                     'content': {'application/json': {'schema': error_type}}}},
+    }}
+    ytmusic_media_parameters = [
+        {'name': 'ticket', 'in': 'path', 'required': True, 'schema': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{32}$'}},
+        {'name': 'Range', 'in': 'header', 'schema': {'type': 'string'}, 'description': 'Single byte range only'},
+    ]
+    spec['paths']['/cm/ytmusic/media/{ticket}'] = {
+        method: {'summary': 'Read YouTube Music audio stream with an expiring resource ticket',
+                 'parameters': ytmusic_media_parameters,
+                 'responses': {'200': {'description': 'Audio stream'},
+                               '206': {'description': 'Partial audio content'},
                                '410': {'description': 'Expired ticket'}, '416': {'description': 'Invalid range'}}}
         for method in ('get', 'head')
     }
@@ -477,7 +515,7 @@ def build(output, upstream):
         'qqMusicOperations': len(cm_qq_registry.ROUTES),
         'qqMusicApiVersion': cm_qq_registry.UPSTREAM_VERSION,
         'sourceHashes': {name: hashlib.sha256((ROOT/name).read_bytes()).hexdigest()
-                         for name in ['backend/cm_server.py','backend/cm_currenttv.py','backend/cm_ncm_registry.py','backend/cm_qq_registry.py','docs/api-endpoint-phase-map.csv']},
+                         for name in ['backend/cm_server.py','backend/cm_currenttv.py','backend/cm_ytmusic.py','backend/cm_ncm_registry.py','backend/cm_qq_registry.py','docs/api-endpoint-phase-map.csv']},
         'upstreamDocsSha256': hashlib.sha256((upstream/'public/docs/home.md').read_bytes()).hexdigest()
                               if (upstream/'public/docs/home.md').is_file() else None,
         'upstreamDocumentationIncluded': (upstream/'public/docs/home.md').is_file(),

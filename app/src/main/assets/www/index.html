@@ -8,7 +8,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <title>CurrentMusic 流声屿</title>
+  <title>CurrentMusic 流声音乐</title>
   <link rel="icon" href="brand-icon.png?v=sage1" type="image/png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=sage1">
   <script>
@@ -45,10 +45,12 @@
       var p = localStorage.getItem('cm.uiPreset');
       // 翱翔鸟Music：auto 不跟随系统变深色（首帧也不能闪黑）
       if (p === 'soaringbird' && bootTheme !== 'light' && bootTheme !== 'dark') bootTheme = 'light';
+      // New! M+ 的自动外观以深色沉浸为默认，显式浅色仍然保留。
+      if (p === 'mplus' && bootTheme !== 'light' && bootTheme !== 'dark') bootTheme = 'dark';
       document.documentElement.classList.add('mdui-theme-' + (bootTheme === 'dark' || bootTheme === 'light' ? bootTheme : 'auto'));
       // 默认皮肤 = CurrentMusicX 风格（v1.28.74 起）：未选择过 → cmx；
       // 显式选了 Material 3 → 不打属性（基础样式）；其余按所存值。
-      if (p === 'frost' || p === 'glass' || p === 'cmx' || p === 'soaringbird' || p === 'aimo') document.documentElement.setAttribute('data-ui-preset', p);
+      if (p === 'frost' || p === 'glass' || p === 'cmx' || p === 'soaringbird' || p === 'aimo' || p === 'mplus') document.documentElement.setAttribute('data-ui-preset', p);
       else if (p !== 'md3') document.documentElement.setAttribute('data-ui-preset', 'cmx');
       // 个性化（背景图 / 玻璃效果值）也要在样式表之前打上，否则会先闪一帧默认底色
       var bg = localStorage.getItem('cm.bgImage');
@@ -59,7 +61,7 @@
       if (gt !== null && gt !== '') document.documentElement.style.setProperty('--frs-alpha', gt);
     } catch (e) { /* 忽略 */ }
   </script>
-  <link rel="stylesheet" href="app.css?v=f56d6789cb">
+  <link rel="stylesheet" href="app.css?v=2acaf4ded0">
   <style>
     html, body { margin: 0; height: 100%; overscroll-behavior-y: none; }
     #boot { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 10000; display: flex;
@@ -154,8 +156,8 @@ html.mdui-theme-dark[data-ui-preset="soaringbird"] .cm-route-loading{background:
   </script>
 
   <header id="topbar">
-    <div id="brandLock"><img src="brand-icon.png?v=sage1" alt="" width="32" height="32"><b data-web-brand>CurrentMusic 流声屿</b></div>
-    <div id="pageTitle" data-web-brand>CurrentMusic 流声屿</div>
+    <div id="brandLock"><img src="brand-icon.png?v=sage1" alt="" width="32" height="32"><b data-web-brand>CurrentMusic 流声音乐</b></div>
+    <div id="pageTitle" class="cm-home-title" data-web-brand><span class="cm-brand-en">CurrentMusic</span><span class="cm-brand-sep"> </span><span class="cm-brand-zh">流声音乐</span></div>
     <div id="topActs">
       <a id="topSearch" href="#/search" class="material-icons-outlined" title="搜索">search</a>
       <span id="topAction" class="material-icons-outlined" title="设置">settings</span>
@@ -212,7 +214,7 @@ html.mdui-theme-dark[data-ui-preset="soaringbird"] .cm-route-loading{background:
     <div class="sb-sidebar__top">
       <a class="sb-sidebar__brand" href="#/home">
         <img src="brand-icon.png?v=sage1" alt="" width="25" height="25">
-        <span data-web-brand>CurrentMusic 流声屿</span>
+        <span data-web-brand>CurrentMusic 流声音乐</span>
       </a>
     </div>
     <div class="sb-sidebar__scroll">
@@ -327,6 +329,6 @@ html.mdui-theme-dark[data-ui-preset="soaringbird"] .cm-route-loading{background:
       }, 9000);
     })();
   </script>
-  <script src="app.js?v=f56d6789cb"></script>
+  <script src="app.js?v=2acaf4ded0"></script>
 </body>
 </html>

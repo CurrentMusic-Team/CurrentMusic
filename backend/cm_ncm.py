@@ -24,7 +24,7 @@ DATA_DIR = os.environ.get("CM_DATA_DIR", os.path.join(ROOT, "data"))
 BASE = os.environ.get("CM_NCM_BASE", "http://127.0.0.1:3001")
 COOKIE_PATH = os.environ.get("CM_NCM_COOKIE", os.path.join(DATA_DIR, "ncm-cookie"))
 NCBL_DIR = os.environ.get("CM_NCM_NCBL_DIR", os.path.join(os.path.dirname(ROOT), "ncm-api"))
-LYRIC_CACHE_VERSION = "v17"
+LYRIC_CACHE_VERSION = "v18"
 
 _cookie_lock = threading.Lock()
 _cookie_cache = (0.0, "")
@@ -166,7 +166,10 @@ def call(path, params=None, timeout=15.0, retries=1, with_cookie=True, cookie=No
         except urllib.error.HTTPError as e:
             # api-enhanced 常以 HTTP 4xx/5xx 返回 JSON 业务错误；读取 body，
             # 否则上层只能看到无意义的 "HTTP Error 400"。
+            # 4xx（如 405 频繁操作、401 登录失效）不再重试，避免雪上加霜。
             last_err = (e, _json_error_response(e))
+            if 400 <= e.code < 500:
+                break
         except Exception as e:  # noqa: BLE001 统一重试后抛业务错误
             last_err = (e, {})
     exc, response = last_err
@@ -181,7 +184,8 @@ def call(path, params=None, timeout=15.0, retries=1, with_cookie=True, cookie=No
     if upstream_message:
         raise NcmError(f"网易云请求失败：{upstream_message}", status_code=status if 400 <= (status or 0) < 500 else None,
                        response=response)
-    raise NcmError(f"NCM 上游请求失败: {msg}", response=response)
+    raise NcmError(f"NCM 上游请求失败: {msg}", status_code=status if 400 <= (status or 0) < 500 else None,
+                   response=response)
 
 
 def post_json(path, payload, cookie=None, timeout=10.0, real_ip=None):
@@ -793,7 +797,7 @@ def song_url_match(ncm_id, real_ip=None):
     source = os.environ.get("CM_NCM_MATCH_SOURCE", "").strip()
     if source:
         params["source"] = source
-    data = _bounded_call("/song/url/match", params, 20.0, retries=0,
+    data = _bounded_call("/song/url/match", params, 12.0, retries=0,
                          with_cookie=False, real_ip=real_ip)
     data = data if isinstance(data, dict) else {}
     url = data.get("proxyUrl") or data.get("data")
@@ -1044,12 +1048,21 @@ def _synth_words(text, start, end):
     return out
 
 
-def lyric(ncm_id, *, auto=False):
+def lyric(ncm_id, *, auto=False, official_first=False):
     """归一化歌词。auto 模式优先查找 QQ 真实逐字歌词，逐行兜底。"""
+    official_error = None
     try:
-        d = call("/lyric/new", {"id": int(ncm_id)}, timeout=20.0, retries=1)
+        d = call("/lyric/new", {"id": int(ncm_id)}, timeout=10.0 if official_first else 20.0, retries=0 if official_first else 1)
     except NcmError:
-        d = call("/lyric", {"id": int(ncm_id)}, timeout=20.0, retries=1)
+        try:
+            d = call("/lyric", {"id": int(ncm_id)}, timeout=4.0 if official_first else 20.0, retries=0 if official_first else 1)
+        except NcmError as error:
+            if not official_first:
+                raise
+            # Try the independently deployed provider using trusted song metadata,
+            # even when both official lyric endpoints are temporarily unavailable.
+            official_error = error
+            d = {}
     yrc_raw = ((d or {}).get("yrc") or {}).get("lyric") or ""
     lrc_raw = ((d or {}).get("lrc") or {}).get("lyric") or ""
     raw = yrc_raw or lrc_raw
@@ -1076,7 +1089,7 @@ def lyric(ncm_id, *, auto=False):
     out = []
     for idx, (t, x, words) in enumerate(parsed):
         item = {"t": t, "txt": x, "trans": trans.get(idx, ""), "roma": roma.get(idx, "")}
-        if not auto and not words and x:
+        if not auto and not yrc_raw and not words and x:
             nxt = parsed[idx + 1][0] if idx + 1 < len(parsed) else t + 5000
             words = _synth_words(x, t, nxt)
             if words:
@@ -1103,7 +1116,14 @@ def lyric(ncm_id, *, auto=False):
                 result.update(isYrc=False, wordLevel=False)
         elif not auto or cm_lddc.enabled():
             try:
-                meta = song_detail([int(ncm_id)])
+                if official_first:
+                    import cm_db
+                    meta = cm_db.song_rows_to_meta(cm_db.songs_by_ids([int(ncm_id)]))
+                    if not meta:
+                        detail = call("/song/detail", {"ids": str(int(ncm_id))}, timeout=3.0, retries=0)
+                        meta = [_norm_song(song) for song in detail.get("songs", [])]
+                else:
+                    meta = song_detail([int(ncm_id)])
                 if meta:
                     # 网易云只有制作人员/纯音乐提示时，允许 LDDC 的逐行歌词兜底；
                     # 正常歌词则只接受真正的逐字结果，避免覆盖本地估算轴。
@@ -1113,7 +1133,7 @@ def lyric(ncm_id, *, auto=False):
                         if is_yrc and (not external or external["source"] != "lddc:qm" or not external["wordLevel"]):
                             external = None
                     else:
-                        external = cm_lddc.fetch(meta[0], allow_line=real_lines < 3)
+                        external = cm_lddc.fetch(meta[0], allow_line=real_lines < 3, timeout=6 if official_first else None)
                     merged = cm_lddc.merge_with_base(result, external)
                     if merged:
                         result = merged
@@ -1132,6 +1152,8 @@ def lyric(ncm_id, *, auto=False):
     # token、end<=start、相邻行同 t——任何一条都会让 CurrentMusicX 的解析器
     # 丢 token 或把制作名单当歌词唱出来（用户反馈的「歌词显示错乱」即源于此）。
     result["lines"] = cm_lddc.finalize_lines(result["lines"])
+    if official_error is not None and not result["lines"]:
+        raise official_error
     return result
 
 
@@ -1556,7 +1578,7 @@ def set_song_like(cookie, uid, ncm_id, like=True, real_ip=None):
 
 def likelist(cookie, uid):
     """绑定账号的红心歌单 id 列表。"""
-    d = call("/likelist", {"uid": int(uid)}, cookie=cookie, timeout=12.0, bypass_cache=True)
+    d = call("/likelist", {"uid": int(uid)}, cookie=cookie, timeout=12.0, retries=0, bypass_cache=True)
     check_account_result(d, "获取红心列表")
     ids = (d or {}).get("ids") or []
     if isinstance(ids, list):

@@ -10,7 +10,9 @@ CurrentMusic 累计每次播放实际收听的时长。绑定网易云后，服�
 2. Web 在实际收听达到首次同步门槛时提交累计时长，之后每新增约 30 秒提交一次。例如 `{"playId":42,"totalMs":60000,"finished":false}`。暂停和页面进入后台时也会尝试提交当前进度。
 3. 播完、切歌、停止或页面退出时提交 `{"playId":42,"totalMs":127000,"finished":true}`。相同 `playId` 的累计值按最大值保存，重试和乱序抵达的进度不会把时长重复累加。每次重播有独立的 `playId`。
 
-开始播放时可附带 `platform`。支持 `web`、`x`、`app`，对应的网易云上报名称为 `CurrentMusic Web`、`CurrentMusicX`、`CurrentMusic`。省略或传入其他值时，服务端按 User-Agent 识别，浏览器归为 `web`，旧版 CurrentMusicX 的 OkHttp 请求归为 `x`，其他请求归为 `app`。使用 `playId` 上报进度时沿用该次播放开始时的类型。
+开始播放时可附带 `platform`。支持 `web`、`x`、`app`，对应的网易云上报名称为 `CurrentMusic Web`、`CurrentMusicX`、`CurrentMusic`。省略或传入其他值时，服务端按 User-Agent 识别，浏览器归为 `web`，旧版 CurrentMusicX 的 OkHttp 请求归为 `x`，其他请求归为默认客户端。
+
+> 网易云 `POST /cm/plays/{ncmId}` 开始播放及播放中进度上报（`finished` 不为 `true`）会自动同步并续期 `platform = "netease"` 的「正在听歌」状态。若需上报 QQ 音乐、酷狗、汽水音乐、哔哩哔哩、本地曲库等任意平台实时在听状态或暂停清除状态，请使用[多平台正在听歌状态与上报](listening-status-api.md)的 `PUT/DELETE /cm/plays/listening`。求归为 `app`。使用 `playId` 上报进度时沿用该次播放开始时的类型。
 
 服务端继续兼容旧客户端的 `{"ms":30000}` 增量格式。旧客户端没有结束标记，累计满 60 秒时触发一次同步。若开始请求显式指定了 `platform`，增量请求也应带上相同的值。
 

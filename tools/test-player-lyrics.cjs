@@ -59,7 +59,7 @@ const assert = require('node:assert/strict');
     await text.waitFor();
     await page.waitForFunction(() =>
       document.querySelector('#plLyric .lp-lyric.is-active .lp-lyric__text')?.style.maskImage.includes('gradient'));
-    assert.equal(await text.evaluate(el => getComputedStyle(el).fontSize), '19px');
+    assert.equal(await text.evaluate(el => getComputedStyle(el).fontSize), '17px');
     const mask = () => text.evaluate(el => el.style.maskImage);
     const gap = await mask();
     await page.waitForTimeout(120);
