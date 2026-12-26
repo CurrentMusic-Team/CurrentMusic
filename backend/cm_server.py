@@ -70,6 +70,7 @@ import cm_lines
 import cm_usage
 import cm_permissions
 import cm_status_events
+import cm_x_polls
 import cm_x_releases
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -1328,7 +1329,7 @@ def jresp(handler, code, obj, cache_control=None, extra_headers=None):
         cache_control = "no-store"
     if path.startswith(("/music-service/", "/kugou/", "/ytmusic/")) or path == "/passport/token":
         cache_control = "no-store"
-    if path.rstrip("/") == "/feedback" or path.startswith(("/feedback/", "/admin/")):
+    if path.rstrip("/") in ("/feedback", "/x/polls") or path.startswith(("/feedback/", "/x/polls/", "/admin/")):
         cache_control = "no-store"
     if path.startswith(("/social/", "/admin/social/")):
         cache_control = "private, no-store"
@@ -3632,6 +3633,19 @@ def route(handler, method):
         own = [
             ("GET", "/health", "公开", "服务健康检查"),
             ("GET", "/x/releases", "公开", "CurrentMusicX CI 更新元数据，传 channel=ci；结果共享缓存 60 秒"),
+            ("GET", "/x/polls", "可选登录", "获取 CurrentMusicX 新功能投票列表；支持 channel、status、appVersion、unvotedOnly=1、limit"),
+            ("GET", "/x/polls/{id}", "可选登录", "获取单条新功能投票详情与当前票数（草稿返回 404）"),
+            ("PUT", "/x/polls/{id}/vote", "Bearer", "提交或修改点赞/点踩 {vote, comment?, appVersion?, channel?}，按账号去重并追加流水"),
+            ("DELETE", "/x/polls/{id}/vote", "Bearer", "撤回本人当前投票（仅进行中允许，保留撤回流水）"),
+            ("GET", "/admin/x/polls", "管理员 Bearer", "管理端查询新功能投票列表与总览计数"),
+            ("POST", "/admin/x/polls", "管理员 Bearer", "创建 CurrentMusicX 新功能投票"),
+            ("GET", "/admin/x/polls/records", "管理员 Bearer", "全局投票流水时间线（游标分页，支持 pollId/userId/action 筛选）"),
+            ("GET", "/admin/x/polls/{id}", "管理员 Bearer", "单条投票管理详情（含按 appVersion 统计与管理日志）"),
+            ("PUT", "/admin/x/polls/{id}", "管理员 Bearer", "编辑新功能投票信息（需 revision 乐观锁）"),
+            ("POST", "/admin/x/polls/{id}/status", "管理员 Bearer", "变更投票状态 draft/active/closed/archived（需 revision）"),
+            ("POST", "/admin/x/polls/{id}/decision", "管理员 Bearer", "记录功能采纳结论 pending/adopted/removed/iterating（需 revision，可选 closePoll）"),
+            ("GET", "/admin/x/polls/{id}/votes", "管理员 Bearer", "查看某投票的当前有效票明细（支持 vote 筛选与分页）"),
+            ("GET", "/admin/x/polls/{id}/records", "管理员 Bearer", "查看某投票的完整投票/改票/撤回历史流水（游标分页）"),
             ("GET", "/usage", "公开", "API 调用与歌曲流量的年、月、周、日聚合"),
             ("POST", "/usage/audio", "Bearer", "幂等上报直连歌曲的累计估算字节"),
             ("GET", "/currenttv/capabilities", "公开", "CurrentTV 影视平台目录与播放能力开关。"),
@@ -5970,6 +5984,52 @@ def route(handler, method):
                          cache_control="no-store")
         return jresp(handler, 200, releases, cache_control="no-store")
 
+    # CurrentMusicX CI 新功能轻打扰投票
+    if path == "/x/polls" and method == "GET":
+        u = optional_user(handler)
+        try:
+            poll_limit = int(q.get("limit") or 20)
+        except ValueError:
+            raise ApiError(400, "无效的 limit 参数") from None
+        unvoted_only = _truthy(q.get("unvotedOnly"))
+        return jresp(handler, 200, _policy_call(
+            cm_x_polls.list_public_polls,
+            u["id"] if u else None,
+            q.get("channel") or "ci",
+            q.get("status") or "active",
+            q.get("appVersion") or "",
+            unvoted_only,
+            poll_limit,
+        ), cache_control="no-store")
+
+    x_poll = re.fullmatch(r"/x/polls/(\d+)", path)
+    if x_poll and method == "GET":
+        u = optional_user(handler)
+        return jresp(handler, 200, _policy_call(
+            cm_x_polls.get_public_poll,
+            _community_id(x_poll[1]),
+            u["id"] if u else None,
+        ), cache_control="no-store")
+
+    x_poll_vote = re.fullmatch(r"/x/polls/(\d+)/vote", path)
+    if x_poll_vote and method == "PUT":
+        u = require_user(handler, allow_query=False)
+        return jresp(handler, 200, _policy_call(
+            cm_x_polls.cast_vote,
+            _community_id(x_poll_vote[1]),
+            u["id"],
+            body,
+        ), cache_control="no-store")
+
+    if x_poll_vote and method == "DELETE":
+        u = require_user(handler, allow_query=False)
+        return jresp(handler, 200, _policy_call(
+            cm_x_polls.withdraw_vote,
+            _community_id(x_poll_vote[1]),
+            u["id"],
+            body,
+        ), cache_control="no-store")
+
     # ======================== CurrentMusicX 安装包直链（v1.28.23） ========================
     # 上游是第三方仓库（bileizhen/CurrentMusicX）的 GitHub Releases；本机由
     # tools/sync-cmx-releases.py + currentmusic-x-sync.timer 每 3 分钟镜像一次，
@@ -6650,6 +6710,90 @@ def route(handler, method):
         action = "update" if status_action[2] == "updates" else status_action[2]
         return jresp(handler, 200, _policy_call(cm_status_events.change_event, actor["id"],
                                                 _community_id(status_action[1]), action, body))
+
+    # CurrentMusicX CI 新功能投票管理
+    if path == "/admin/x/polls" and method == "GET":
+        try:
+            poll_limit = int(q.get("limit") or 30)
+            poll_offset = int(q.get("offset") or 0)
+        except ValueError:
+            raise ApiError(400, "无效的分页参数") from None
+        return jresp(handler, 200, _policy_call(
+            cm_x_polls.admin_list_polls,
+            q.get("status") or "all",
+            q.get("channel") or "all",
+            q.get("decision") or "all",
+            q.get("q") or "",
+            poll_limit,
+            poll_offset,
+        ))
+
+    if path == "/admin/x/polls" and method == "POST":
+        actor = require_admin(handler, "x_polls.write", allow_query=False)
+        return jresp(handler, 201, _policy_call(cm_x_polls.admin_create_poll, actor["id"], body))
+
+    if path == "/admin/x/polls/records" and method == "GET":
+        try:
+            poll_id_filter = _community_id(q["pollId"]) if q.get("pollId") else None
+            user_id_filter = _community_id(q["userId"]) if q.get("userId") else None
+            before = int(q.get("before") or 2**63 - 1)
+            rec_limit = int(q.get("limit") or 50)
+        except ValueError:
+            raise ApiError(400, "无效的筛选或分页参数") from None
+        return jresp(handler, 200, _policy_call(
+            cm_x_polls.admin_list_records,
+            poll_id_filter,
+            q.get("action") or "all",
+            user_id_filter,
+            before,
+            rec_limit,
+        ))
+
+    admin_poll = re.fullmatch(r"/admin/x/polls/(\d+)", path)
+    if admin_poll and method == "GET":
+        return jresp(handler, 200, _policy_call(cm_x_polls.admin_get_poll, _community_id(admin_poll[1])))
+
+    if admin_poll and method == "PUT":
+        actor = require_admin(handler, "x_polls.write", allow_query=False)
+        return jresp(handler, 200, _policy_call(cm_x_polls.admin_update_poll, actor["id"], _community_id(admin_poll[1]), body))
+
+    admin_poll_action = re.fullmatch(r"/admin/x/polls/(\d+)/(status|decision)", path)
+    if admin_poll_action and method == "POST":
+        actor = require_admin(handler, "x_polls.write", allow_query=False)
+        fn = cm_x_polls.admin_set_status if admin_poll_action[2] == "status" else cm_x_polls.admin_set_decision
+        return jresp(handler, 200, _policy_call(fn, actor["id"], _community_id(admin_poll_action[1]), body))
+
+    admin_poll_votes = re.fullmatch(r"/admin/x/polls/(\d+)/votes", path)
+    if admin_poll_votes and method == "GET":
+        try:
+            vote_limit = int(q.get("limit") or 50)
+            vote_offset = int(q.get("offset") or 0)
+        except ValueError:
+            raise ApiError(400, "无效的分页参数") from None
+        return jresp(handler, 200, _policy_call(
+            cm_x_polls.admin_list_votes,
+            _community_id(admin_poll_votes[1]),
+            q.get("vote") or "all",
+            vote_limit,
+            vote_offset,
+        ))
+
+    admin_poll_records = re.fullmatch(r"/admin/x/polls/(\d+)/records", path)
+    if admin_poll_records and method == "GET":
+        try:
+            user_id_filter = _community_id(q["userId"]) if q.get("userId") else None
+            before = int(q.get("before") or 2**63 - 1)
+            rec_limit = int(q.get("limit") or 50)
+        except ValueError:
+            raise ApiError(400, "无效的筛选或分页参数") from None
+        return jresp(handler, 200, _policy_call(
+            cm_x_polls.admin_list_records,
+            _community_id(admin_poll_records[1]),
+            q.get("action") or "all",
+            user_id_filter,
+            before,
+            rec_limit,
+        ))
 
     if path == "/admin/ai" and method == "GET":
         require_admin(handler)

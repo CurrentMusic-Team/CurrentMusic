@@ -371,6 +371,19 @@ export const api = {
   adminCreateStatusEvent: body => call('POST', '/admin/status/events', { auth: true, body }),
   adminChangeStatusEvent: (id, method, action, body) => call(method,
     '/admin/status/events/' + id + (action ? '/' + action : ''), { auth: true, body }),
+  adminXPolls: (params = {}) => call('GET', '/admin/x/polls?' + new URLSearchParams(
+    Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')).toString(), { auth: true }),
+  adminXPoll: id => call('GET', '/admin/x/polls/' + encodeURIComponent(id), { auth: true }),
+  adminCreateXPoll: body => call('POST', '/admin/x/polls', { auth: true, body }),
+  adminUpdateXPoll: (id, body) => call('PUT', '/admin/x/polls/' + encodeURIComponent(id), { auth: true, body }),
+  adminSetXPollStatus: (id, body) => call('POST', '/admin/x/polls/' + encodeURIComponent(id) + '/status', { auth: true, body }),
+  adminSetXPollDecision: (id, body) => call('POST', '/admin/x/polls/' + encodeURIComponent(id) + '/decision', { auth: true, body }),
+  adminXPollVotes: (id, params = {}) => call('GET', '/admin/x/polls/' + encodeURIComponent(id) + '/votes?' +
+    new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')).toString(), { auth: true }),
+  adminXPollRecords: (id, params = {}) => call('GET', '/admin/x/polls/' + encodeURIComponent(id) + '/records?' +
+    new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')).toString(), { auth: true }),
+  adminAllXPollRecords: (params = {}) => call('GET', '/admin/x/polls/records?' +
+    new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')).toString(), { auth: true }),
   adminFeedbackAttachments: id => call('GET', '/admin/feedback/attachments/' + encodeURIComponent(id), { auth: true }),
   async adminFeedbackAttachment(group, file) {
     // 媒体文件走浏览器 fetch，现有原生桥只传输 JSON。
