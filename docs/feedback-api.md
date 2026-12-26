@@ -9,7 +9,7 @@ CurrentMusic 网页的「设置 → 关于与帮助 → 引导与协议 → 意�
 - 故障用 [报告问题模板](https://github.com/bileizhen/CurrentMusicX/blob/main/.github/ISSUE_TEMPLATE/bug.yml)，标题前缀为 `[Bug]`。字段包含版本、设备、安装来源、模块、复现步骤、实际与预期结果、频率、环境和诊断信息。
 - 改进建议用 [功能建议模板](https://github.com/bileizhen/CurrentMusicX/blob/main/.github/ISSUE_TEMPLATE/feature.yml)，标题前缀为 `[Feature]`。字段包含模块、需求与场景、建议方案和补充信息。
 
-AI 从用户提供的信息填写各字段。缺少的必填信息会标为「不清楚」，缺少的可选信息会标为 `_No response_`，无法识别的模块归为「其他」。Bug 模板中的搜索和隐私检查确认框保持未勾选。服务端随创建请求提交模板对应的 `bug` 或 `enhancement` 标签，GitHub 根据发帖身份权限决定是否应用。
+AI 从用户提供的信息填写各字段。缺少的必填信息会标为「不清楚」，缺少的可选信息会标为 `_No response_`，无法识别的模块归为「其他」。Bug 模板中的搜索和隐私检查确认框保持未勾选。服务端随创建请求提交模板对应的 `缺陷` 或 `功能请求` 标签；创建返回 422 时会去掉标签重试一次。
 
 服务端对反馈中的常见凭据、联系方式和链接做脱敏。发送给模型和 GitHub 的文字不附带 CurrentMusic 账号资料。数据库存储回执及附件标识、大小、校验摘要和到期时间，原始反馈文字不写入数据库。
 
