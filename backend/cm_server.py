@@ -57,6 +57,7 @@ import cm_net
 import cm_ncm_registry
 import cm_passport
 import cm_qq
+import cm_qq_playback
 import cm_qq_registry
 import cm_rooms
 import cm_sms
@@ -95,6 +96,8 @@ VALID_LEVELS = ("standard", "exhigh", "lossless", "hires", "sky", "jyeffect", "j
 
 def _audio_source_catalog():
     platforms = ["netease"]
+    if cm_qq_playback.playback_enabled():
+        platforms.append("qqmusic")
     if cm_kugou.playback_enabled():
         platforms.append("kugou")
     if cm_ytmusic.playback_enabled():
@@ -1036,9 +1039,18 @@ def resolve_play_url(ncm_id, level="auto", immerse=None, real_ip=None,
             if match_mode == "none":
                 raise OfficialPlaybackError(str(exc) or "官方音源暂不可用") from None
     if match_mode == "auto" and user and origin and origin.startswith("https://"):
+        can_qq = cm_qq_playback.playback_enabled() and cm_qq_playback.authorized_user(user)
         can_kugou = cm_kugou.playback_enabled() and cm_kugou.authorized_user(user)
         can_ytmusic = cm_ytmusic.playback_enabled() and cm_ytmusic.authorized(user["id"])
-        title, artist, duration_ms = _ncm_track_metadata(ncm_id, real_ip=real_ip) if (can_kugou or can_ytmusic) else ("", "", 0)
+        title, artist, duration_ms = _ncm_track_metadata(ncm_id, real_ip=real_ip) if (can_qq or can_kugou or can_ytmusic) else ("", "", 0)
+        if can_qq and title:
+            qq_quality = cm_qq_playback.map_netease_level(level)
+            try:
+                qq = cm_qq_playback.resolve_match(title, artist, duration_ms, quality=qq_quality,
+                                                  uid=user["id"], origin=origin)
+                return _fallback_stream_payload(qq, "qqmusic", duration_ms, started, level)
+            except cm_qq_playback.Error as exc:
+                log.warning("QQ 音乐回退失败 song=%s level=%s code=%s", ncm_id, level, exc.code)
         if can_kugou and title:
             kg_quality = level if level in ("standard", "exhigh", "lossless") else "auto"
             try:
@@ -2725,6 +2737,19 @@ def route(handler, method):
     if administrative:
         require_admin(handler, administrative, allow_query=not path.startswith("/admin/"))
 
+    if path == "/qqmusic/capabilities" and method == "GET":
+        return jresp(handler, 200, cm_qq_playback.capabilities(), cache_control="no-store")
+
+    qq_playback_media = re.fullmatch(r"/qqmusic/media/([A-Za-z0-9_-]{32})", path)
+    if qq_playback_media and method in ("GET", "HEAD"):
+        try:
+            return cm_qq_playback.stream(
+                handler, qq_playback_media[1],
+                lambda uid: cm_qq_playback.authorized_user(cm_db.get_user(uid)),
+            )
+        except cm_qq_playback.Error as exc:
+            return jresp(handler, exc.status, {"code": exc.code, "error": str(exc)}, cache_control="no-store")
+
     if cm_qq.is_path(path):
         if path == "/qqmusic/login/qr/key" and method == "POST" and auth_rate_limited(ip):
             raise ApiError(429, "登录尝试过于频繁，请稍后再试")
@@ -2899,6 +2924,58 @@ def route(handler, method):
                 "match": q.get("match"),
                 "format": q.get("format"),
             }, user=user)
+        if platform == "qqmusic":
+            if not cm_qq_playback.authorized_user(user):
+                return jresp(handler, 403, {"code": "account_access_restricted", "error": "当前账号没有 QQ 音乐播放权限"})
+            if not cm_qq_playback.playback_enabled():
+                return jresp(handler, 404, {"code": "unsupported_operation", "error": "当前流声引擎未启用 QQ 音乐服务端播放"})
+            ident = (q.get("id") or "").strip()
+            title = (q.get("title") or "").strip()
+            artist = (q.get("artist") or "").strip()
+            raw_duration = (q.get("durationMs") or "").strip()
+            duration_ms = 0
+            if raw_duration:
+                try:
+                    duration_ms = int(raw_duration)
+                except ValueError:
+                    return jresp(handler, 400, {"code": "invalid_input", "error": "durationMs 必须是整数"})
+            quality = (q.get("level") or q.get("quality") or "auto").strip().lower()
+            if not ident and not title:
+                return jresp(handler, 400, {"code": "invalid_input", "error": "需要提供 QQ 音乐曲目 id 或曲目 title"})
+            try:
+                if ident:
+                    result = cm_qq_playback.resolve(ident, quality, user["id"], base_url(handler))
+                    matched = False
+                else:
+                    result = cm_qq_playback.resolve_match(
+                        title, artist, duration_ms, quality,
+                        uid=user["id"], origin=base_url(handler),
+                    )
+                    matched = True
+            except cm_qq_playback.Error as exc:
+                return jresp(handler, exc.status, {"code": exc.code, "error": str(exc)})
+            payload = {
+                "url": result["url"],
+                "level": "matched" if matched else result["quality"],
+                "quality": result["quality"],
+                "requestedLevel": quality,
+                "type": result["format"],
+                "format": result["format"],
+                "br": result["bitrate"],
+                "bitrate": result["bitrate"],
+                "size": result.get("size", 0),
+                "durationMs": result.get("durationMs", 0),
+                "expi": result["expiresIn"],
+                "expiresIn": result["expiresIn"],
+                "provider": "qqmusic",
+                "source": "currentmusic-engine:qqmusic",
+                "sourceId": result["id"],
+            }
+            if matched:
+                payload["matchSource"] = "qqmusic"
+                payload["sourceTitle"] = result.get("sourceTitle", "")
+                payload["expectedDurationMs"] = result.get("expectedDurationMs", 0)
+            return jresp(handler, 200, payload)
         if platform == "kugou":
             if not cm_kugou.authorized_user(user):
                 return jresp(handler, 403, {"code": "account_access_restricted", "error": "当前账号没有酷狗播放权限"})
@@ -3791,8 +3868,10 @@ def route(handler, method):
             ("POST", "/kugou/account/verify", "Bearer", "以当前账号绑定验证码登录。传 code。"),
             ("DELETE", "/kugou/account", "Bearer", "解除当前账号的酷狗绑定。"),
             ("GET", "/kugou/media/{ticket}", "播放票据", "短时有效的 HTTPS 媒体地址，支持 HEAD 和单段 Range。"),
-            ("GET", "/audio-sources", "Bearer", "自研音源 v1 导入目录，返回音源名称和当前服务端已启用的平台（netease、kugou、ytmusic）。详见 /api-docs/reference/guide-audio-sources-api/"),
-            ("GET", "/audio-sources/currentmusic-engine/resolve", "Bearer", "已导入的流声引擎音源取链，按 platform（默认 netease，可选 kugou、ytmusic）分发；网易云接受 id/level/refresh/supportsDolby/supportsVivid/match/format，酷狗和 YT Music 均支持 id 直传或 title/artist/durationMs 跨平台匹配。详见 /api-docs/reference/guide-audio-sources-api/"),
+            ("GET", "/qqmusic/capabilities", "公开", "探测 QQ 音乐曲库、服务端 Cookie 取流能力与支持音质列表。"),
+            ("GET", "/qqmusic/media/{ticket}", "播放票据", "QQ 音乐服务端取流的短时 HTTPS 代理地址，支持 HEAD 和单段 Range，隐藏上游 vkey 与 Cookie。"),
+            ("GET", "/audio-sources", "Bearer", "自研音源 v1 导入目录，返回音源名称和当前服务端已启用的平台（netease、qqmusic、kugou、ytmusic）。详见 /api-docs/reference/guide-audio-sources-api/"),
+            ("GET", "/audio-sources/currentmusic-engine/resolve", "Bearer", "已导入的流声引擎音源取链，按 platform（默认 netease，可选 qqmusic、kugou、ytmusic）分发；网易云接受 id/level/refresh/supportsDolby/supportsVivid/match/format，QQ 音乐、酷狗和 YT Music 均支持 id 直传或 title/artist/durationMs 跨平台匹配。详见 /api-docs/reference/guide-audio-sources-api/"),
             ("GET", "/badges/powered-by.svg", "公开", "流声引擎署名徽章，返回 SVG；lang 可选 zh-CN（默认）或 en。嵌入示例 /api-docs/reference/guide-engine-badge-api/"),
             ("GET", "/status/email/unsubscribe", "邮件链接", "打开服务状态邮件退订确认页，需退订链接中的 token"),
             ("POST", "/status/email/unsubscribe", "邮件链接", "确认退订服务状态邮件，表单字段 token，可重复提交"),
@@ -7378,7 +7457,7 @@ class Handler(BaseHTTPRequestHandler):
     def _run(self, method):
         path = self.path.split("?", 1)[0].rstrip("/")
         if path.startswith("/"):
-            cm_usage.note_api(path.rsplit("/", 1)[0] if path.startswith(("/kugou/media/", "/bilibili/media/", "/ytmusic/media/")) else path)
+            cm_usage.note_api(path.rsplit("/", 1)[0] if path.startswith(("/kugou/media/", "/bilibili/media/", "/ytmusic/media/", "/qqmusic/media/")) else path)
         # HEAD 语义 = 与 GET 同样的响应头、但不带响应体。BaseHTTPRequestHandler 不会自动
         # 抑制响应体，故这里把 wfile 换成一个丢弃写入的包装（Content-Length 仍如实声明）。
         if method == "HEAD":
@@ -7406,6 +7485,8 @@ class Handler(BaseHTTPRequestHandler):
             jresp(self, e.status, {"error": e.error, "error_description": e.desc})
         except cm_ncm.NcmError as e:
             jresp(self, 502, {"error": str(e)})
+        except cm_qq_playback.Error as e:
+            jresp(self, e.status, {"error": str(e), "code": e.code}, cache_control="no-store")
         except cm_qq.Error as e:
             jresp(self, e.status, e.body)
         except cm_currenttv.Error as e:
@@ -7458,7 +7539,7 @@ class Handler(BaseHTTPRequestHandler):
         headers = "Authorization,Content-Type"
         if qq or path in ("/library/v2/playlists/import", "/library/v2/playlists/import/sources"):
             headers += ",X-QQ-Session"
-        elif path.startswith(("/bilibili/media/", "/ytmusic/media/")):
+        elif path.startswith(("/bilibili/media/", "/ytmusic/media/", "/qqmusic/media/")):
             headers += ",Range"
         elif path.startswith("/feedback/") and "/media/" in path:
             headers += ",X-Feedback-Media-Consent"
@@ -7472,7 +7553,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_request(self, code="-", size="-"):
         path = getattr(self, "path", "").split("?", 1)[0].rstrip("/")
-        if path.startswith(("/kugou/media/", "/bilibili/media/", "/ytmusic/media/")):
+        if path.startswith(("/kugou/media/", "/bilibili/media/", "/ytmusic/media/", "/qqmusic/media/")):
             return
         if cm_qq.is_path(path):
             entry = cm_qq_registry.match(path[len(cm_qq_registry.PREFIX):])
@@ -7482,7 +7563,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):  # 精简访问日志
         path = getattr(self, "path", "").split("?", 1)[0]
-        if path.startswith(("/kugou/media/", "/bilibili/media/", "/ytmusic/media/")) or cm_qq.is_path(path):
+        if path.startswith(("/kugou/media/", "/bilibili/media/", "/ytmusic/media/", "/qqmusic/media/")) or cm_qq.is_path(path):
             return
         log.info("%s %s %s", self.client_address[0], self.command, path)
 

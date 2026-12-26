@@ -34,6 +34,7 @@ globalThis.Audio = class Audio {
 
 const { pickYtmusicCandidate, resetYtmusicCapabilityCache } = await import('../web/src/ytmusic.js');
 const { resetKugouCapabilityCache } = await import('../web/src/kugou.js');
+const { resetQqCapabilityCache } = await import('../web/src/qqmusic.js');
 const { pickMatchedNcmId, resolveSongUrl } = await import('../web/src/songurl.js');
 const { importServerAudio } = await import('../web/src/server-audio-source.js');
 const { network } = await import('../web/src/network.js');
@@ -83,6 +84,7 @@ function jsonResponse(data, status = 200) {
 }
 
 function resetCaches() {
+  resetQqCapabilityCache();
   resetKugouCapabilityCache();
   resetYtmusicCapabilityCache();
 }
@@ -103,6 +105,9 @@ async function testFallbackSequence() {
     const u = new URL(url);
     const path = u.pathname + u.search;
     calls.push((init.method || 'GET') + ' ' + path);
+    if (u.pathname === '/cm/qqmusic/capabilities') {
+      return jsonResponse({ catalog: true, playback: scenario.qqPlayback ?? false, serverCookie: scenario.qqPlayback ?? false });
+    }
     if (u.pathname === '/cm/kugou/capabilities') {
       return jsonResponse({ catalog: true, playback: scenario.kgPlayback ?? true });
     }
@@ -167,6 +172,18 @@ async function testFallbackSequence() {
         if (scenario.serverPrimaryOk) return jsonResponse({ url: 'https://cdn.example.test/server.flac', level: 'lossless', type: 'flac' });
         return jsonResponse({ error: '官方不可播', code: 'official_unavailable' }, 502);
       }
+      if (platform === 'qqmusic') {
+        if (scenario.serverQqFail) return jsonResponse({ error: 'QQ 未匹配', code: 'playback_match_failed' }, 502);
+        return jsonResponse({
+          url: 'https://music.20110208.xyz/cm/qqmusic/media/' + 'q'.repeat(32),
+          level: u.searchParams.get('id') ? (u.searchParams.get('level') || 'master') : 'matched',
+          quality: 'master',
+          format: 'flac',
+          provider: 'qqmusic',
+          sourceId: u.searchParams.get('id') || '004UgE7o1Gvsui',
+          ...(u.searchParams.get('id') ? {} : { matchSource: 'qqmusic', sourceTitle: '对不起' }),
+        });
+      }
       if (platform === 'kugou') {
         if (scenario.serverKgFail) return jsonResponse({ error: '酷狗未匹配', code: 'playback_match_failed' }, 502);
         return jsonResponse({
@@ -206,17 +223,32 @@ async function testFallbackSequence() {
   assert.equal(res.level, 'lossless');
   assert.deepEqual(calls, ['GET /cm/ncm/song/url?id=186010&level=auto&allowBilibili=1&supportsVivid=0&match=0&alts=1']);
 
-  // 2. Official fails -> KuGou Concept succeeds FIRST (no ytmusic, no match=only).
+  // 2. Official fails -> KuGou Concept succeeds when QQ playback disabled (no ytmusic, no match=only).
   resetCaches();
   calls.length = 0;
   const stages2 = [];
-  scenario = { officialOk: false, kgPlayback: true, ytPlayback: true, matchedOk: true };
+  scenario = { officialOk: false, qqPlayback: false, kgPlayback: true, ytPlayback: true, matchedOk: true };
   res = await resolveSongUrl(ncmTrack, 'auto', undefined, { onFallback: s => stages2.push(s) });
   assert.equal(res.provider, 'kugou');
   assert.equal(res.level, 'kugou');
   assert.equal(res.fallback, true);
-  assert.deepEqual(stages2, ['kugou']);
+  assert.deepEqual(stages2, ['qqmusic', 'kugou']);
   assert.ok(calls.some(c => c.includes('/cm/kugou/v1/playback.resolve')));
+  assert.ok(!calls.some(c => c.includes('/cm/ytmusic/')));
+  assert.ok(!calls.some(c => c.includes('match=only')));
+
+  // 2b. Official fails + QQ playback enabled -> QQ Music wins FIRST (skips KuGou/YT/match).
+  resetCaches();
+  calls.length = 0;
+  const stages2b = [];
+  scenario = { officialOk: false, qqPlayback: true, kgPlayback: true, ytPlayback: true, matchedOk: true };
+  res = await resolveSongUrl(ncmTrack, 'auto', undefined, { onFallback: s => stages2b.push(s) });
+  assert.equal(res.provider, 'qqmusic');
+  assert.equal(res.level, 'qqmusic');
+  assert.equal(res.fallback, true);
+  assert.deepEqual(stages2b, ['qqmusic']);
+  assert.ok(calls.some(c => c.includes('platform=qqmusic')));
+  assert.ok(!calls.some(c => c.includes('/cm/kugou/')));
   assert.ok(!calls.some(c => c.includes('/cm/ytmusic/')));
   assert.ok(!calls.some(c => c.includes('match=only')));
 
@@ -238,7 +270,7 @@ async function testFallbackSequence() {
   res = await resolveSongUrl(ncmTrack, 'auto', undefined, { onFallback: s => stages4.push(s) });
   assert.equal(res.provider, 'ytmusic');
   assert.equal(res.level, 'ytmusic');
-  assert.deepEqual(stages4, ['kugou', 'ytmusic']);
+  assert.deepEqual(stages4, ['qqmusic', 'kugou', 'ytmusic']);
   assert.ok(calls.some(c => c.includes('/cm/kugou/v1/playback.resolve')));
   assert.ok(calls.some(c => c.includes('/cm/ytmusic/v1/playback.resolve')));
   assert.ok(!calls.some(c => c.includes('match=only')));
@@ -250,7 +282,7 @@ async function testFallbackSequence() {
   scenario = { officialOk: false, kgPlayback: false, ytPlayback: true, ytResolveFail: true, matchedOk: true };
   res = await resolveSongUrl(ncmTrack, 'auto', undefined, { onFallback: s => stages5.push(s) });
   assert.equal(res.level, 'matched');
-  assert.deepEqual(stages5, ['kugou', 'ytmusic', 'match']);
+  assert.deepEqual(stages5, ['qqmusic', 'kugou', 'ytmusic', 'match']);
   assert.ok(calls.some(c => c.includes('/cm/ytmusic/v1/playback.resolve')));
   assert.ok(calls.some(c => c.includes('match=only')));
 
@@ -290,47 +322,70 @@ async function testFallbackSequence() {
   assert.ok(calls.some(c => c.includes('/cm/ncm/search')));
   assert.ok(calls.some(c => c.includes('/cm/ncm/song/url?id=186016&level=auto&match=only')));
 
-  // 10. QQ track without QQ session keeps QR login prompt without fallback.
+  // 10. QQ track without QQ session keeps QR login prompt when server QQ playback is disabled.
   const qqTrack = { ncm_id: 'qq:001', provider: 'qqmusic', qq_mid: '001', name: '对不起', artists: '周杰伦', duration: 226000 };
+  resetCaches();
   calls.length = 0;
+  scenario = { qqPlayback: false };
   await assert.rejects(() => resolveSongUrl(qqTrack, 'auto'), /扫码登录/);
-  assert.deepEqual(calls, []);
+  assert.ok(calls.every(c => c.includes('/cm/qqmusic/capabilities')));
+
+  // 10b. QQ track without QQ session plays directly via server-side Cookie injection when enabled.
+  resetCaches();
+  calls.length = 0;
+  scenario = { qqPlayback: true };
+  res = await resolveSongUrl(qqTrack, 'master');
+  assert.equal(res.provider, 'qqmusic');
+  assert.equal(res.quality, 'master');
+  assert.ok(calls.some(c => c.includes('platform=qqmusic&id=001&level=master')));
 
   // 11. QQ track WITH QQ session fails -> tries KuGou first before YT Music.
   saveQqSession('b'.repeat(64));
   resetCaches();
   calls.length = 0;
-  scenario = { kgPlayback: true, ytPlayback: true };
+  scenario = { qqPlayback: false, kgPlayback: true, ytPlayback: true };
   res = await resolveSongUrl(qqTrack, 'auto');
   assert.equal(res.provider, 'kugou');
   assert.ok(calls.some(c => c.includes('/cm/qqmusic/song/url')));
   assert.ok(calls.some(c => c.includes('/cm/kugou/v1/playback.resolve')));
   assert.ok(!calls.some(c => c.includes('/cm/ytmusic/')));
 
-  // 12. Imported server source: primary fails -> tries platform=kugou, then platform=ytmusic.
+  // 12. Imported server source: primary fails -> tries platform=qqmusic, then platform=kugou, then platform=ytmusic.
   const { auth } = await import('../web/src/api.js');
   auth.saveLogin('cm_session_token_fixture', { id: 1, username: 'fixture' });
   importServerAudio(
     { base: BASE, scope: auth.scope },
-    { id: 'currentmusic-engine', name: '流声引擎', platforms: ['netease', 'kugou', 'ytmusic'] },
+    { id: 'currentmusic-engine', name: '流声引擎', platforms: ['netease', 'qqmusic', 'kugou', 'ytmusic'] },
   );
   network.provider = 'server';
 
   calls.length = 0;
-  scenario = { serverPrimaryOk: false, serverKgFail: false, serverYtFail: false };
+  scenario = { serverPrimaryOk: false, serverQqFail: false, serverKgFail: false, serverYtFail: false };
+  res = await resolveSongUrl(ncmTrack, 'auto');
+  assert.equal(res.provider, 'qqmusic');
+  assert.equal(res.level, 'qqmusic');
+  assert.equal(res.fallback, true);
+  assert.ok(calls.some(c => c.includes('platform=qqmusic')));
+  assert.ok(!calls.some(c => c.includes('platform=kugou')));
+  assert.ok(!calls.some(c => c.includes('platform=ytmusic')));
+
+  calls.length = 0;
+  scenario = { serverPrimaryOk: false, serverQqFail: true, serverKgFail: false, serverYtFail: false };
   res = await resolveSongUrl(ncmTrack, 'auto');
   assert.equal(res.provider, 'kugou');
   assert.equal(res.level, 'kugou');
   assert.equal(res.fallback, true);
+  assert.ok(calls.some(c => c.includes('platform=qqmusic')));
   assert.ok(calls.some(c => c.includes('platform=kugou')));
   assert.ok(!calls.some(c => c.includes('platform=ytmusic')));
 
   calls.length = 0;
-  scenario = { serverPrimaryOk: false, serverKgFail: true, serverYtFail: false };
+  scenario = { serverPrimaryOk: false, serverQqFail: true, serverKgFail: true, serverYtFail: false };
   res = await resolveSongUrl(ncmTrack, 'auto');
   assert.equal(res.provider, 'ytmusic');
   assert.equal(res.level, 'ytmusic');
   assert.equal(res.fallback, true);
+  assert.ok(calls.some(c => c.includes('platform=qqmusic')));
   assert.ok(calls.some(c => c.includes('platform=kugou')));
   assert.ok(calls.some(c => c.includes('platform=ytmusic')));
 }

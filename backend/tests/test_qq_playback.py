@@ -1,0 +1,250 @@
+"""Unit tests for server-side Cookie-injected QQ Music playback & scoped media proxy."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
+import json
+import os
+import sys
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import cm_qq
+import cm_qq_playback
+import cm_qq_catalog
+
+
+class _DummyWfile:
+    def __init__(self):
+        self.buf = io.BytesIO()
+
+    def write(self, data):
+        return self.buf.write(data)
+
+
+class _DummyHandler:
+    def __init__(self, headers=None, head_only=False, client_ip="198.51.100.10"):
+        self.headers = headers or {}
+        self.head_only = head_only
+        self.client_address = (client_ip, 12345)
+        self.status = None
+        self.sent_headers = {}
+        self.wfile = _DummyWfile()
+        self.close_connection = False
+
+    def send_response(self, code):
+        self.status = code
+
+    def send_header(self, k, v):
+        self.sent_headers[k] = v
+
+    def end_headers(self):
+        pass
+
+
+class _FakeCdnResponse:
+    def __init__(self, status=206, headers=None, body=b"fLaC\x00\x00\x00\x22\x00\x00\x00\x00\x00\x00\x00\x00"):
+        self.status = status
+        self.headers = headers or {}
+        self._buf = io.BytesIO(body)
+
+    def read(self, n=-1):
+        return self._buf.read(n)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+class _FakeUpstream(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.server.calls.append((self.path, dict(self.headers)))
+        if "type=hires" in self.path:
+            payload = {"result": 400, "errMsg": "no hires"}
+        elif "id=unauth" in self.path:
+            payload = {"result": 301, "errMsg": "not logged in"}
+        elif "id=preview" in self.path:
+            payload = {"result": 100, "data": "http://aqqmusic.tc.qq.com/RS0200preview.mp3?vkey=secret&uin=123"}
+        elif "id=badhost" in self.path:
+            payload = {"result": 100, "data": "http://evil.example.com/F00000bad.flac?vkey=secret"}
+        else:
+            ext = "flac" if any(k in self.path for k in ("master", "atmos2", "atmos", "flac")) else "ogg" if "ogg" in self.path else "m4a" if "m4a" in self.path else "mp3"
+            payload = {"result": 100, "data": f"http://aqqmusic.tc.qq.com/F000004UgE7o1Gvsui.{ext}?vkey=secretvkey&uin=999999"}
+        raw = json.dumps(payload).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+
+class QqPlaybackTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), _FakeUpstream)
+        cls.server.calls = []
+        cls.port = cls.server.server_address[1]
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(3)
+
+    def setUp(self):
+        self.server.calls.clear()
+        with cm_qq_playback._ticket_lock:
+            cm_qq_playback._tickets.clear()
+
+    def test_base_and_flags(self):
+        with mock.patch.dict(os.environ, {"CM_QQ_PLAYBACK_BASE": f"http://127.0.0.1:{self.port}", "CM_QQ_PLAYBACK": "1"}):
+            self.assertEqual(cm_qq_playback.base(), f"http://127.0.0.1:{self.port}")
+            self.assertTrue(cm_qq_playback.playback_enabled())
+            caps = cm_qq_playback.capabilities()
+            self.assertTrue(caps["playback"])
+            self.assertTrue(caps["serverCookie"])
+            self.assertIn("master", caps["qualities"])
+            self.assertIn("atmos2", caps["qualities"])
+            self.assertIn("ogg320", caps["qualities"])
+
+        for bad in ("https://127.0.0.1:3300", "http://example.com:3300", "http://127.0.0.1:3300/path", "http://u:p@127.0.0.1:3300"):
+            with mock.patch.dict(os.environ, {"CM_QQ_PLAYBACK_BASE": bad, "CM_QQ_PLAYBACK": "1"}):
+                self.assertEqual(cm_qq_playback.base(), "")
+                self.assertFalse(cm_qq_playback.playback_enabled())
+
+    def test_cdn_validation_rejects_preview_and_untrusted_hosts(self):
+        self.assertTrue(cm_qq_playback._cdn_url("http://aqqmusic.tc.qq.com/AI00000r2OOT4Egw4t.flac?vkey=abc"))
+        self.assertTrue(cm_qq_playback._cdn_url("https://stream.qqmusic.qq.com/F000abc.flac"))
+        self.assertFalse(cm_qq_playback._cdn_url("http://aqqmusic.tc.qq.com/RS0200preview.mp3?vkey=abc"))
+        self.assertFalse(cm_qq_playback._cdn_url("http://127.0.0.1/F000abc.flac"))
+        self.assertFalse(cm_qq_playback._cdn_url("http://evil.example.com/F000abc.flac"))
+        self.assertFalse(cm_qq_playback._cdn_url("http://user:pass@aqqmusic.tc.qq.com/F000abc.flac"))
+
+    def test_netease_level_mapping(self):
+        self.assertEqual(cm_qq_playback.map_netease_level("jymaster"), "master")
+        self.assertEqual(cm_qq_playback.map_netease_level("jyeffect"), "atmos2")
+        self.assertEqual(cm_qq_playback.map_netease_level("sky"), "atmos")
+        self.assertEqual(cm_qq_playback.map_netease_level("vivid"), "atmos")
+        self.assertEqual(cm_qq_playback.map_netease_level("dolby"), "atmos")
+        self.assertEqual(cm_qq_playback.map_netease_level("hires"), "hires")
+        self.assertEqual(cm_qq_playback.map_netease_level("lossless"), "lossless")
+        self.assertEqual(cm_qq_playback.map_netease_level("exhigh"), "exhigh")
+        self.assertEqual(cm_qq_playback.map_netease_level("higher"), "ogg192")
+        self.assertEqual(cm_qq_playback.map_netease_level("standard"), "standard")
+        self.assertEqual(cm_qq_playback.map_netease_level("auto"), "auto")
+
+    def test_resolve_direct_and_never_leaks_cookie_or_vkey(self):
+        verified = {"format": "flac", "mime": "audio/flac", "size": 205223732, "durationMs": 269000, "bitrate": 6100000}
+        with mock.patch.dict(os.environ, {"CM_QQ_PLAYBACK_BASE": f"http://127.0.0.1:{self.port}", "CM_QQ_PLAYBACK": "1"}), \
+                mock.patch.object(cm_qq_playback, "_verify_stream", return_value=verified):
+            out = cm_qq_playback.resolve("004UgE7o1Gvsui", "master", 42, "https://music.example.test")
+            self.assertEqual(out["quality"], "master")
+            self.assertEqual(out["format"], "flac")
+            self.assertEqual(out["size"], 205223732)
+            self.assertTrue(out["url"].startswith("https://music.example.test/cm/qqmusic/media/"))
+            self.assertNotIn("vkey", out["url"])
+            self.assertNotIn("uin", out["url"])
+            # Upstream call carries no client Cookie or X-QQ-Session.
+            self.assertTrue(self.server.calls)
+            for _path, hdrs in self.server.calls:
+                lower = {k.lower() for k in hdrs}
+                self.assertNotIn("cookie", lower)
+                self.assertNotIn("x-qq-session", lower)
+
+            # Auto ladder skips unavailable hires and selects master when available.
+            out_auto = cm_qq_playback.resolve("004UgE7o1Gvsui", "auto", 42, "https://music.example.test")
+            self.assertEqual(out_auto["quality"], "master")
+
+            # Strict missing tier fails with playback_unavailable.
+            with self.assertRaises(cm_qq_playback.Error) as ctx:
+                cm_qq_playback.resolve("004UgE7o1Gvsui", "hires", 42, "https://music.example.test")
+            self.assertEqual((ctx.exception.status, ctx.exception.code), (403, "playback_unavailable"))
+
+            # Upstream unauthenticated 301 maps to 503 qq_session_unavailable.
+            with self.assertRaises(cm_qq_playback.Error) as ctx:
+                cm_qq_playback.resolve("unauth", "lossless", 42, "https://music.example.test")
+            self.assertEqual((ctx.exception.status, ctx.exception.code), (503, "qq_session_unavailable"))
+
+            # Preview / untrusted host are rejected.
+            for bad_id in ("preview", "badhost"):
+                with self.assertRaises(cm_qq_playback.Error) as ctx:
+                    cm_qq_playback.resolve(bad_id, "lossless", 42, "https://music.example.test")
+                self.assertEqual(ctx.exception.code, "playback_unavailable")
+
+    def test_resolve_match_filters_pollution_and_uses_catalog(self):
+        verified = {"format": "flac", "mime": "audio/flac", "size": 64719323, "durationMs": 269000, "bitrate": 1920000}
+        catalog_result = {
+            "songs": [
+                {"id": "00badcover", "name": "Reply (Cover)", "artists": "Other", "duration": 269000},
+                {"id": "00badshort", "name": "Reply", "artists": "livetune", "duration": 60000},
+                {"id": "004UgE7o1Gvsui", "name": "Reply", "artists": "livetune / 夏吉ゆうこ", "duration": 269000},
+            ]
+        }
+        with mock.patch.dict(os.environ, {"CM_QQ_PLAYBACK_BASE": f"http://127.0.0.1:{self.port}", "CM_QQ_PLAYBACK": "1"}), \
+                mock.patch.object(cm_qq, "BASE", "http://127.0.0.1:3200"), \
+                mock.patch.object(cm_qq_catalog, "read", return_value=catalog_result) as cat_read, \
+                mock.patch.object(cm_qq_playback, "_verify_stream", return_value=verified):
+            out = cm_qq_playback.resolve_match("Reply", "livetune", 269000, "lossless", uid=7, origin="https://music.example.test")
+            self.assertEqual(out["provider"], "qqmusic")
+            self.assertEqual(out["id"], "004UgE7o1Gvsui")
+            self.assertEqual(out["sourceTitle"], "Reply")
+            self.assertEqual(out["expectedDurationMs"], 269000)
+            cat_read.assert_called_once()
+
+    def test_stream_head_401_falls_back_to_range_and_enforces_ticket_auth(self):
+        token = cm_qq_playback._issue("http://aqqmusic.tc.qq.com/AI00000r2OOT4Egw4t.flac?vkey=secret", 99, "audio/flac", size=205223732)
+        with mock.patch.dict(os.environ, {"CM_QQ_PLAYBACK_BASE": f"http://127.0.0.1:{self.port}", "CM_QQ_PLAYBACK": "1"}):
+            # HEAD gets 401 -> retries GET Range: bytes=0-0 -> returns 200 with Content-Length.
+            seq = [
+                _FakeCdnResponse(status=401, headers={}),
+                _FakeCdnResponse(status=206, headers={"Content-Range": "bytes 0-0/205223732", "Content-Length": "1"}, body=b"f"),
+            ]
+            with mock.patch.object(cm_qq_playback._opener, "open", side_effect=seq):
+                handler = _DummyHandler(head_only=True)
+                cm_qq_playback.stream(handler, token, lambda uid: uid == 99)
+                self.assertEqual(handler.status, 200)
+                self.assertEqual(handler.sent_headers["Content-Length"], "205223732")
+                self.assertEqual(handler.sent_headers["Content-Type"], "audio/flac")
+                self.assertEqual(handler.sent_headers["Cache-Control"], "no-store")
+                self.assertEqual(handler.sent_headers["Referrer-Policy"], "no-referrer")
+
+            # Unauthorized user -> 403.
+            with self.assertRaises(cm_qq_playback.Error) as ctx:
+                cm_qq_playback.stream(_DummyHandler(), token, lambda uid: False)
+            self.assertEqual((ctx.exception.status, ctx.exception.code), (403, "account_access_restricted"))
+
+            # GET Range -> 206 streams exact bytes.
+            body_bytes = b"fLaC0123456789ab"
+            with mock.patch.object(
+                cm_qq_playback._opener,
+                "open",
+                return_value=_FakeCdnResponse(
+                    status=206,
+                    headers={"Content-Range": "bytes 0-15/205223732", "Content-Length": "16"},
+                    body=body_bytes,
+                ),
+            ):
+                handler = _DummyHandler(headers={"Range": "bytes=0-15"})
+                cm_qq_playback.stream(handler, token, lambda uid: uid == 99)
+                self.assertEqual(handler.status, 206)
+                self.assertEqual(handler.wfile.buf.getvalue(), body_bytes)
+
+            # Expired ticket -> 410.
+            with cm_qq_playback._ticket_lock:
+                cm_qq_playback._tickets[token].expires = time.monotonic() - 1
+            with self.assertRaises(cm_qq_playback.Error) as ctx:
+                cm_qq_playback.stream(_DummyHandler(), token, lambda uid: uid == 99)
+            self.assertEqual((ctx.exception.status, ctx.exception.code), (410, "qq_media_expired"))
+
+
+if __name__ == "__main__":
+    unittest.main()

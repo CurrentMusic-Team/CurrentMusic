@@ -991,8 +991,9 @@ export const player = {
     prewarmFallbackCapabilities();
     this._playRequest?.abortController?.abort();
     flushListen(true);             // 结算上一首，包括尚未上报的尾段
-    const qualityOptions = fallbackFrom === 'kugou' ? { skipKugou: true }
-      : fallbackFrom === 'ytmusic' ? { skipKugou: true, skipYtmusic: true }
+    const qualityOptions = fallbackFrom === 'qqmusic' ? { skipQqmusic: true }
+      : fallbackFrom === 'kugou' ? { skipQqmusic: true, skipKugou: true }
+      : fallbackFrom === 'ytmusic' ? { skipQqmusic: true, skipKugou: true, skipYtmusic: true }
       : fallbackFrom ? { supportsDolby: false, supportsVivid: fallbackFrom !== 'vivid' } : {};
     const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const request = this._playRequest = { qualityOptions, abortController };
@@ -1003,6 +1004,7 @@ export const player = {
     this.starting = false;
     this.fallbackNotice = '';
     const FALLBACK_NOTICES = {
+      qqmusic: '当前源不可用，正在回退至 QQ 音乐…',
       kugou: '当前源不可用，正在回退至酷狗概念版…',
       ytmusic: '当前源不可用，正在回退至 YouTube Music…',
       match: '当前源不可用，正在回退其它源，请耐心等待…',
@@ -1838,6 +1840,11 @@ function bindAudio(el) {
       player.starting = false;
       emit('stalling', false);
       emit('state');
+    }
+    if (player.urlInfo.provider === 'qqmusic' && player.urlInfo.fallback) {
+      toast('QQ 音乐回退源不可用，正在回退至酷狗概念版…');
+      player.playAt(player.index, { fallbackFrom: 'qqmusic', pos: el.currentTime || 0 });
+      return;
     }
     if (player.urlInfo.provider === 'kugou' && player.urlInfo.fallback) {
       toast('酷狗概念版回退源不可用，正在回退至 YouTube Music…');

@@ -66,8 +66,15 @@ export const QUALITY_TIERS = [
 ];
 export function tierLabel(k) {
   if (k === 'matched') return '匹配音源';
+  if (k === 'qqmusic') return 'QQ 音乐';
   if (k === 'kugou') return '酷狗概念版';
   if (k === 'ytmusic') return 'YouTube Music';
+  if (k === 'master') return '臻品母带';
+  if (k === 'atmos2') return '臻品音质 2.0';
+  if (k === 'atmos') return '臻品全景声';
+  if (k === 'ogg320') return 'OGG 320k';
+  if (k === 'ogg192') return 'OGG 192k';
+  if (k === 'm4a') return 'M4A 96k';
   if (k === 'dolby') return '杜比全景声';
   if (k === 'vivid') return '臻音全景声';
   return QUALITY_TIERS.find(t => t.key === k)?.label || k;

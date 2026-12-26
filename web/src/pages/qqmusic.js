@@ -2,7 +2,7 @@ import { auth, settings } from '../api.js';
 import { mdui } from '../md.js';
 import { esc, toast, confirmDialog, fmtDur, skelList } from '../ui.js';
 import { player } from '../player.js';
-import { hasQqSession, qqRequest, qqSongs, saveQqSession } from '../qqmusic.js';
+import { hasQqSession, qqCapabilities, qqRequest, qqSongs, saveQqSession } from '../qqmusic.js';
 import { openQqComments } from '../qq-comments.js';
 
 const TYPES = { song: '单曲', artist: '歌手', album: '专辑', playlist: '歌单' };
@@ -19,7 +19,7 @@ export function render(el, [kind, id] = []) {
   const scope = auth.scope, base = settings.base;
   const savedKind = Object.prototype.hasOwnProperty.call(TYPES, kind);
   let request = 0, page = 0, list = [];
-  let suggestTimer = 0, suggestions = null;
+  let suggestTimer = 0, suggestions = null, serverPlayback = false;
   const state = { type: 'song', query: '', library: '' };
   el.innerHTML = `<section class="cm-qq-page">
     <div class="cm-sec-head"><h2>QQ 音乐</h2><a class="cm-sec-more" href="#/home">切换到网易云音乐</a></div>
@@ -63,7 +63,7 @@ export function render(el, [kind, id] = []) {
          <mdui-button type="button" variant="text" id="qqRefresh">续期</mdui-button>
          <mdui-button type="button" variant="text" id="qqLogout">退出 QQ 音乐</mdui-button>`
       : auth.token
-        ? '<mdui-button type="button" variant="tonal" id="qqConnect">扫码登录 QQ 音乐</mdui-button>'
+        ? `${serverPlayback ? '<span class="cm-qq-server-ready">流声引擎 QQ 音源已就绪（可直接播放）</span>' : ''}<mdui-button type="button" variant="tonal" id="qqConnect">扫码登录 QQ 音乐</mdui-button>`
         : '<mdui-button href="#/user" variant="tonal">登录 CurrentMusic 后连接 QQ 音乐</mdui-button>';
     if ($('#qqConnect')) $('#qqConnect').onclick = () => openQqLogin(active, syncAccount);
     if (!$('#qqLogout')) return;
@@ -126,8 +126,8 @@ export function render(el, [kind, id] = []) {
       }).join('') + '</div>' : '<div class="cm-empty">暂无结果</div>'}
       ${more ? '<mdui-button variant="text" type="button" id="qqMore">加载更多</mdui-button>' : ''}`;
     const canPlay = () => {
-      if (hasQqSession()) return true;
-      toast('连接 QQ 音乐后可以播放');
+      if (hasQqSession() || (auth.token && serverPlayback)) return true;
+      toast(auth.token ? '连接 QQ 音乐或启用服务端 QQ 音源后可以播放' : '登录 CurrentMusic 后可以播放');
       $('#qqConnect')?.focus();
       return false;
     };
@@ -265,6 +265,11 @@ export function render(el, [kind, id] = []) {
   };
   renderAccount();
   syncAccount();
+  qqCapabilities().then(caps => {
+    if (!active()) return;
+    serverPlayback = !!caps?.playback;
+    if (!hasQqSession()) renderAccount();
+  }).catch(() => {});
   if (savedKind && kind !== 'song' && id) loadDetails();
   else qqRequest('/native/search/hot', { withSession: false }).then(data => {
     if (active() && !$('#qqKeyword').value) showKeywords(data.hotkeys?.map(item => item.keyword));

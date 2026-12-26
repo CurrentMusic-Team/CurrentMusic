@@ -2,9 +2,10 @@ import { auth, call, settings } from './api.js';
 
 const SOURCE_ID = /^[a-z][a-z0-9-]{0,63}$/;
 const PLATFORM_ID = /^[a-z][a-z0-9-]{0,31}$/;
-const SUPPORTED_PLATFORMS = new Set(['netease', 'kugou', 'ytmusic']);
+const SUPPORTED_PLATFORMS = new Set(['netease', 'qqmusic', 'kugou', 'ytmusic']);
 const PLATFORM_LABELS = {
   netease: '网易云',
+  qqmusic: 'QQ 音乐',
   kugou: '酷狗概念版',
   ytmusic: 'YouTube Music',
 };
@@ -129,6 +130,17 @@ export async function resolveServerAudio(
     }
     query.set('level', level || 'auto');
     if (format && format !== 'auto') query.set('format', format);
+  } else if (platform === 'qqmusic') {
+    if (!id && title) {
+      query.set('title', String(title));
+      if (artist) query.set('artist', String(artist));
+      if (Number(durationMs) > 0) query.set('durationMs', String(Math.round(Number(durationMs))));
+    }
+    const validQq = [
+      'auto', 'master', 'atmos2', 'atmos', 'hires', 'lossless',
+      'ogg320', 'exhigh', 'ogg192', 'standard', 'm4a',
+    ].includes(level) ? level : 'auto';
+    query.set('level', validQq);
   } else if (platform === 'kugou') {
     if (!id && title) {
       query.set('title', String(title));

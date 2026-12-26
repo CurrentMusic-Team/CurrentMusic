@@ -1,8 +1,8 @@
-// 播放地址解析：网易云官方（含 OpenJOC / AV3A 软解）→ 酷狗概念版 → YouTube Music（ytmusic）→ 匹配音源（match=only / /song/url/match）→ 旧版兜底
+// 播放地址解析：网易云官方（含 OpenJOC / AV3A 软解）→ QQ 音乐（qqmusic）→ 酷狗概念版 → YouTube Music（ytmusic）→ 匹配音源（match=only / /song/url/match）→ 旧版兜底
 import { network, sourceIdentity } from './network.js';
 import { api, settings } from './api.js';
 import { importedServerAudio, resolveServerAudio } from './server-audio-source.js';
-import { hasQqSession, isQqSong, resolveQqSong } from './qqmusic.js';
+import { hasQqSession, isQqSong, mapNeteaseToQqQuality, qqCapabilities, resolveQqFallback, resolveQqSong } from './qqmusic.js';
 import { isKugouSong, kugouCapabilities, mapNeteaseToKugouQuality, resolveKugouFallback, resolveKugouSong } from './kugou.js';
 import { bilibiliMediaUrl, isBilibiliSong, resolveBilibiliSong } from './bilibili.js';
 import { supportsBinauralAudio } from './binaural-audio.js';
@@ -13,6 +13,7 @@ let prewarmed = false;
 export function prewarmFallbackCapabilities() {
   if (prewarmed) return;
   prewarmed = true;
+  qqCapabilities().catch(() => null);
   kugouCapabilities().catch(() => null);
   ytmusicCapabilities().catch(() => null);
 }
@@ -183,10 +184,18 @@ async function resolveLegacyNetease(ncmId, signal) {
   return null;
 }
 
-async function resolveCrossPlatformFallback(meta, opts, { ncmId = 0, level = 'auto', immerse, includeLegacy = false, skipKugou = false } = {}) {
+async function resolveCrossPlatformFallback(meta, opts, { ncmId = 0, level = 'auto', immerse, includeLegacy = false, skipQqmusic = false, skipKugou = false } = {}) {
   if (opts?.signal?.aborted) return null;
 
-  // 顺位 1：酷狗概念版
+  // 顺位 1：QQ 音乐（服务端注入 Cookie）
+  if (!opts?.skipQqmusic && !skipQqmusic) {
+    try { opts?.onFallback?.('qqmusic'); } catch { /* 忽略 */ }
+    const qq = await resolveQqFallback(meta, { level, timeoutMs: 9000, signal: opts?.signal });
+    if (qq?.url) return qq;
+    if (opts?.signal?.aborted) return null;
+  }
+
+  // 顺位 2：酷狗概念版
   if (!opts?.skipKugou && !skipKugou) {
     try { opts?.onFallback?.('kugou'); } catch { /* 忽略 */ }
     const kugou = await resolveKugouFallback(meta, { level, timeoutMs: 9000, signal: opts?.signal });
@@ -194,7 +203,7 @@ async function resolveCrossPlatformFallback(meta, opts, { ncmId = 0, level = 'au
     if (opts?.signal?.aborted) return null;
   }
 
-  // 顺位 2：YouTube Music
+  // 顺位 3：YouTube Music
   if (!opts?.skipYtmusic) {
     try { opts?.onFallback?.('ytmusic'); } catch { /* 忽略 */ }
     const ytmusic = await resolveYtmusicFallback(meta, { timeoutMs: 9000, signal: opts?.signal });
@@ -202,7 +211,7 @@ async function resolveCrossPlatformFallback(meta, opts, { ncmId = 0, level = 'au
     if (opts?.signal?.aborted) return null;
   }
 
-  // 顺位 3（最终兜底）：匹配音源（UNM / 落月 QQ）∥ 旧版 /song/url
+  // 顺位 4（最终兜底）：匹配音源（UNM / 落月 QQ）∥ 旧版 /song/url
   try { opts?.onFallback?.('match'); } catch { /* 忽略 */ }
   const branches = [
     async signal => {
@@ -248,10 +257,19 @@ export async function resolveSongUrl(meta, level, immerse, opts) {
   }
   if (isQqSong(meta)) {
     try {
-      return await resolveQqSong(meta, level);
+      const serverSource = network.provider === 'server' ? importedServerAudio() : null;
+      if (serverSource?.selected && serverSource.platforms?.includes('qqmusic')) {
+        const raw = await resolveServerAudio(meta.qq_mid, level, {
+          platform: 'qqmusic',
+          refresh: !!opts?.refresh,
+        });
+        return formatSongUrl(raw, level) || raw;
+      }
+      return await resolveQqSong(meta, level, opts);
     } catch (e) {
-      if (!hasQqSession() || e.status === 401 || e.code === 'account_access_restricted' || opts?.noFallback) throw e;
-      const fallback = await resolveCrossPlatformFallback(meta, opts);
+      const caps = await qqCapabilities().catch(() => null);
+      if ((!hasQqSession() && !caps?.playback) || e.status === 401 || e.code === 'account_access_restricted' || opts?.noFallback) throw e;
+      const fallback = await resolveCrossPlatformFallback(meta, opts, { skipQqmusic: true });
       if (fallback) return fallback;
       e.noAutoNext = true;
       throw e;
@@ -292,7 +310,7 @@ async function resolveProviderUrl(meta, level, immerse, opts, provider = network
       }
     }
     const serverSource = importedServerAudio();
-    const skipPrimary = !!(opts?.skipKugou || opts?.skipYtmusic);
+    const skipPrimary = !!(opts?.skipQqmusic || opts?.skipKugou || opts?.skipYtmusic);
     let primaryErr = null;
     if (!skipPrimary) {
       try {
@@ -301,7 +319,7 @@ async function resolveProviderUrl(meta, level, immerse, opts, provider = network
           format: preferredYtmusicFormat(),
         });
         const formatted = formatSongUrl(raw, level, serverOpts) || raw;
-        if (raw?.matchSource === 'kugou' || raw?.matchSource === 'ytmusic') {
+        if (raw?.matchSource === 'qqmusic' || raw?.matchSource === 'kugou' || raw?.matchSource === 'ytmusic') {
           return {
             ...formatted,
             provider: raw.provider || raw.matchSource,
@@ -321,8 +339,21 @@ async function resolveProviderUrl(meta, level, immerse, opts, provider = network
       serverSource?.selected &&
       meta?.name
     ) {
+      const canQqmusic = !opts?.skipQqmusic && serverSource.platforms?.includes('qqmusic');
       const canKugou = !opts?.skipKugou && serverSource.platforms?.includes('kugou');
       const canYtmusic = !opts?.skipYtmusic && serverSource.platforms?.includes('ytmusic');
+      if (canQqmusic) {
+        try { opts?.onFallback?.('qqmusic'); } catch { /* 忽略 */ }
+        try {
+          const fallback = await resolveServerAudio('', mapNeteaseToQqQuality(level), {
+            platform: 'qqmusic',
+            title: meta.name,
+            artist: meta.artists || '',
+            durationMs: Number(meta.duration) || 0,
+          });
+          if (fallback?.url) return { ...fallback, provider: 'qqmusic', level: 'qqmusic', fallback: true };
+        } catch { /* fall through to KuGou */ }
+      }
       if (canKugou) {
         try { opts?.onFallback?.('kugou'); } catch { /* 忽略 */ }
         try {
@@ -382,7 +413,7 @@ async function resolveCurrentMusicUrl(meta, level, immerse, opts) {
   const id = meta.ncm_id;
   let lastErr = null;
 
-  // 1) 主路径：服务端官方档位择优（match=0 仅查官方，失败后再依次进入酷狗概念版 → ytmusic → 匹配音源）
+  // 1) 主路径：服务端官方档位择优（match=0 仅查官方，失败后再依次进入 QQ 音乐 → 酷狗概念版 → ytmusic → 匹配音源）
   try {
     const options = { alts: true, allowBilibili: true, match: '0', ...opts };
     if (level === 'auto') {
@@ -422,7 +453,7 @@ async function resolveCurrentMusicUrl(meta, level, immerse, opts) {
     throw new Error(lastErr && lastErr.message ? lastErr.message : '该音质档位无可用地址');
   }
 
-  // 2) 跨平台顺序回退：酷狗概念版 → YouTube Music → 匹配音源 ∥ 老接口兜底
+  // 2) 跨平台顺序回退：QQ 音乐 → 酷狗概念版 → YouTube Music → 匹配音源 ∥ 老接口兜底
   const fallback = await resolveCrossPlatformFallback(meta, opts, { ncmId: id, level, immerse, includeLegacy: true });
   if (fallback) return fallback;
 

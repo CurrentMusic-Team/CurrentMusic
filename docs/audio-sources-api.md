@@ -1,6 +1,6 @@
 # 自研音源导入与取链
 
-支持自研音源导入的流声音乐 X 与 Web 客户端中，登录 CurrentMusic，打开「设置 → 音源与网络 → 从服务器导入」，选择「流声引擎」后点「导入并使用」。配置来自当前账号所在的 HTTPS 服务器。该音源已覆盖**网易云音乐**、**酷狗概念版**与 **YouTube Music**（含跨平台匹配兜底），歌词来源在客户端中另选。
+支持自研音源导入的流声音乐 X 与 Web 客户端中，登录 CurrentMusic，打开「设置 → 音源与网络 → 从服务器导入」，选择「流声引擎」后点「导入并使用」。配置来自当前账号所在的 HTTPS 服务器。该音源已覆盖**网易云音乐**、**QQ 音乐**（服务端注入 Cookie，支持 SVIP 高阶音质）、**酷狗概念版**与 **YouTube Music**（含跨平台匹配兜底），歌词来源在客户端中另选。
 
 > 如需第三方播放器完整接入曲库浏览与通行证授权，请参阅[外接音乐服务协议](music-service-api.md)。
 
@@ -15,7 +15,7 @@
     {
       "id": "currentmusic-engine",
       "name": "流声引擎",
-      "platforms": ["netease", "kugou", "ytmusic"]
+      "platforms": ["netease", "qqmusic", "kugou", "ytmusic"]
     }
   ]
 }
@@ -24,6 +24,7 @@
 `version` 保持为 `1`，与旧版客户端向后兼容。v1 的音源 ID 使用小写 ASCII 字母、数字和连字符，以字母开头，最长 64 字符。`platforms` 按服务端当前实际启用的播放能力动态返回：
 
 - `netease`：始终包含，提供网易云曲库取链；
+- `qqmusic`：服务端启用 `CM_QQ_PLAYBACK=1` 且配置本机 `CM_QQ_PLAYBACK_BASE`（由上游服务独立注入 QQ Cookie）时包含，详见[QQ 音乐接入](qq-music-api.md)；
 - `kugou`：服务端启用 `CM_KUGOU_PLAYBACK=1` 且配置酷狗会话时包含，详见[酷狗概念版 API](kugou-concept-api.md)；
 - `ytmusic`：服务端启用 `CM_YTMUSIC_PLAYBACK=1` 且配置本地适配服务时包含，详见[YouTube Music API](ytmusic-api.md)。
 
@@ -37,7 +38,7 @@
 
 | 查询参数 | 说明 |
 | --- | --- |
-| `platform` | 可选，目标音源平台：`netease`（默认）、`kugou`、`ytmusic` |
+| `platform` | 可选，目标音源平台：`netease`（默认）、`qqmusic`、`kugou`、`ytmusic` |
 
 ### 网易云音乐（`platform=netease` 或省略）
 
@@ -55,6 +56,49 @@ curl -H "Authorization: Bearer ${CURRENTMUSIC_TOKEN}" \
 ```
 
 自动音质优先尝试客户端支持的杜比全景声，随后默认尝试臻音全景声。成功响应沿用[网易云播放取链](playback-sources.md)的 `url`、实际 `level`、`type` 和音频信息。
+
+### QQ 音乐（`platform=qqmusic`）
+
+Cookie **完全由服务端注入**（客户端只需携带 CurrentMusic Bearer，不传递也不接收任何 QQ Cookie、`vkey` 或 `uin`），支持**song MID 直连**与**跨平台元数据匹配兜底**两种模式：
+
+| 查询参数 | 说明 |
+| --- | --- |
+| `id` | 直连模式：QQ 音乐 song MID（1–64 位字母或数字）；省略时进入跨平台元数据匹配模式 |
+| `title` | 匹配模式必填：歌曲名称（1–200 字符） |
+| `artist` | 匹配模式可选：歌手名称（最多 200 字符） |
+| `durationMs` | 匹配模式可选：期望时长（毫秒整数），用于剔除试听与时长偏差过大的版本 |
+| `level` / `quality` | 默认 `auto`；支持全部 10 档 SVIP/常规音质：`master`、`atmos2`、`atmos`、`hires`、`lossless`、`ogg320`、`exhigh`、`ogg192`、`standard`、`m4a` |
+
+音质档位说明：
+
+| `level` / `quality` | 上游 `jsososo` `type` | 封装与编码 | 说明 |
+| --- | --- | --- | --- |
+| `auto` | 按序降级 | 自适应 | 依次尝试 `master → atmos2 → atmos → hires → lossless → ogg320 → exhigh → ogg192 → standard → m4a` |
+| `master` | `master` | FLAC (`AI00`) | 臻品母带（SVIP） |
+| `atmos2` | `atmos2` | FLAC (`Q001`) | 臻品音质 2.0（SVIP） |
+| `atmos` | `atmos` | FLAC (`Q000`) | 臻品全景声（SVIP） |
+| `hires` | `hires` | FLAC (`RS01`) | Hi-Res（SVIP） |
+| `lossless` | `flac` | FLAC (`F000`) | 无损 SQ FLAC |
+| `ogg320` | `ogg320` | OGG (`O800`) | OGG 320k |
+| `exhigh` | `320` | MP3 (`M800`) | 极高 320k MP3 |
+| `ogg192` | `ogg192` | OGG (`O600`) | OGG 192k |
+| `standard` | `128` | MP3 (`M500`) | 标准 128k MP3（缺失时回退 `m4a`） |
+| `m4a` | `m4a` | M4A (`C400`) | 96k AAC |
+
+```sh
+# 1) 直传 QQ song MID（请求臻品母带）
+curl -H "Authorization: Bearer ${CURRENTMUSIC_TOKEN}" \
+  'https://music.20110208.xyz/cm/audio-sources/currentmusic-engine/resolve?platform=qqmusic&id=004UgE7o1Gvsui&level=master'
+
+# 2) 按歌曲元数据跨平台匹配
+curl -G -H "Authorization: Bearer ${CURRENTMUSIC_TOKEN}" \
+  --data-urlencode 'platform=qqmusic' \
+  --data-urlencode 'title=Reply' \
+  --data-urlencode 'artist=livetune' \
+  'https://music.20110208.xyz/cm/audio-sources/currentmusic-engine/resolve'
+```
+
+成功返回短期 HTTPS 代理媒体地址（`/cm/qqmusic/media/<ticket>`，支持 `HEAD` 与单段 `Range`），响应包含 `url`、`level`（直连为实际档位，匹配模式为 `matched`）、`quality`、`requestedLevel`、`type`/`format`、`br`/`bitrate`、`size`、`durationMs`、`expi`/`expiresIn`、`provider: "qqmusic"`、`source: "currentmusic-engine:qqmusic"`、`sourceId`；匹配模式额外附带 `matchSource: "qqmusic"`、`sourceTitle` 与 `expectedDurationMs`。
 
 ### 酷狗概念版（`platform=kugou`）
 
@@ -122,9 +166,10 @@ curl -G -H "Authorization: Bearer ${CURRENTMUSIC_TOKEN}" \
 | `400 invalid_input` | 歌曲 ID、平台名、音质、封装格式或匹配元数据无效 |
 | `401` | 缺少或使用了无效的 CurrentMusic 登录会话 |
 | `403 account_access_restricted` | 当前账号的播放权限已被限制 |
-| `403 playback_unavailable` | 酷狗该曲目或所选音质档位不可用（试听、无版权或校验未通过） |
+| `403 playback_unavailable` | 酷狗或 QQ 音乐该曲目或所选音质档位不可用（试听、无版权或校验未通过） |
 | `404 unsupported_operation` / `not_found` | 未注册的音源、服务端未启用对应平台，或目标资源不存在 |
+| `410 qq_media_expired` | QQ 音乐服务端代理媒体票据已过期，请重新取址 |
 | `422 playback_format_unavailable` | YouTube Music 当前曲目没有所选封装格式 |
 | `429` | 请求频率超限 |
 | `502 playback_match_failed` / `*_upstream_error` | 解析或匹配不到经过校验的音频，或上游服务异常 |
-| `503 kugou_session_unavailable` / `ytmusic_login_required` / `ytmusic_unavailable` | 服务端对应平台会话或适配服务未就绪 |
+| `503 qq_session_unavailable` / `qq_catalog_unavailable` / `kugou_session_unavailable` / `ytmusic_login_required` / `ytmusic_unavailable` | 服务端对应平台会话、曲库或适配服务未就绪 |

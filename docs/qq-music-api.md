@@ -57,6 +57,16 @@ QQ ID 为字符串。歌曲包含 `id`、`qq_mid` 和 `provider: "qqmusic"`，�
 
 QQ Music API v3.3.6 缺少按歌词搜索、评论写入、云盘上传、播放上报等网易云能力。网易云专有的播客、账号变更和动态等路由也不在 QQ 登记表中。
 
+## 流声引擎服务端取流模式（服务端注入 Cookie）
+
+除了上述基于个人扫码会话的 `/cm/qqmusic/*` 接口外，流声引擎还可接入独立部署的 `jsososo/QQMusicApi`（`CM_QQ_PLAYBACK_BASE` + `CM_QQ_PLAYBACK=1`），由服务端从本机受保护的 Cookie 文件自动注入凭据，**客户端只需携带 CurrentMusic Bearer，无需扫码个人 QQ 账号**：
+
+- `GET /cm/qqmusic/capabilities`（公开）：探测 `catalog`（3200 曲库可用）、`playback`、`serverCookie` 以及支持的音质列表 `qualities`。
+- `GET /cm/audio-sources/currentmusic-engine/resolve?platform=qqmusic&...`（Bearer）：支持 `id`（QQ song MID）直连和 `title`/`artist`/`durationMs` 跨平台匹配，支持全部 10 档 SVIP/常规音质（`master`、`atmos2`、`atmos`、`hires`、`lossless`、`ogg320`、`exhigh`、`ogg192`、`standard`、`m4a`）及 `auto` 自动降级。详见[自研音源导入与取链](audio-sources-api.md#qq-音乐platformqqmusic)。
+- `GET / HEAD /cm/qqmusic/media/{ticket}`（短期票据）：签发绑定 `uid` 的 480 秒不透明媒体代理地址，支持单段 `Range` 与 `HEAD`（若 QQ CDN 拒绝 `HEAD` 自动通过 `Range: bytes=0-0` 探测总长），绝不向客户端暴露原始 CDN 链接、`vkey`、`uin` 或 Cookie。
+
+职责划分：公开曲库搜索、详情、歌词、评论与个人扫码歌单写入继续由 `qq-music-api` v3.3.6（`CM_QQ_MUSIC_BASE`）负责；服务端注入 Cookie 的流声引擎取流与跨平台回退由 `CM_QQ_PLAYBACK_BASE` 负责。
+
 ## 状态码
 
 | HTTP | 说明 |

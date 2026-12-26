@@ -7,6 +7,7 @@ import test_password_reset as harness
 from cm_server import Handler, PlaybackMatchError
 import cm_db
 import cm_kugou
+import cm_qq_playback
 import cm_server
 import cm_ytmusic
 
@@ -38,18 +39,20 @@ class AudioSourceTests(unittest.TestCase):
             self.assertEqual(self.get(path, lx_token)[0], 401)
             self.assertEqual(self.get(path + ("&" if "?" in path else "?") + "token=" + token)[0], 401)
 
-        with mock.patch.object(cm_kugou, "playback_enabled", return_value=False), \
+        with mock.patch.object(cm_qq_playback, "playback_enabled", return_value=False), \
+                mock.patch.object(cm_kugou, "playback_enabled", return_value=False), \
                 mock.patch.object(cm_ytmusic, "playback_enabled", return_value=False):
             self.assertEqual(self.get(CATALOG, token), (200, {
                 "version": 1,
                 "sources": [{"id": "currentmusic-engine", "name": "流声引擎", "platforms": ["netease"]}],
             }))
-        with mock.patch.object(cm_kugou, "playback_enabled", return_value=True), \
+        with mock.patch.object(cm_qq_playback, "playback_enabled", return_value=True), \
+                mock.patch.object(cm_kugou, "playback_enabled", return_value=True), \
                 mock.patch.object(cm_ytmusic, "playback_enabled", return_value=True):
             self.assertEqual(self.get(CATALOG, token), (200, {
                 "version": 1,
                 "sources": [{"id": "currentmusic-engine", "name": "流声引擎",
-                             "platforms": ["netease", "kugou", "ytmusic"]}],
+                             "platforms": ["netease", "qqmusic", "kugou", "ytmusic"]}],
             }))
         self.assertEqual(self.get(CATALOG + "/unknown/resolve?id=123", token)[0], 404)
         self.assertEqual(self.get(RESOLVE + "?platform=spotify&id=123", token)[0], 400)
@@ -229,3 +232,63 @@ class AudioSourceTests(unittest.TestCase):
                 f"{RESOLVE}?platform=ytmusic&title=Wonderwall&artist=Oasis&durationMs=259000", token)
             self.assertEqual(status, 502)
             self.assertEqual(body["code"], "playback_match_failed")
+
+    def test_qqmusic_platform_resolver(self):
+        token, _ = self.account()
+        resolved = {
+            "url": "https://music.example.test/cm/qqmusic/media/" + "q" * 32,
+            "id": "004UgE7o1Gvsui",
+            "quality": "master",
+            "format": "flac",
+            "bitrate": 6100000,
+            "size": 205223732,
+            "durationMs": 269000,
+            "expiresIn": 480,
+        }
+        with mock.patch.object(cm_qq_playback, "playback_enabled", return_value=False):
+            status, body = self.get(f"{RESOLVE}?platform=qqmusic&id=004UgE7o1Gvsui", token)
+            self.assertEqual(status, 404)
+            self.assertEqual(body["code"], "unsupported_operation")
+
+        with mock.patch.object(cm_qq_playback, "playback_enabled", return_value=True), \
+                mock.patch.object(cm_qq_playback, "authorized_user", return_value=False):
+            status, body = self.get(f"{RESOLVE}?platform=qqmusic&id=004UgE7o1Gvsui", token)
+            self.assertEqual(status, 403)
+            self.assertEqual(body["code"], "account_access_restricted")
+
+        with mock.patch.object(cm_qq_playback, "playback_enabled", return_value=True):
+            status, body = self.get(f"{RESOLVE}?platform=qqmusic", token)
+            self.assertEqual(status, 400)
+            self.assertEqual(body["code"], "invalid_input")
+
+        with mock.patch.object(cm_qq_playback, "playback_enabled", return_value=True), \
+                mock.patch.object(cm_qq_playback, "resolve", return_value=resolved) as qq_resolve:
+            status, body = self.get(f"{RESOLVE}?platform=qqmusic&id=004UgE7o1Gvsui&level=master", token)
+            self.assertEqual(status, 200)
+            self.assertEqual(body["url"], resolved["url"])
+            self.assertEqual(body["level"], "master")
+            self.assertEqual(body["quality"], "master")
+            self.assertEqual(body["type"], "flac")
+            self.assertEqual(body["provider"], "qqmusic")
+            self.assertEqual(body["source"], "currentmusic-engine:qqmusic")
+            self.assertEqual(body["sourceId"], "004UgE7o1Gvsui")
+            self.assertNotIn("matchSource", body)
+            self.assertEqual(qq_resolve.call_args.args[:2], ("004UgE7o1Gvsui", "master"))
+
+        qq_matched = {
+            **resolved,
+            "provider": "qqmusic",
+            "sourceTitle": "Reply",
+            "expectedDurationMs": 269000,
+        }
+        with mock.patch.object(cm_qq_playback, "playback_enabled", return_value=True), \
+                mock.patch.object(cm_qq_playback, "resolve_match", return_value=qq_matched) as qq_match:
+            status, body = self.get(
+                f"{RESOLVE}?platform=qqmusic&title=Reply&artist=livetune&durationMs=269000&level=auto", token)
+            self.assertEqual(status, 200)
+            self.assertEqual(body["level"], "matched")
+            self.assertEqual(body["quality"], "master")
+            self.assertEqual(body["matchSource"], "qqmusic")
+            self.assertEqual(body["sourceTitle"], "Reply")
+            self.assertEqual(body["expectedDurationMs"], 269000)
+            qq_match.assert_called_once()

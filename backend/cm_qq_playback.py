@@ -1,0 +1,591 @@
+"""Server-side Cookie-injected QQ Music playback and scoped media proxy."""
+
+from dataclasses import dataclass
+import ipaddress
+import json
+import os
+import re
+import secrets
+import subprocess
+import threading
+import time
+from urllib.error import HTTPError
+from urllib.parse import urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+import cm_qq
+import cm_qq_catalog
+import cm_track_match
+
+
+class Error(Exception):
+    def __init__(self, status, code, message):
+        super().__init__(message)
+        self.status, self.code = status, code
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_opener = build_opener(ProxyHandler({}), _NoRedirect())
+_range = re.compile(r"bytes=(?:[0-9]{1,12}-[0-9]{0,12}|-[0-9]{1,12})")
+_content_range = re.compile(r"bytes (?:[0-9]{1,12}-[0-9]{1,12}/[0-9]{1,12}|\*/[0-9]{1,12})")
+
+QUALITIES = (
+    "master",
+    "atmos2",
+    "atmos",
+    "hires",
+    "lossless",
+    "ogg320",
+    "exhigh",
+    "ogg192",
+    "standard",
+    "m4a",
+)
+UPSTREAM_TYPES = {
+    "master": "master",
+    "atmos2": "atmos2",
+    "atmos": "atmos",
+    "hires": "hires",
+    "lossless": "flac",
+    "ogg320": "ogg320",
+    "exhigh": "320",
+    "ogg192": "ogg192",
+    "standard": "128",
+    "m4a": "m4a",
+}
+_NETEASE_LEVEL_MAP = {
+    "jymaster": "master",
+    "jyeffect": "atmos2",
+    "sky": "atmos",
+    "vivid": "atmos",
+    "dolby": "atmos",
+    "hires": "hires",
+    "lossless": "lossless",
+    "exhigh": "exhigh",
+    "higher": "ogg192",
+    "standard": "standard",
+}
+_formats = {
+    "flac": ("flac", "audio/flac"),
+    "mp3": ("mp3", "audio/mpeg"),
+    "aac": ("m4a", "audio/mp4"),
+    "vorbis": ("ogg", "audio/ogg"),
+    "opus": ("ogg", "audio/ogg"),
+}
+_FLAC_TIERS = frozenset({"master", "atmos2", "atmos", "hires", "lossless"})
+_OGG_TIERS = frozenset({"ogg320", "ogg192"})
+_ticket_ttl = 480
+_max_size = 512 * 1024 * 1024
+_probe_budget = 512 * 1024
+_probe_slots = threading.BoundedSemaphore(3)
+_ticket_lock = threading.Lock()
+_tickets = {}
+
+
+@dataclass
+class _Ticket:
+    url: str
+    uid: int
+    mime: str
+    expires: float
+    size: int = 0
+    budget: int = _probe_budget
+
+
+def base():
+    value = os.environ.get("CM_QQ_PLAYBACK_BASE", "").strip().rstrip("/")
+    if not value:
+        return ""
+    try:
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme == "http"
+            and parsed.hostname
+            and ipaddress.ip_address(parsed.hostname).is_loopback
+            and parsed.port
+            and not (parsed.path or parsed.query or parsed.fragment or parsed.username or parsed.password)
+        ):
+            return value
+    except ValueError:
+        pass
+    return ""
+
+
+def playback_enabled():
+    return bool(base() and os.environ.get("CM_QQ_PLAYBACK") == "1")
+
+
+def authorized_user(user, capability="access.playback"):
+    if not user or user.get("disabled"):
+        return False
+    try:
+        import cm_permissions
+    except ModuleNotFoundError as exc:
+        if exc.name != "cm_permissions":
+            raise
+        return True
+    return not capability or cm_permissions.allowed(user, capability)
+
+
+def capabilities():
+    enabled = playback_enabled()
+    return {
+        "catalog": bool(cm_qq.BASE),
+        "playback": enabled,
+        "serverCookie": enabled,
+        "qualities": ["auto", *QUALITIES],
+    }
+
+
+def map_netease_level(level):
+    return _NETEASE_LEVEL_MAP.get(str(level or "").strip().lower(), "auto")
+
+
+def _allowed_cdn_suffixes():
+    raw = os.environ.get("CM_QQ_PLAYBACK_CDN_HOSTS", "").strip()
+    if raw:
+        items = [part.strip().lower() for part in raw.split(",") if part.strip()]
+        if items:
+            return tuple(items)
+    return (".tc.qq.com", ".qqmusic.qq.com")
+
+
+def _cdn_url(value):
+    if not isinstance(value, str) or not value or any(ord(c) < 32 for c in value):
+        return False
+    try:
+        parsed = urlsplit(value)
+        host = (parsed.hostname or "").lower()
+        if (
+            parsed.scheme not in ("http", "https")
+            or not host
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            return False
+        # Reject raw IP literals to ensure only trusted QQ CDN domains are proxied.
+        try:
+            ipaddress.ip_address(host)
+            return False
+        except ValueError:
+            pass
+        if not any(host.endswith(suffix) or host == suffix.lstrip(".") for suffix in _allowed_cdn_suffixes()):
+            return False
+        # Reject QQ preview clips (RS02...mp3).
+        filename = parsed.path.rsplit("/", 1)[-1]
+        if filename.startswith("RS02"):
+            return False
+        return True
+    except ValueError:
+        return False
+
+
+def _media_size(content_range):
+    if _content_range.fullmatch(content_range):
+        return int(content_range.rsplit("/", 1)[1])
+    return 0
+
+
+def _https_origin(origin):
+    url = urlsplit(origin)
+    if (
+        url.scheme != "https"
+        or not url.hostname
+        or (url.username or url.password or url.path or url.query or url.fragment)
+    ):
+        raise Error(503, "qq_https_required", "QQ 音乐播放需要 HTTPS 服务地址")
+
+
+def _prune_tickets(now):
+    expired = [key for key, item in _tickets.items() if item.expires <= now]
+    for key in expired:
+        _tickets.pop(key, None)
+
+
+def _issue(url, uid, mime="", ttl=_ticket_ttl, size=0):
+    now = time.monotonic()
+    token = secrets.token_urlsafe(24)
+    with _ticket_lock:
+        _prune_tickets(now)
+        _tickets[token] = _Ticket(url=url, uid=uid, mime=mime, expires=now + ttl, size=size)
+    return token
+
+
+def _magic_format(chunk):
+    if len(chunk) >= 4 and chunk[:4] == b"fLaC":
+        return "flac", "audio/flac"
+    if len(chunk) >= 4 and chunk[:4] == b"OggS":
+        return "ogg", "audio/ogg"
+    if len(chunk) >= 8 and chunk[4:8] == b"ftyp":
+        return "m4a", "audio/mp4"
+    if len(chunk) >= 3 and chunk[:3] == b"ID3":
+        return "mp3", "audio/mpeg"
+    if len(chunk) >= 2 and chunk[0] == 0xFF and (chunk[1] & 0xE0) == 0xE0:
+        return "mp3", "audio/mpeg"
+    return "", ""
+
+
+def _range_peek(url):
+    req = Request(url, headers={"Range": "bytes=0-15", "User-Agent": "Mozilla/5.0"})
+    try:
+        try:
+            response = _opener.open(req, timeout=6)
+        except HTTPError as exc:
+            response = exc
+        with response:
+            if response.status != 206:
+                return "", "", 0
+            total = _media_size(response.headers.get("Content-Range", ""))
+            if not 16 <= total <= _max_size:
+                return "", "", 0
+            chunk = response.read(16)
+            file_type, mime = _magic_format(chunk)
+            return file_type, mime, total
+    except (OSError, ValueError):
+        return "", "", 0
+
+
+def _probe(url):
+    if not _probe_slots.acquire(blocking=False):
+        return None
+    token = None
+    try:
+        token = _issue(url, 0, ttl=12)
+        port = int(os.environ.get("CM_PORT", "3010"))
+        command = [
+            os.environ.get("CM_FFPROBE", "ffprobe"),
+            "-v",
+            "error",
+            "-probesize",
+            "131072",
+            "-analyzeduration",
+            "2000000",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=codec_name:format=duration,bit_rate,size",
+            "-of",
+            "json",
+            f"http://127.0.0.1:{port}/qqmusic/media/{token}",
+        ]
+        proc = subprocess.run(command, capture_output=True, check=True, timeout=8)
+        result = json.loads(proc.stdout)
+        codec = str(result["streams"][0]["codec_name"]).lower()
+        fmt = result["format"]
+        duration = round(float(fmt["duration"]) * 1000) if fmt.get("duration") else 0
+        bitrate = int(fmt.get("bit_rate") or 0)
+        size = int(fmt.get("size") or 0)
+        if not bitrate and duration and size:
+            bitrate = round(size * 8000 / duration)
+        return codec, duration, bitrate, size
+    except FileNotFoundError:
+        # ffprobe unavailable: signal fallback to magic-byte peek.
+        return None
+    except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
+        return "", 0, 0, 0
+    finally:
+        if token:
+            with _ticket_lock:
+                _tickets.pop(token, None)
+        _probe_slots.release()
+
+
+def _verify_stream(url, expected_duration_ms=0, level=""):
+    peek_type, peek_mime, peek_size = _range_peek(url)
+    if not peek_type:
+        return None
+    if level in _FLAC_TIERS and peek_type != "flac":
+        return None
+    if level in _OGG_TIERS and peek_type != "ogg":
+        return None
+    if level == "exhigh" and peek_type != "mp3":
+        return None
+    if level == "m4a" and peek_type != "m4a":
+        return None
+
+    probed = _probe(url)
+    if probed is None:
+        return {
+            "format": peek_type,
+            "mime": peek_mime,
+            "size": peek_size,
+            "durationMs": 0,
+            "bitrate": 0,
+        }
+    codec, duration, bitrate, size = probed
+    if not codec:
+        # Could not parse via loopback ffprobe (e.g. unit test / non-standard container):
+        # rely on verified Range magic bytes.
+        return {
+            "format": peek_type,
+            "mime": peek_mime,
+            "size": peek_size,
+            "durationMs": 0,
+            "bitrate": 0,
+        }
+    if codec not in _formats:
+        return None
+    if level in _FLAC_TIERS and codec != "flac":
+        return None
+    if level in _OGG_TIERS and codec not in ("vorbis", "opus"):
+        return None
+    if level == "exhigh" and bitrate and bitrate < 160000:
+        return None
+    if expected_duration_ms > 0 and duration > 0:
+        tolerance = max(2000, min(10000, expected_duration_ms * 0.03))
+        if abs(duration - expected_duration_ms) > tolerance:
+            return None
+    file_type, mime = _formats[codec]
+    return {
+        "format": file_type,
+        "mime": mime,
+        "size": size or peek_size,
+        "durationMs": duration,
+        "bitrate": bitrate,
+    }
+
+
+def _fetch_upstream_url(songmid, upstream_type):
+    endpoint = base()
+    if not endpoint:
+        raise Error(503, "qq_unavailable", "QQ 音乐服务端取流未启用")
+    target = f"{endpoint}/song/url?{urlencode({'id': songmid, 'type': upstream_type})}"
+    req = Request(target, headers={"Accept": "application/json"})
+    try:
+        try:
+            response = _opener.open(req, timeout=12)
+        except HTTPError as exc:
+            response = exc
+        with response:
+            status = response.status
+            data = json.loads(response.read(256 * 1024))
+    except (OSError, ValueError):
+        raise Error(502, "qq_upstream_error", "QQ 音乐取流上游暂不可用") from None
+    if not isinstance(data, dict):
+        raise Error(502, "qq_upstream_error", "QQ 音乐取流响应异常")
+    if status in (401, 403) or data.get("result") == 301:
+        raise Error(503, "qq_session_unavailable", "QQ 音乐服务端会话暂不可用")
+    if status != 200 or data.get("result") != 100:
+        return ""
+    url = data.get("data")
+    return url if isinstance(url, str) else ""
+
+
+def resolve(songmid, quality, uid, origin, *, expected_duration_ms=0):
+    if not isinstance(songmid, str) or not cm_qq_catalog.ID.fullmatch(songmid):
+        raise Error(400, "invalid_input", "QQ 歌曲 ID 格式错误")
+    if quality not in ("auto", *QUALITIES):
+        raise Error(400, "invalid_input", "不支持的 QQ 音乐音质")
+    _https_origin(origin)
+    if not playback_enabled():
+        raise Error(503, "qq_unavailable", "QQ 音乐服务端取流未启用")
+
+    if quality == "auto":
+        ladder = QUALITIES
+    elif quality == "standard":
+        ladder = ("standard", "m4a")
+    else:
+        ladder = (quality,)
+
+    for tier in ladder:
+        candidate = _fetch_upstream_url(songmid, UPSTREAM_TYPES[tier])
+        if not candidate or not _cdn_url(candidate):
+            continue
+        verified = _verify_stream(candidate, expected_duration_ms=expected_duration_ms, level=tier)
+        if not verified:
+            continue
+        ticket = _issue(candidate, uid, verified["mime"], size=verified["size"])
+        return {
+            "url": f"{origin}/cm/qqmusic/media/{ticket}",
+            "id": songmid,
+            "quality": tier,
+            "format": verified["format"],
+            "bitrate": verified["bitrate"],
+            "size": verified["size"],
+            "durationMs": verified["durationMs"],
+            "expiresIn": _ticket_ttl,
+        }
+    raise Error(403, "playback_unavailable", "QQ 音乐未返回可验证的完整音频")
+
+
+def resolve_match(title, artist="", duration_ms=0, quality="auto", *, uid=0, origin="", max_attempts=2):
+    if not isinstance(title, str) or not 1 <= len(title.strip()) <= 200 or any(ord(c) < 32 for c in title):
+        raise Error(400, "invalid_input", "需要有效的歌曲标题")
+    if artist is not None and (not isinstance(artist, str) or len(artist) > 200 or any(ord(c) < 32 for c in artist)):
+        raise Error(400, "invalid_input", "歌手参数格式错误")
+    if type(duration_ms) is not int or duration_ms < 0 or duration_ms > 24 * 60 * 60 * 1000:
+        raise Error(400, "invalid_input", "durationMs 超出允许范围")
+    if quality not in ("auto", *QUALITIES):
+        raise Error(400, "invalid_input", "不支持的 QQ 音乐音质")
+    _https_origin(origin)
+    if not cm_qq.BASE:
+        raise Error(503, "qq_catalog_unavailable", "QQ 音乐曲库搜索暂未启用")
+
+    query = cm_track_match.build_match_query(title, artist or "")
+    if not query:
+        raise Error(400, "invalid_input", "需要有效的歌曲标题")
+    try:
+        found = cm_qq_catalog.read(
+            "/search",
+            {"keywords": query, "type": "song", "limit": 10},
+            None,
+            cm_qq.call,
+            cm_qq.Error,
+        )
+    except cm_qq.Error:
+        raise Error(502, "qq_upstream_error", "QQ 音乐搜索上游暂不可用") from None
+
+    items = [
+        {
+            "id": str(song.get("id") or ""),
+            "name": str(song.get("name") or ""),
+            "artists": str(song.get("artists") or ""),
+            "durationMs": int(song.get("duration") or 0),
+        }
+        for song in (found.get("songs") or [])
+        if isinstance(song, dict)
+    ]
+    candidates = cm_track_match.rank_matches(
+        items,
+        title,
+        artist or "",
+        duration_ms,
+        id_pattern=cm_qq_catalog.ID,
+        max_candidates=max(1, int(max_attempts)),
+    )
+    if not candidates:
+        raise Error(502, "playback_match_failed", "QQ 音乐未匹配到可播放曲目")
+
+    for cand in candidates:
+        try:
+            resolved = resolve(
+                cand["id"],
+                quality,
+                uid,
+                origin,
+                expected_duration_ms=duration_ms or cand["durationMs"],
+            )
+        except Error as exc:
+            if exc.code in ("playback_unavailable", "not_found"):
+                continue
+            raise
+        return {
+            **resolved,
+            "provider": "qqmusic",
+            "id": cand["id"],
+            "durationMs": resolved.get("durationMs") or cand["durationMs"],
+            "sourceTitle": cand["name"],
+            "expectedDurationMs": duration_ms,
+        }
+    raise Error(502, "playback_match_failed", "QQ 音乐未匹配到可播放曲目")
+
+
+def _send_common_headers(handler, mime, length, *, content_range=""):
+    handler.send_header("Content-Type", mime or "application/octet-stream")
+    handler.send_header("Content-Length", str(length))
+    handler.send_header("Accept-Ranges", "bytes")
+    if content_range and _content_range.fullmatch(content_range):
+        handler.send_header("Content-Range", content_range)
+    handler.send_header("Access-Control-Allow-Origin", "*")
+    handler.send_header("Access-Control-Expose-Headers", "Accept-Ranges, Content-Length, Content-Range")
+    handler.send_header("Referrer-Policy", "no-referrer")
+    handler.send_header("Cache-Control", "no-store")
+
+
+def _head_via_range(url, mime):
+    req = Request(url, headers={"Range": "bytes=0-0", "User-Agent": "Mozilla/5.0"})
+    try:
+        try:
+            response = _opener.open(req, timeout=10)
+        except HTTPError as exc:
+            response = exc
+        with response:
+            if response.status != 206:
+                return 0
+            total = _media_size(response.headers.get("Content-Range", ""))
+            return total if 0 < total <= _max_size else 0
+    except (OSError, ValueError):
+        return 0
+
+
+def stream(handler, token, authorized):
+    with _ticket_lock:
+        ticket = _tickets.get(token)
+    if not ticket or ticket.expires <= time.monotonic():
+        raise Error(410, "qq_media_expired", "播放地址已过期，请重新取址")
+    if ticket.uid:
+        if not playback_enabled() or not authorized(ticket.uid):
+            raise Error(403, "account_access_restricted", "当前账号没有播放权限")
+    elif (
+        handler.client_address[0] != "127.0.0.1"
+        or handler.headers.get("Host") != f"127.0.0.1:{os.environ.get('CM_PORT', '3010')}"
+    ):
+        raise Error(404, "not_found", "播放地址不可用")
+    if not _cdn_url(ticket.url):
+        raise Error(502, "qq_upstream_error", "QQ 音乐媒体地址不可用")
+
+    byte_range = handler.headers.get("Range", "")
+    if byte_range and not _range.fullmatch(byte_range):
+        raise Error(416, "invalid_range", "仅支持单段字节范围")
+
+    head = getattr(handler, "head_only", False)
+    headers = {"User-Agent": "Mozilla/5.0"}
+    if byte_range:
+        headers["Range"] = byte_range
+    req = Request(ticket.url, headers=headers, method="HEAD" if head else "GET")
+    try:
+        try:
+            response = _opener.open(req, timeout=10)
+        except HTTPError as exc:
+            response = exc
+        with response:
+            status = response.status
+            # Some QQ CDN high-tier nodes reject HEAD with 401/403 while allowing GET Range.
+            if head and status in (401, 403):
+                total = _head_via_range(ticket.url, ticket.mime)
+                if not total:
+                    raise Error(502, "qq_upstream_error", "QQ 音乐媒体暂不可用")
+                handler.send_response(200)
+                _send_common_headers(handler, ticket.mime, total)
+                handler.end_headers()
+                return
+            length = response.headers.get("Content-Length", "")
+            content_range = response.headers.get("Content-Range", "")
+            if (
+                status not in (200, 206, 416)
+                or not re.fullmatch(r"[0-9]{1,12}", length)
+                or int(length) > _max_size
+                or (status in (206, 416) and not 0 < _media_size(content_range) <= _max_size)
+            ):
+                raise Error(502, "qq_upstream_error", "QQ 音乐媒体暂不可用")
+            handler.send_response(status)
+            _send_common_headers(
+                handler,
+                ticket.mime,
+                length if status != 416 else "0",
+                content_range=content_range,
+            )
+            handler.end_headers()
+            if head or status == 416:
+                return
+            try:
+                remaining = int(length)
+                while remaining:
+                    size = min(65536, remaining)
+                    if not ticket.uid:
+                        with _ticket_lock:
+                            size = min(size, ticket.budget)
+                            ticket.budget -= size
+                    chunk = response.read(size) if size else b""
+                    if not chunk:
+                        break
+                    handler.wfile.write(chunk)
+                    remaining -= len(chunk)
+            except OSError:
+                handler.close_connection = True
+    except OSError:
+        raise Error(502, "qq_upstream_error", "QQ 音乐音频暂不可用") from None

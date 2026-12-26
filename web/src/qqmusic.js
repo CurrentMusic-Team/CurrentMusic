@@ -8,6 +8,31 @@ export const QQ_QUALITIES = [
   { key: 'exhigh', label: '极高 320 kbps' },
   { key: 'lossless', label: '无损 FLAC' },
 ];
+export const QQ_SERVER_QUALITIES = [
+  { key: 'auto', label: '自动·最高', spec: 'SVIP 优先' },
+  { key: 'master', label: '臻品母带', spec: 'SVIP · FLAC' },
+  { key: 'atmos2', label: '臻品音质 2.0', spec: 'SVIP · FLAC' },
+  { key: 'atmos', label: '臻品全景声', spec: 'SVIP · FLAC' },
+  { key: 'hires', label: 'Hi-Res', spec: 'SVIP · FLAC' },
+  { key: 'lossless', label: '无损 FLAC', spec: 'SQ · FLAC' },
+  { key: 'ogg320', label: 'OGG 320k', spec: 'OGG' },
+  { key: 'exhigh', label: '极高 320k', spec: 'MP3' },
+  { key: 'ogg192', label: 'OGG 192k', spec: 'OGG' },
+  { key: 'standard', label: '标准 128k', spec: 'MP3' },
+  { key: 'm4a', label: 'M4A 96k', spec: 'AAC' },
+];
+const ALL_QQ_QUALITY_KEYS = new Set(QQ_SERVER_QUALITIES.map(item => item.key));
+const CLASSIC_QQ_QUALITY_KEYS = new Set(QQ_QUALITIES.map(item => item.key));
+const QQ_CAP_OK_TTL = 5 * 60 * 1000;
+const QQ_CAP_FAIL_TTL = 60 * 1000;
+const QQ_FATAL_CODES = new Set([
+  'account_access_restricted',
+  'qq_session_unavailable',
+  'qq_catalog_unavailable',
+  'qq_unavailable',
+  'qq_https_required',
+]);
+let qqCapabilityCache = { base: '', at: 0, ok: false, data: null };
 
 function connection() {
   const url = new URL(settings.base);
@@ -32,9 +57,180 @@ export const hasQqSession = () => Boolean(qqSession());
 
 export function qqQuality(value) {
   const key = 'cm.qq.quality:' + connection().identity;
-  if (value && QQ_QUALITIES.some(quality => quality.key === value)) localStorage.setItem(key, value);
+  if (value && ALL_QQ_QUALITY_KEYS.has(value)) localStorage.setItem(key, value);
   const saved = localStorage.getItem(key);
-  return QQ_QUALITIES.some(quality => quality.key === saved) ? saved : 'auto';
+  return ALL_QQ_QUALITY_KEYS.has(saved) ? saved : 'auto';
+}
+
+export async function qqCapabilities({ force = false } = {}) {
+  const base = settings.base;
+  if (!base) return null;
+  const now = Date.now();
+  if (!force && qqCapabilityCache.base === base) {
+    const ttl = qqCapabilityCache.ok ? QQ_CAP_OK_TTL : QQ_CAP_FAIL_TTL;
+    if (now - qqCapabilityCache.at < ttl) return qqCapabilityCache.data;
+  }
+  try {
+    const response = await fetch(base.replace(/\/+$/, '') + '/qqmusic/capabilities', {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      credentials: 'omit',
+      redirect: 'error',
+      cache: 'no-store',
+    });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const data = await response.json();
+    if (settings.base === base) qqCapabilityCache = { base, at: now, ok: true, data };
+    return data;
+  } catch {
+    if (settings.base === base) qqCapabilityCache = { base, at: now, ok: false, data: null };
+    return null;
+  }
+}
+
+export function resetQqCapabilityCache() {
+  qqCapabilityCache = { base: '', at: 0, ok: false, data: null };
+}
+
+export function qqMediaUrl(value) {
+  const base = new URL(settings.base);
+  const url = new URL(value);
+  if (url.protocol !== 'https:' || url.origin !== base.origin || url.username || url.password
+      || !url.pathname.startsWith(base.pathname.replace(/\/$/, '') + '/qqmusic/media/')) {
+    throw new Error('QQ 音乐未返回有效的流声引擎播放地址');
+  }
+  return url.href;
+}
+
+export function mapNeteaseToQqQuality(level) {
+  const map = {
+    jymaster: 'master',
+    jyeffect: 'atmos2',
+    sky: 'atmos',
+    vivid: 'atmos',
+    dolby: 'atmos',
+    hires: 'hires',
+    lossless: 'lossless',
+    exhigh: 'exhigh',
+    higher: 'ogg192',
+    standard: 'standard',
+  };
+  return map[String(level || '').toLowerCase()] || 'auto';
+}
+
+function createQqLinkedController(parentSignal, ms) {
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timer = 0;
+  let onParentAbort = null;
+  if (ctl) {
+    if (parentSignal?.aborted) ctl.abort();
+    else if (parentSignal) {
+      onParentAbort = () => ctl.abort();
+      parentSignal.addEventListener('abort', onParentAbort, { once: true });
+    }
+  }
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      if (ctl && !ctl.signal.aborted) ctl.abort();
+      reject(Object.assign(new Error('QQ 音乐解析超时'), { code: 'qq_timeout' }));
+    }, ms);
+  });
+  const cleanup = () => {
+    clearTimeout(timer);
+    if (parentSignal && onParentAbort) parentSignal.removeEventListener('abort', onParentAbort);
+  };
+  return { signal: ctl?.signal, timeout, cleanup };
+}
+
+export async function resolveQqServerSong(song, level, { signal } = {}) {
+  const site = connection();
+  if (!site.token) throw Object.assign(new Error('请先登录 CurrentMusic'), { status: 401, noAutoNext: true });
+  const selected = ALL_QQ_QUALITY_KEYS.has(level) ? level : qqQuality();
+  const query = new URLSearchParams({ platform: 'qqmusic', id: song.qq_mid, level: selected });
+  const response = await fetch(site.base + '/audio-sources/currentmusic-engine/resolve?' + query, {
+    method: 'GET',
+    headers: { Accept: 'application/json', Authorization: 'Bearer ' + site.token },
+    credentials: 'omit',
+    redirect: 'error',
+    cache: 'no-store',
+    signal,
+  });
+  const result = await response.json().catch(() => null);
+  const current = connection();
+  if (current.identity !== site.identity || site.token !== current.token) {
+    throw new Error('账号或服务器已切换，请重试');
+  }
+  if (!response.ok) {
+    throw Object.assign(
+      new Error(result?.error || 'QQ 音乐服务端取流失败（HTTP ' + response.status + '）'),
+      { status: response.status, code: result?.code || '' },
+    );
+  }
+  return {
+    ...result,
+    url: qqMediaUrl(result.url),
+    provider: 'qqmusic',
+    level: result.quality || result.level || selected,
+    quality: result.quality || selected,
+    type: result.type || result.format || 'flac',
+  };
+}
+
+export async function resolveQqFallback(meta, { level = 'auto', timeoutMs = 9000, signal } = {}) {
+  if (signal?.aborted) return null;
+  const base = settings.base, token = auth.token;
+  if (!base || !token || !meta?.name) return null;
+  const caps = await qqCapabilities();
+  if (signal?.aborted || !caps?.catalog || !caps?.playback) return null;
+  const query = new URLSearchParams({
+    platform: 'qqmusic',
+    title: String(meta.name),
+    level: mapNeteaseToQqQuality(level),
+  });
+  if (meta.artists) query.set('artist', String(meta.artists));
+  if (Number(meta.duration) > 0) query.set('durationMs', String(Math.round(Number(meta.duration))));
+  const linked = createQqLinkedController(signal, timeoutMs);
+  try {
+    const response = await Promise.race([
+      fetch(base.replace(/\/+$/, '') + '/audio-sources/currentmusic-engine/resolve?' + query, {
+        method: 'GET',
+        headers: { Accept: 'application/json', Authorization: 'Bearer ' + token },
+        credentials: 'omit',
+        redirect: 'error',
+        cache: 'no-store',
+        signal: linked.signal,
+      }),
+      linked.timeout,
+    ]);
+    if (signal?.aborted) return null;
+    if (settings.base !== base || auth.token !== token) {
+      throw Object.assign(new Error('账号或服务器已切换，请重试'), { noAutoNext: true });
+    }
+    const result = await response.json().catch(() => null);
+    if (!response.ok) {
+      if (response.status === 401) throw Object.assign(new Error(result?.error || '登录已失效'), { status: 401 });
+      if (QQ_FATAL_CODES.has(result?.code)) return null;
+      return null;
+    }
+    if (!result?.url) return null;
+    return {
+      url: qqMediaUrl(result.url),
+      provider: 'qqmusic',
+      level: 'qqmusic',
+      quality: result.quality || 'auto',
+      type: result.type || result.format || 'flac',
+      br: result.bitrate || result.br || 0,
+      durationMs: result.durationMs || 0,
+      sourceId: result.sourceId || '',
+      sourceTitle: result.sourceTitle || meta.name,
+      fallback: true,
+    };
+  } catch (err) {
+    if (err?.status === 401 || err?.noAutoNext) throw err;
+    return null;
+  } finally {
+    linked.cleanup();
+  }
 }
 
 export async function qqRequest(path, { query, body, requireLogin = false, withSession = true, signal } = {}) {
@@ -97,17 +293,37 @@ export function qqSongs(rows) {
   });
 }
 
-export async function resolveQqSong(song, level) {
-  if (!hasQqSession()) {
+export async function resolveQqSong(song, level, opts = {}) {
+  const selected = ALL_QQ_QUALITY_KEYS.has(level) ? level : qqQuality();
+  const svipOnly = !CLASSIC_QQ_QUALITY_KEYS.has(selected);
+  const hasSession = hasQqSession();
+  const caps = (!hasSession || svipOnly) ? await qqCapabilities() : null;
+  if ((!hasSession || svipOnly) && caps?.playback) {
+    try {
+      return await resolveQqServerSong(song, selected, opts);
+    } catch (error) {
+      if (!hasSession) {
+        error.noAutoNext = true;
+        throw error;
+      }
+    }
+  }
+  if (!hasSession) {
     throw Object.assign(new Error('请在歌单页扫码登录 QQ 音乐后再播放'), { noAutoNext: true });
   }
   try {
-    const selected = QQ_QUALITIES.some(quality => quality.key === level) ? level : qqQuality();
-    const result = await qqRequest('/song/url', { query: { id: song.qq_mid, level: selected }, requireLogin: true });
+    const classicLevel = CLASSIC_QQ_QUALITY_KEYS.has(selected) ? selected : 'auto';
+    const result = await qqRequest('/song/url', { query: { id: song.qq_mid, level: classicLevel }, requireLogin: true });
     const url = new URL(result.url);
     if (url.protocol !== 'https:' || url.username || url.password) throw new Error('QQ 音乐未提供安全 HTTPS 音源');
     return { ...result, url: url.href, provider: 'qqmusic', type: result.type || result.format || 'mp3' };
   } catch (error) {
+    const fallbackCaps = caps || await qqCapabilities();
+    if (fallbackCaps?.playback && error?.status !== 401) {
+      try {
+        return await resolveQqServerSong(song, selected, opts);
+      } catch { /* fall through to original error */ }
+    }
     error.noAutoNext = true;
     throw error;
   }

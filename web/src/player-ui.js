@@ -19,7 +19,7 @@ import { AIMO_ICONS, injectSlot, isAimo } from './aimo-icons.js';
 import { PLAYER_ICONS, playerIcon } from './player-icons.js';
 import { lyricOwner, lyricPreference, openLyricManager } from './lyric-manager.js';
 import { lyricOffset, shiftLyricRows } from './local-lyrics.js';
-import { isQqSong, qqQuality, QQ_QUALITIES, qqRequest } from './qqmusic.js';
+import { isQqSong, qqCapabilities, qqQuality, QQ_QUALITIES, QQ_SERVER_QUALITIES, qqRequest } from './qqmusic.js';
 import { isKugouSong, kugouQuality, kugouRequest, KUGOU_QUALITIES } from './kugou.js';
 import { hasAndroidAtmos } from './android-atmos.js';
 import { supportsBinauralAudio, supportsWasmSimd } from './binaural-audio.js';
@@ -2271,6 +2271,15 @@ function visibleQuality() {
     return `哔哩哔哩 · ${label}`;
   }
   if (isBilibiliSong(player.meta)) return BILIBILI_QUALITIES.find(item => item.key === bilibiliQuality())?.label || '自动';
+  if (player.urlInfo?.provider === 'qqmusic' && player.urlInfo?.fallback) {
+    const q = player.urlInfo.quality;
+    return q ? `QQ 音乐 · ${tierLabel(q)}` : (player.urlInfo.type ? `QQ 音乐 · ${player.urlInfo.type.toUpperCase()}` : 'QQ 音乐');
+  }
+  if (isQqSong(player.meta)) {
+    const info = player.urlInfo;
+    const key = info?.quality || info?.level || qqQuality();
+    return key ? tierLabel(key) : '自动';
+  }
   if (player.urlInfo?.provider === 'kugou' && player.urlInfo?.fallback) {
     return player.urlInfo.type ? `酷狗概念版 · ${player.urlInfo.type.toUpperCase()}` : '酷狗概念版';
   }
@@ -2296,6 +2305,7 @@ function paintQuality() {
   const txt = visibleQuality();
   const bilibiliTitle = player.urlInfo?.provider === 'bilibili' ? player.urlInfo.sourceTitle : '';
   const sourceTitle = bilibiliTitle
+    || ((player.urlInfo?.provider === 'qqmusic' && player.urlInfo?.fallback) ? player.urlInfo.sourceTitle : '')
     || ((player.urlInfo?.provider === 'kugou' && player.urlInfo?.fallback) ? player.urlInfo.sourceTitle : '')
     || (player.urlInfo?.provider === 'ytmusic' ? player.urlInfo.sourceTitle : '');
   q.title = sourceTitle || '播放音质';
@@ -2362,7 +2372,12 @@ async function qualityMenu() {
   let vividDisabledSpec = '';
   let dolbyUnavailable = false;
   let dolbyDisabledSpec = '';
-  if (bili || kugou) {
+  if (qq) {
+    const track = player.meta;
+    const caps = await qqCapabilities().catch(() => null);
+    if (player.meta !== track) return;
+    if (caps?.playback) tiers = QQ_SERVER_QUALITIES;
+  } else if (bili || kugou) {
     const track = player.meta;
     try {
       const available = bili ? await bilibiliRequest('playback.qualities', { id: track.bilibili_id })
