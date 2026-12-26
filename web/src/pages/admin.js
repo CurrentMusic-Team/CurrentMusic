@@ -13,6 +13,7 @@ import { esc, toast, confirmDialog, promptDialog, userTags, fmtCount, avatarHTML
 import { levelBadge, levelLabel } from '../level-badges.js';
 import { drawLineChart, drawBarChart, drawComboChart, drawDonutChart } from '../admin-charts.js';
 import { adminStatusPane } from './admin-status.js';
+import { adminPollsPane } from './admin-polls.js';
 import { adminBilibiliPane } from './admin-bilibili.js';
 import { adminAccessPane } from './admin-access.js';
 import './admin.css';
@@ -43,6 +44,7 @@ const ADMIN_USER_SORTS = [
 const TABS = [
   { k: 'overview', label: '概览', icon: 'dashboard', group: '运营', grant: 'overview.read' },
   { k: 'status', label: '服务状态', icon: 'monitor_heart', group: '运营', grant: 'status.read' },
+  { k: 'xpolls', label: '功能投票', icon: 'thumbs_up_down', group: '运营', grant: 'x_polls.read' },
   { k: 'announcements', label: '公告', icon: 'campaign', group: '运营', grant: 'announcements.read' },
   { k: 'social', label: '社交举报', icon: 'flag', group: '运营', grant: 'chat.moderate' },
   { k: 'diagnostics', label: '反馈诊断', icon: 'feedback', group: '运营', grant: 'diagnostics.read' },
@@ -59,6 +61,7 @@ const TAB_DESC = {
   social: '查看并处理好友举报',
   overview: '站点运营总览、流量与趋势',
   status: '发布故障通报与维护计划',
+  xpolls: 'CurrentMusicX CI 新功能投票、采纳结论与历史记录',
   access: '配置管理权限与账号功能访问',
   users: '搜索、分页与账号操作',
   donations: '捐赠用户列表：金额、次数与交易单号',
@@ -249,6 +252,7 @@ export async function render(el, params) {
       </section>
 
       <section class="cm-apane" data-pane="status" id="pane-status" hidden></section>
+      <section class="cm-apane" data-pane="xpolls" id="pane-xpolls" hidden></section>
       <section class="cm-apane" data-pane="access" id="pane-access" hidden></section>
 
       <section class="cm-apane" data-pane="users" id="pane-users" hidden>
@@ -341,6 +345,7 @@ export async function render(el, params) {
     </div>`;
 
   const statusPane = can('status.read') ? adminStatusPane(el.querySelector('#pane-status'), can) : null;
+  const pollsPane = can('x_polls.read') ? adminPollsPane(el.querySelector('#pane-xpolls'), can) : null;
   const bilibiliPane = can('bilibili.manage') ? adminBilibiliPane(el.querySelector('#pane-bilibili')) : null;
   const accessPane = policy.canManage ? adminAccessPane(el.querySelector('#pane-access')) : null;
 
@@ -414,6 +419,7 @@ export async function render(el, params) {
       renderSystem();
       if (!S.ov && can('overview.read')) loadOverview();
     } else if (k === 'status') statusPane.load();
+    else if (k === 'xpolls') pollsPane.load();
     else if (k === 'access') accessPane.load();
     else if (k === 'bilibili') bilibiliPane.load();
     else if (k === 'social') mountSocialReports(el.querySelector('[data-social-reports]'));
@@ -1658,6 +1664,8 @@ export async function render(el, params) {
         await Promise.all([can('ai.read') && loadAi(), can('ai.history') && loadAiHistory()]);
       } else if (S.tab === 'status') {
         await statusPane.load();
+      } else if (S.tab === 'xpolls') {
+        await pollsPane.load();
       } else if (S.tab === 'access') {
         await accessPane.load();
       } else if (S.tab === 'bilibili') {

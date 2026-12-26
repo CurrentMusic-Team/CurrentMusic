@@ -14,6 +14,8 @@ ADMIN = {
     "status.read": ("查看服务事件和草稿", "运营", False),
     "status.draft": ("创建、编辑和删除事件草稿", "运营", False),
     "status.publish": ("发布、编辑、更新、删除和恢复公开事件", "运营", False),
+    "x_polls.read": ("查看 CurrentMusicX 新功能投票与投票记录", "运营", True),
+    "x_polls.write": ("创建、编辑、结票和记录功能采纳结论", "运营", True),
     "diagnostics.read": ("查看和下载反馈诊断附件", "运营", True),
     "users.read": ("查看用户列表与账号信息", "账号", True),
     "users.profile": ("设置用户头衔、积分和等级", "账号", True),
@@ -242,6 +244,8 @@ def admin_permission(path, method):
         return "developer.manage"
     if path == "/lx/shared" or path.startswith("/lx/shared/"):
         return "links.read" if method == "GET" else "links.write"
+    if path == "/admin/x/polls" or path.startswith("/admin/x/polls/"):
+        return "x_polls.read" if method == "GET" else "x_polls.write"
     if path == "/admin" or path.startswith("/admin/"):
         return POLICY_MANAGER
     return None

@@ -63,6 +63,7 @@ GUIDES = {
     'currentmusic-ai': '聊天 AI、SSE 与模型管理', 'chat-api': '聊天室消息、SSE 与互动',
     'feedback-api': '意见反馈与 CurrentMusicX Issues',
     'x-releases-api': 'CurrentMusicX CI 更新元数据',
+    'x-feature-polls-api': 'CurrentMusicX CI 新功能投票',
     'share-api': '分享元数据与图片',
     'engine-badge-api': '流声引擎署名徽章',
     'status-mail-api': '服务状态邮件退订',
@@ -270,6 +271,8 @@ def endpoint_text(method, path, node, title, access=None):
         text += ['请求、回执和原文回退见[意见反馈与 CurrentMusicX Issues](guide-feedback-api.md)。', '']
     if path == '/x/releases':
         text += ['响应格式、缓存和回退规则见[CurrentMusicX CI 更新元数据](guide-x-releases-api.md)。', '']
+    if path == '/x/polls' or path.startswith(('/x/polls/', '/admin/x/polls')):
+        text += ['投票生命周期、轻打扰接入流程与流水留存见[CurrentMusicX CI 新功能投票](guide-x-feature-polls-api.md)。', '']
     if method == 'PATCH':
         text += ['> 路由分支含 PATCH 别名，但当前 HTTP Handler 没有实现 do_PATCH；公网请使用同路径的 PUT，PATCH 不作为可用入口承诺。', '']
     path_params = re.findall(r'\{([^}]+)\}', path)
