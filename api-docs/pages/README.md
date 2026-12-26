@@ -13,7 +13,8 @@
 
 - 网易云的调用示例、T0–T3 代理和个人账号授权见[网易云音乐 API](guide-netease-music-api.md)。
 - 酷狗的调用示例、逐字歌词、播放音质和短信绑定见[酷狗概念版 API](guide-kugou-concept-api.md)。
-- 两个平台的请求格式、通行证和错误约定见[外接音乐服务协议](guide-music-service-api.md)。
+- QQ 音乐的统一音乐服务操作、SVIP 服务端取流、个人曲库及扫码兼容接口见[QQ 音乐 API](guide-qq-music-api.md)与[原生/兼容接口清单](qqmusic.md)。
+- 上述平台的统一请求格式、通行证和错误约定见[外接音乐服务协议](guide-music-service-api.md)。
 
 ## YouTube Music
 

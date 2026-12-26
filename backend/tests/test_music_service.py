@@ -74,7 +74,30 @@ class MusicServiceTests(unittest.TestCase):
         self.assertEqual(page["nextOffset"], 1)
         self.assertEqual(upstream.call_args.args[:2], ("fixture", ("song",)))
         self.assertEqual(self.operation("auth.me")[0], 404)
-        self.assertEqual(self.operation("library.playlists", provider="qqmusic")[0], 404)
+        self.assertEqual(self.operation("playback.download", provider="qqmusic")[0], 404)
+        self.assertEqual(self.operation("track.comment.add", provider="qqmusic")[0], 404)
+
+    def test_descriptor_includes_qqmusic_capabilities_when_enabled(self):
+        self.account("openid")
+        with patch.object(service.cm_qq, "BASE", "http://127.0.0.1:3200"), \
+             patch.object(service.cm_qq_playback, "playback_enabled", return_value=False):
+            status, profile, _ = self.call("GET", "/music-service/descriptor")
+        self.assertEqual(status, 200)
+        qq_ops = {row["id"]: row for row in profile["platforms"]["qqmusic"]}
+        self.assertIn("catalog.search", qq_ops)
+        self.assertEqual(qq_ops["catalog.search"]["kinds"], ["song", "artist", "album", "playlist"])
+        self.assertIn("track.lyrics", qq_ops)
+        self.assertIn("discover.charts", qq_ops)
+        self.assertIn("discover.hot", qq_ops)
+        self.assertNotIn("playback.resolve", qq_ops)
+        with patch.object(service.cm_qq, "BASE", "http://127.0.0.1:3200"), \
+             patch.object(service.cm_qq_playback, "playback_enabled", return_value=True):
+            status, profile, _ = self.call("GET", "/music-service/descriptor")
+        self.assertEqual(status, 200)
+        qq_ids = {row["id"] for row in profile["platforms"]["qqmusic"]}
+        self.assertEqual(len(qq_ids), 36)
+        self.assertTrue({"playback.resolve", "playback.qualities", "playback.mv", "library.favorites",
+                         "library.playlists", "history.summary", "roaming.songs"} <= qq_ids)
 
     def test_playback_uses_personal_binding_and_preserves_refusal(self):
         uid, token = self.account("openid music.play")

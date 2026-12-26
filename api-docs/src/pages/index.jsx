@@ -32,13 +32,21 @@ export default function Home(){
      <h3>酷狗概念版 API<span aria-hidden="true">↗</span></h3>
      <p>曲库、播放音质、逐字歌词和个人账号绑定。</p>
     </Link>
-    <Link className="entryCard" to="/reference/guide-currenttv-api">
-     <h3>CurrentTV 影视 API<span aria-hidden="true">↗</span></h3>
-     <p>片源目录、影视搜索、分集详情与 HLS 播放。</p>
+    <Link className="entryCard" to="/reference/guide-qq-music-api">
+     <h3>QQ 音乐 API<span aria-hidden="true">↗</span></h3>
+     <p>曲库、发现榜单、SVIP 音质取流、个人曲库与扫码会话。</p>
+    </Link>
+    <Link className="entryCard" to="/reference/guide-bilibili-api">
+     <h3>哔哩哔哩 API<span aria-hidden="true">↗</span></h3>
+     <p>视频分 P 音轨、杜比全景声、DASH MV 与番剧目录播放。</p>
     </Link>
     <Link className="entryCard" to="/reference/guide-ytmusic-api">
      <h3>YouTube Music API<span aria-hidden="true">↗</span></h3>
      <p>曲库搜索、专辑歌手、时间戳歌词与音频代理播放。</p>
+    </Link>
+    <Link className="entryCard" to="/reference/guide-currenttv-api">
+     <h3>CurrentTV 影视 API<span aria-hidden="true">↗</span></h3>
+     <p>片源目录、影视搜索、分集详情与 HLS 播放。</p>
     </Link>
    </div>
   </section>

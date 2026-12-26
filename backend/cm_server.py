@@ -1427,7 +1427,7 @@ def jresp(handler, code, obj, cache_control=None, extra_headers=None):
         cache_control = "no-store"
     if path == "/audio-sources" or path.startswith("/audio-sources/"):
         cache_control = "no-store"
-    if path.startswith(("/music-service/", "/kugou/", "/ytmusic/")) or path == "/passport/token":
+    if path.startswith(("/music-service/", "/kugou/", "/ytmusic/", "/qqmusic/")) or path == "/passport/token":
         cache_control = "no-store"
     if path.rstrip("/") in ("/feedback", "/x/polls") or path.startswith(("/feedback/", "/x/polls/", "/admin/")):
         cache_control = "no-store"
@@ -2750,6 +2750,22 @@ def route(handler, method):
         except cm_qq_playback.Error as exc:
             return jresp(handler, exc.status, {"code": exc.code, "error": str(exc)}, cache_control="no-store")
 
+    qq_operation = re.fullmatch(r"/qqmusic/v1/([a-z.]{3,64})", path)
+    if qq_operation and method == "POST":
+        name = qq_operation[1]
+        try:
+            entry = cm_music_service.OPERATIONS.get(name)
+            uid = (require_user(handler, allow_query=False)["id"]
+                   if entry and "qqmusic" in entry.providers and entry.scope else 0)
+            if entry and "qqmusic" in entry.providers and entry.write and (not isinstance(body, dict) or body.get("confirm") is not True):
+                raise cm_music_service.Error(400, "confirmation_required", "需要确认本次写入")
+            result = cm_music_service.qqmusic_operation(name, body, uid, base_url(handler))
+        except (cm_music_service.Error, cm_qq_playback.Error) as exc:
+            return jresp(handler, exc.status, {"code": exc.code, "error": str(exc)})
+        except cm_qq.Error as exc:
+            return jresp(handler, exc.status, {"code": "upstream_error", "error": exc.body["error"]})
+        return jresp(handler, 200, result)
+
     if cm_qq.is_path(path):
         if path == "/qqmusic/login/qr/key" and method == "POST" and auth_rate_limited(ip):
             raise ApiError(429, "登录尝试过于频繁，请稍后再试")
@@ -3869,7 +3885,8 @@ def route(handler, method):
             ("DELETE", "/kugou/account", "Bearer", "解除当前账号的酷狗绑定。"),
             ("GET", "/kugou/media/{ticket}", "播放票据", "短时有效的 HTTPS 媒体地址，支持 HEAD 和单段 Range。"),
             ("GET", "/qqmusic/capabilities", "公开", "探测 QQ 音乐曲库、服务端 Cookie 取流能力与支持音质列表。"),
-            ("GET", "/qqmusic/media/{ticket}", "播放票据", "QQ 音乐服务端取流的短时 HTTPS 代理地址，支持 HEAD 和单段 Range，隐藏上游 vkey 与 Cookie。"),
+            ("POST", "/qqmusic/v1/{operation}", "按能力", "QQ 音乐曲库、发现、歌词、资料、评论、音频和 MV 取址、私人漫游与个人音乐库。每日推荐、播放与个人操作使用 CurrentMusic Bearer，写入传 confirm=true。"),
+            ("GET|HEAD", "/qqmusic/media/{ticket}", "播放票据", "QQ 音乐服务端取流的短时 HTTPS 代理地址，支持 HEAD 和单段 Range，隐藏上游 vkey 与 Cookie。"),
             ("GET", "/audio-sources", "Bearer", "自研音源 v1 导入目录，返回音源名称和当前服务端已启用的平台（netease、qqmusic、kugou、ytmusic）。详见 /api-docs/reference/guide-audio-sources-api/"),
             ("GET", "/audio-sources/currentmusic-engine/resolve", "Bearer", "已导入的流声引擎音源取链，按 platform（默认 netease，可选 qqmusic、kugou、ytmusic）分发；网易云接受 id/level/refresh/supportsDolby/supportsVivid/match/format，QQ 音乐、酷狗和 YT Music 均支持 id 直传或 title/artist/durationMs 跨平台匹配。详见 /api-docs/reference/guide-audio-sources-api/"),
             ("GET", "/badges/powered-by.svg", "公开", "流声引擎署名徽章，返回 SVG；lang 可选 zh-CN（默认）或 en。嵌入示例 /api-docs/reference/guide-engine-badge-api/"),

@@ -5,7 +5,7 @@ from datetime import date
 import json
 import logging
 import re
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 import cm_db
 import cm_lddc
@@ -14,6 +14,20 @@ from cm_ncm import _aux_for, _parse_lrc, _synth_words
 log = logging.getLogger("cm.qqmusic")
 
 ID = re.compile(r"[A-Za-z0-9]{1,64}")
+SEARCH_TYPES = ("song", "artist", "album", "playlist")
+_TOPLIST_ID = re.compile(r"toplist_([1-9][0-9]{0,14})")
+_VID = re.compile(r"[0-9A-Za-z]{1,32}")
+_NUM_ID = re.compile(r"[1-9][0-9]{0,14}")
+_SINGER_AREA_MAP = {
+    "全部": -100,
+    "热门": -100,
+    "内地": 200,
+    "港台": 2,
+    "欧美": 5,
+    "日本": 4,
+    "韩国": 3,
+    "其他": 6,
+}
 TYPES = {"song": "songs", "artist": "artists", "album": "albums", "playlist": "playlists"}
 DEFAULT_LIMITS = {"artist": 6, "album": 6, "playlist": 12}
 QUALITIES = {"standard": "128", "exhigh": "320", "lossless": "flac"}
@@ -407,3 +421,442 @@ def read(path, query, session, call, error):
     if path == "/song/url":
         return _play(query, session, call, error)
     raise error(404, "QQ 音乐接口不存在")
+
+
+def _https_url(value):
+    text = _text(value).strip()
+    if not text or any(ord(c) < 32 for c in text):
+        return ""
+    try:
+        parsed = urlsplit(text)
+    except ValueError:
+        return ""
+    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+        return ""
+    if parsed.scheme == "http":
+        return urlunsplit(parsed._replace(scheme="https"))
+    return text
+
+
+def _resource(ident, kind, name, artwork="", *, artists="", album="", duration_ms=0, video_id="",
+              description="", track_count=None):
+    ident = _text(ident) if isinstance(ident, str) else (str(ident) if type(ident) is int else "")
+    if not ident or not name:
+        return None
+    item = {
+        "id": ident,
+        "kind": kind,
+        "name": str(name)[:300],
+        "artists": str(artists or "")[:300],
+        "album": str(album or "")[:300],
+        "artwork": _https_url(artwork),
+        "durationMs": max(0, int(duration_ms)) if type(duration_ms) is int else 0,
+        "videoId": str(video_id or ""),
+    }
+    if description:
+        item["description"] = str(description)[:2000]
+    if type(track_count) is int and track_count >= 0:
+        item["trackCount"] = track_count
+    return item
+
+
+def resource_from_song(row):
+    norm = _song(row) if isinstance(row, dict) else {}
+    if not norm.get("id"):
+        return None
+    return _resource(
+        norm["id"],
+        "song",
+        norm["name"],
+        norm["pic"],
+        artists=norm["artists"],
+        album=norm["album"],
+        duration_ms=norm["duration"],
+        video_id=str(norm["mv"] or ""),
+    )
+
+
+def resource_from_album(row):
+    norm = _album(row) if isinstance(row, dict) else {}
+    if not norm.get("id"):
+        return None
+    return _resource(norm["id"], "album", norm["name"], norm["pic"], artists=norm["artist"])
+
+
+def resource_from_artist(row):
+    norm = _artist(row) if isinstance(row, dict) else {}
+    if not norm.get("id"):
+        return None
+    return _resource(norm["id"], "artist", norm["name"], norm["pic"])
+
+
+def resource_from_playlist(row):
+    if not isinstance(row, dict):
+        return None
+    ident = _ident(row.get("tid") or row.get("disstid") or row.get("dissid"))
+    title = _text(row.get("title") or row.get("dissname") or row.get("name"))
+    creator = row.get("creator")
+    creator_name = _text(creator.get("nick")) if isinstance(creator, dict) else _text(creator)
+    count = row.get("songnum", row.get("total_song_num"))
+    return _resource(
+        ident,
+        "playlist",
+        title,
+        row.get("picurl") or row.get("logo") or row.get("cover"),
+        artists=creator_name or _text(row.get("nickname") or row.get("nick")),
+        description=_text(row.get("desc")),
+        track_count=count if type(count) is int else None,
+    )
+
+
+def _song_resources(rows):
+    return [item for row in _rows(rows) if (item := resource_from_song(row))]
+
+
+def _playlist_resources(rows):
+    return [item for row in _rows(rows) if (item := resource_from_playlist(row))]
+
+
+def _checked_or_empty(call, error, path, query=None):
+    try:
+        return _checked(call, error, path, query)
+    except error as exc:
+        if exc.status == 422:
+            return None
+        raise
+
+
+def hot(call, error):
+    data = _checked_or_empty(call, error, "/search/hot")
+    if not data:
+        return {"items": []}
+    seen = []
+    for row in _rows(data.get("hotkeys")):
+        kw = _text(row.get("keyword") or row.get("k")).strip()
+        if kw and kw not in seen:
+            seen.append(kw[:120])
+        if len(seen) >= 20:
+            break
+    return {"items": seen}
+
+
+def suggest(query, call, error):
+    data = _checked_or_empty(call, error, "/search/suggest", {"keyword": query})
+    if not data:
+        return {"items": []}
+    seen = []
+    for raw in data.get("suggestions") or []:
+        word = _text(raw).strip()
+        if word and word not in seen:
+            seen.append(word[:120])
+        if len(seen) >= 20:
+            break
+    return {"items": seen}
+
+
+def charts(call, error):
+    data = _checked_or_empty(call, error, "/recommend/toplists")
+    if not data:
+        return {"items": [], "nextOffset": None}
+    items = []
+    for group in _rows(data.get("groups")):
+        for row in _rows(group.get("toplists")):
+            tid = _number(row.get("id"))
+            if not tid:
+                continue
+            total = row.get("total")
+            item = _resource(
+                f"toplist_{tid}",
+                "playlist",
+                _text(row.get("title")),
+                row.get("cover"),
+                artists=_text(group.get("name")),
+                description=_text(row.get("intro")),
+                track_count=total if type(total) is int else None,
+            )
+            if item:
+                items.append(item)
+    return {"items": items, "nextOffset": None}
+
+
+def toplist_detail(top_id, offset, limit, call, error):
+    top_id = str(top_id)
+    if not _NUM_ID.fullmatch(top_id):
+        raise error(400, "QQ 榜单 ID 格式错误")
+    data = _checked_or_empty(call, error, "/recommend/toplist", {"id": top_id, "offset": offset, "limit": limit})
+    if not data:
+        raise error(404, "QQ 音乐榜单不存在")
+    info = _object(data.get("toplist"))
+    total = info.get("total", data.get("total"))
+    resource = _resource(
+        f"toplist_{top_id}",
+        "playlist",
+        _text(info.get("title")) or f"榜单 {top_id}",
+        info.get("cover"),
+        description=_text(info.get("intro")),
+        track_count=total if type(total) is int else None,
+    )
+    tracks = _song_resources(data.get("songs"))
+    more = bool(data.get("more"))
+    return {
+        "resource": resource,
+        "tracks": tracks,
+        "albums": [],
+        "nextOffset": offset + len(tracks) if more and tracks else None,
+    }
+
+
+def featured_playlists(limit, call, error):
+    size = max(1, min(60, int(limit or 25)))
+    data = _checked_or_empty(call, error, "/recommend/playlists", {"limit": size})
+    if not data:
+        return {"items": [], "nextOffset": None}
+    return {"items": _playlist_resources(data.get("playlists"))[:size], "nextOffset": None}
+
+
+def playlist_categories(call, error):
+    try:
+        data = _checked(call, error, "/recommend/categories/all")
+    except error as exc:
+        if exc.status not in (404, 422, 502):
+            raise
+        data = _checked_or_empty(call, error, "/recommend/categories")
+    if not data:
+        return {"items": []}
+    items = []
+    for group in _rows(data.get("groups")):
+        group_name = _text(group.get("name"))
+        for cat in _rows(group.get("categories")):
+            cid = _number(cat.get("id"))
+            name = _text(cat.get("name"))
+            if cid and name:
+                items.append({"id": str(cid), "name": name, "group": group_name})
+    return {"items": items}
+
+
+def playlist_directory(category, offset, limit, call, error):
+    category = (category or "").strip()
+    if not category:
+        all_items = featured_playlists(max(limit, min(60, offset + limit)), call, error)["items"]
+        page_items = all_items[offset:offset + limit]
+        return {"items": page_items, "nextOffset": None}
+    if not _NUM_ID.fullmatch(category):
+        raise error(400, "无效的 QQ 歌单分类")
+    size = 30
+    page_idx, skip = divmod(offset, size)
+    items = []
+    more = False
+    while len(items) < limit:
+        data = _checked_or_empty(
+            call, error, "/recommend/category-playlists",
+            {"id": category, "page": page_idx + 1, "limit": size},
+        )
+        if not data:
+            more = False
+            break
+        batch = _playlist_resources(data.get("playlists"))
+        if not batch:
+            more = False
+            break
+        take = batch[skip:skip + limit - len(items)]
+        items.extend(take)
+        consumed = skip + len(take)
+        more = consumed < len(batch) or bool(data.get("more"))
+        if consumed < len(batch) or not data.get("more"):
+            break
+        page_idx += 1
+        skip = 0
+    return {"items": items, "nextOffset": offset + len(items) if items and more else None}
+
+
+def new_songs(limit, area, call, error):
+    params = {}
+    area_text = str(area or "").strip()
+    if area_text:
+        if not _NUM_ID.fullmatch(area_text):
+            raise error(400, "无效的 QQ 新歌地区")
+        params["area"] = area_text
+    data = _checked_or_empty(call, error, "/recommend/new-songs", params or None)
+    if not data:
+        return {"items": [], "nextOffset": None}
+    return {"items": _song_resources(data.get("songs"))[:max(1, min(50, limit))], "nextOffset": None}
+
+
+def artist_directory(group, offset, limit, call, error):
+    group_text = (group or "").strip()
+    params = {"offset": offset, "limit": max(1, min(50, limit))}
+    if group_text:
+        if group_text in _SINGER_AREA_MAP:
+            params["area"] = _SINGER_AREA_MAP[group_text]
+        elif re.fullmatch(r"-?\d{1,4}", group_text):
+            params["area"] = int(group_text)
+    data = _checked_or_empty(call, error, "/singer/list", params)
+    if not data:
+        return {"items": [], "groups": [], "nextOffset": None}
+    items = [item for row in _rows(data.get("singers")) if (item := resource_from_artist(row))]
+    area_tags = _rows(_object(data.get("tags")).get("area"))
+    groups = [_text(tag.get("name")) for tag in area_tags if _text(tag.get("name"))]
+    more = bool(data.get("more"))
+    return {
+        "items": items,
+        "groups": groups,
+        "nextOffset": offset + len(items) if more and items else None,
+    }
+
+
+def radar(limit, offset, excluded, call, error):
+    page = max(1, min(100, int(offset or 0) + 1))
+    data = _checked_or_empty(call, error, "/recommend/radar", {"page": page})
+    if not data:
+        return {"items": [], "nextOffset": None}
+    seen = set(excluded or ())
+    items = []
+    for song in _song_resources(data.get("songs")):
+        if song["id"] in seen:
+            continue
+        seen.add(song["id"])
+        items.append(song)
+        if len(items) >= limit:
+            break
+    more = bool(data.get("more")) and page < 100
+    return {"items": items, "nextOffset": offset + 1 if more and items else None}
+
+
+def radio_stations(call, error):
+    data = _checked_or_empty(call, error, "/radio/categories")
+    if not data:
+        return {"items": []}
+    seen = {}
+    for group in _rows(data.get("groups")):
+        category = _text(group.get("title"))[:120]
+        for row in _rows(group.get("radios")):
+            rid = _number(row.get("id"))
+            title = _text(row.get("title")).strip()
+            if not rid or not title:
+                continue
+            ident = str(rid)
+            seen.setdefault(ident, {"id": ident, "name": title[:120], "category": category})
+    return {"items": list(seen.values())}
+
+
+def video(vid, call, error):
+    vid = _text(vid).strip()
+    if not _VID.fullmatch(vid):
+        raise error(400, "QQ MV ID 格式错误")
+    data = _checked_or_empty(call, error, "/mv/detail", {"vid": vid})
+    mv = _object(data.get("mv")) if data else {}
+    if not mv or not _text(mv.get("vid")):
+        raise error(404, "未找到该 QQ 音乐 MV")
+    singers = " / ".join(_text(s.get("name")) for s in _rows(mv.get("singers")) if _text(s.get("name")))
+    duration = _number(mv.get("duration"))
+    item = _resource(
+        _text(mv.get("vid")),
+        "mv",
+        _text(mv.get("title")) or vid,
+        mv.get("cover"),
+        artists=singers,
+        duration_ms=duration * 1000 if duration else 0,
+        video_id=_text(mv.get("vid")),
+        description=_text(mv.get("desc")),
+    )
+    return {"resource": item}
+
+
+def _file_qualities(file_info):
+    if not isinstance(file_info, dict):
+        return []
+    size_new = file_info.get("size_new") if isinstance(file_info.get("size_new"), list) else []
+    specs = [
+        ("master", "臻品母带", _number(size_new[0]) if len(size_new) > 0 else 0),
+        ("atmos2", "臻品音质 2.0", _number(size_new[1]) if len(size_new) > 1 else 0),
+        ("atmos", "臻品全景声", _number(size_new[2]) if len(size_new) > 2 else 0),
+        ("hires", "Hi-Res", _number(file_info.get("size_hires"))),
+        ("lossless", "无损 FLAC", _number(file_info.get("size_flac"))),
+        ("ogg320", "OGG 320k", _number(file_info.get("size_320ogg"))),
+        ("exhigh", "高品质 320k", _number(file_info.get("size_320mp3"))),
+        ("ogg192", "OGG 192k", _number(file_info.get("size_192ogg"))),
+        ("standard", "标准 128k", _number(file_info.get("size_128mp3"))),
+        ("m4a", "M4A 96k", _number(file_info.get("size_96aac"))),
+    ]
+    return [{"level": level, "label": label, "br": 0, "size": size} for level, label, size in specs if size > 0]
+
+
+def track_insights(songmid, call, error):
+    mid = _ident(songmid)
+    if not mid:
+        raise error(400, "id 必须为 QQ 音乐 ID")
+    data = _checked(call, error, "/song/batch", body={"songs": [{"mid": mid}]})
+    results = _rows(data.get("results"))
+    row = next((r for r in results if r.get("index") == 0), {})
+    if not row or row.get("code") == 404:
+        raise error(404, "未找到该 QQ 音乐歌曲")
+    if row.get("code") != 200:
+        raise error(502, "QQ 音乐歌曲详情上游请求失败")
+    raw = _object(row.get("song"))
+    resource = resource_from_song(raw)
+    if not resource:
+        raise error(404, "未找到该 QQ 音乐歌曲")
+    album = _object(raw.get("album"))
+    info = _object(row.get("info"))
+    lang_obj = _object(info.get("lan"))
+    lang_content = lang_obj.get("content") if isinstance(lang_obj.get("content"), list) else []
+    language = _text(_object(lang_content[0]).get("value")) if lang_content else ""
+    return {
+        "resource": resource,
+        "qualities": _file_qualities(raw.get("file")),
+        "albumId": _ident(album.get("mid") or raw.get("albummid")),
+        "language": language,
+        "publishDate": _text(raw.get("time_public") or album.get("time_public")),
+        "version": _text(raw.get("subtitle")),
+    }
+
+
+def _resolve_numeric_qq_id(songmid, call, error):
+    ident = _text(songmid).strip()
+    if _NUM_ID.fullmatch(ident):
+        return ident
+    if not ID.fullmatch(ident):
+        raise error(400, "id 必须为 QQ 音乐 ID")
+    try:
+        import cm_qq_library
+        cached = cm_qq_library.cached_qq_id(ident)
+        if cached:
+            return cached
+    except Exception:
+        pass
+    songs = _details({"ids": ident}, call, error).get("songs") or []
+    qq_id = str(songs[0].get("qq_id") or "") if songs else ""
+    if not _NUM_ID.fullmatch(qq_id):
+        raise error(404, "未找到该 QQ 音乐歌曲的数字 ID")
+    return qq_id
+
+
+def comments(songmid, sort, page, limit, call, error):
+    sort = (sort or "hot").strip().lower()
+    if sort not in ("hot", "new", "latest", "recommended"):
+        raise error(400, "QQ 音乐评论仅支持 hot、new、latest 或 recommended 排序")
+    qq_id = _resolve_numeric_qq_id(songmid, call, error)
+    path = "/comment/hot" if sort == "hot" else "/comment/new"
+    offset = (max(1, int(page)) - 1) * max(1, min(50, int(limit)))
+    data = _checked_or_empty(call, error, path, {"id": qq_id, "offset": offset, "limit": limit})
+    if not data:
+        return {"comments": [], "total": 0, "more": False}
+    rows = []
+    for raw in _rows(data.get("comments")):
+        raw_time = _number(raw.get("time"))
+        timestamp = raw_time * 1000 if 0 < raw_time < 10**11 else raw_time
+        rows.append({
+            "id": _text(raw.get("id")),
+            "userId": 0,
+            "nickname": _text(raw.get("nick")),
+            "avatar": _https_url(raw.get("avatar")),
+            "content": _text(raw.get("content")),
+            "time": timestamp,
+            "liked": _number(raw.get("praiseCount")),
+            "replyCount": _number(raw.get("replyCount")),
+        })
+    return {
+        "comments": rows,
+        "total": _number(data.get("total")),
+        "more": bool(data.get("more") and rows),
+    }

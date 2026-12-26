@@ -36,6 +36,7 @@ GROUPS = {
 MUSIC_PLATFORM_GUIDES = {
     'netease': ('netease-music-api', '网易云音乐 API'),
     'kugou': ('kugou-concept-api', '酷狗概念版 API'),
+    'qqmusic': ('qq-music-api', 'QQ 音乐 API'),
     'bilibili': ('bilibili-api', '哔哩哔哩 API'),
     'ytmusic': ('ytmusic-api', 'YouTube Music API'),
     'currenttv': ('currenttv-api', 'CurrentTV 影视 API'),
@@ -53,7 +54,6 @@ GUIDES = {
     'search-lyrics-api': '歌词搜索与命中前后文',
     'search-catalog': '搜索地区与公开曲库补充',
     'ncm-comments-api': '网易云评论排序、回复与点赞',
-    'qq-music-api': 'QQ 音乐接入与能力对照',
     'playback-sources': '播放音源与灰色曲目匹配',
     'passkeys-api': '通行密钥登录与绑定',
     'two-factor-api': '登录两步验证', 'passport-api': '通行证完整接入', 'password-api': '密码找回与修改', 'lyrics-api': '歌词与逐字轴',
@@ -126,9 +126,9 @@ def path_templates(pattern):
             if pattern.startswith('/admin/access/users/'): name='uid'
             if pattern.startswith('/passport/apps/'): name='client_id'
             if pattern.startswith('/passport/grants/'): name='grant_id'
-            if pattern.startswith(('/music-service/v1/', '/currenttv/v1/', '/ytmusic/v1/')): name='operation'
+            if pattern.startswith(('/music-service/v1/', '/currenttv/v1/', '/ytmusic/v1/', '/qqmusic/v1/')): name='operation'
             if pattern.startswith('/currenttv/media/'): name='ticket' if ident==1 else 'index'
-            if pattern.startswith('/ytmusic/media/'): name='ticket'
+            if pattern.startswith(('/ytmusic/media/', '/qqmusic/media/')): name='ticket'
             if pattern.startswith('/donation/qr/'): name='recipientId' if ident==1 else 'paymentMethod'
             if pattern.startswith('/feedback/') and '/media/' in pattern: name='requestId' if ident==1 else 'slot'
             choices = ['{' + name + '}']
@@ -339,6 +339,8 @@ def write_music_service_specs(output):
               "write": op.write, "media": op.media or None,
               **({"kugouSearchKinds": list(cm_music_service.cm_kugou_catalog.SEARCH_TYPES)}
                  if key == "catalog.search" else {}),
+              **({"qqmusicSearchKinds": list(cm_music_service.cm_qq_catalog.SEARCH_TYPES)}
+                 if key == "catalog.search" else {}),
               **({"bilibiliSearchKinds": ["song", "mv"]} if key == "catalog.search" else {}),
               **({"ytmusicSearchKinds": list(cm_music_service.cm_ytmusic.SEARCH_TYPES)} if key == "catalog.search" else {}),
               **({"currenttvSearchKinds": ["video"]} if key == "catalog.search" else {})}
@@ -424,6 +426,29 @@ def write_music_service_specs(output):
                                '410': {'description': 'Expired ticket'}, '416': {'description': 'Invalid range'}}}
         for method in ('get', 'head')
     }
+    qqmusic_operations = [key for key, op in cm_music_service.OPERATIONS.items() if 'qqmusic' in op.providers]
+    spec['paths']['/cm/qqmusic/capabilities'] = {'get': {
+        'summary': 'QQ Music platform capabilities and server-side Cookie playback flags',
+        'responses': {'200': json_response},
+    }}
+    spec['paths']['/cm/qqmusic/v1/{operation}'] = {'post': {
+        'summary': 'Execute a QQ Music catalogue, discovery, lyrics, comments, playback, library, history or roaming operation',
+        'description': 'Catalogue, discovery, lyrics and comment reads are public. Playback, recommendations, library, history and roaming require a CurrentMusic session Bearer. Writes require confirm: true.',
+        'parameters': [{'name': 'operation', 'in': 'path', 'required': True,
+                        'schema': {'type': 'string', 'enum': qqmusic_operations}}],
+        'security': [{}, {'passport': []}],
+        'requestBody': {'required': True, 'content': {'application/json': {'schema': object_type}}},
+        'responses': {'200': json_response, 'default': {'description': 'Unavailable or rejected operation',
+                     'content': {'application/json': {'schema': error_type}}}},
+    }}
+    spec['paths']['/cm/qqmusic/media/{ticket}'] = {
+        method: {'summary': 'Read QQ Music audio or MV stream with an expiring resource ticket',
+                 'parameters': ytmusic_media_parameters,
+                 'responses': {'200': {'description': 'Media stream'},
+                               '206': {'description': 'Partial media content'},
+                               '410': {'description': 'Expired ticket'}, '416': {'description': 'Invalid range'}}}
+        for method in ('get', 'head')
+    }
     (output/'music-service.openapi.json').write_text(json.dumps(spec, ensure_ascii=False, indent=2))
 
 
@@ -475,7 +500,7 @@ def build(output, upstream):
     sidebar = ['- **开始接入**', '  - [概览](README.md)', '  - [快速开始](quickstart.md)',
                '  - [认证、错误与请求约定](conventions.md)', '  - [接口完整索引](endpoints.md)', '- **自有后端接口**']
     endpoint_index = ['# 接口完整索引', '', '从实际路由自动构建；路径占位符按各接口业务解释。', '', '| 方法 | 路径 | 分类 |', '| --- | --- | --- |']
-    platform_route_groups = {'网易云绑定与同步': 'netease', '酷狗概念版': 'kugou'}
+    platform_route_groups = {'网易云绑定与同步': 'netease', '酷狗概念版': 'kugou', 'QQ 音乐': 'qqmusic'}
     platform_routes = {}
     for i,(group,articles) in enumerate(sorted(own.items(), key=lambda entry: (entry[0] == '曲库与聚合歌单', entry[0]))):
         filename = f'backend-{i}.md'
@@ -506,7 +531,8 @@ def build(output, upstream):
             sidebar.append(platform_routes[provider])
         if provider == 'netease':
             build_upstream(output, upstream, sidebar, endpoint_index, manifest)
-    build_qq(output, sidebar, endpoint_index, manifest)
+        elif provider == 'qqmusic':
+            build_qq(output, sidebar, endpoint_index, manifest)
     sidebar += ['- **维护**', '  - [来源、许可与更新](about.md)']
     (output/'_sidebar.md').write_text('\n'.join(sidebar)+'\n')
     (output/'endpoints.md').write_text('\n'.join(endpoint_index)+'\n')
@@ -531,7 +557,7 @@ def build(output, upstream):
 
 
 def build_qq(output, sidebar, index, manifest):
-    sidebar += ['- **QQ 音乐侧**', '  - [QQ 音乐接口清单](qqmusic.md)']
+    sidebar.append('  - [QQ 音乐原生与兼容接口清单](qqmusic.md)')
     text = [
         '# QQ 音乐接口清单', '',
         f'上游版本为 `{cm_qq_registry.UPSTREAM_VERSION}`。认证、入参、示例及能力对照见 [QQ 音乐接入指南](guide-qq-music-api.md)。',

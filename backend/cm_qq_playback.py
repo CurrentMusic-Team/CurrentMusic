@@ -94,6 +94,7 @@ class _Ticket:
     expires: float
     size: int = 0
     budget: int = _probe_budget
+    video: bool = False
 
 
 def base():
@@ -206,12 +207,44 @@ def _prune_tickets(now):
         _tickets.pop(key, None)
 
 
-def _issue(url, uid, mime="", ttl=_ticket_ttl, size=0):
+def _allowed_mv_cdn_suffixes():
+    raw = os.environ.get("CM_QQ_PLAYBACK_MV_CDN_HOSTS", "").strip()
+    if raw:
+        items = [part.strip().lower() for part in raw.split(",") if part.strip()]
+        if items:
+            return tuple(items)
+    return (".tc.qq.com", ".qqmusic.qq.com", ".video.qq.com", ".v.qq.com")
+
+
+def _mv_cdn_url(value):
+    if not isinstance(value, str) or not value or any(ord(c) < 32 for c in value):
+        return False
+    try:
+        parsed = urlsplit(value)
+        host = (parsed.hostname or "").lower()
+        if (
+            parsed.scheme not in ("http", "https")
+            or not host
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            return False
+        try:
+            ipaddress.ip_address(host)
+            return False
+        except ValueError:
+            pass
+        return any(host.endswith(suffix) or host == suffix.lstrip(".") for suffix in _allowed_mv_cdn_suffixes())
+    except ValueError:
+        return False
+
+
+def _issue(url, uid, mime="", ttl=_ticket_ttl, size=0, *, video=False):
     now = time.monotonic()
     token = secrets.token_urlsafe(24)
     with _ticket_lock:
         _prune_tickets(now)
-        _tickets[token] = _Ticket(url=url, uid=uid, mime=mime, expires=now + ttl, size=size)
+        _tickets[token] = _Ticket(url=url, uid=uid, mime=mime, expires=now + ttl, size=size, video=video)
     return token
 
 
@@ -525,7 +558,7 @@ def stream(handler, token, authorized):
         or handler.headers.get("Host") != f"127.0.0.1:{os.environ.get('CM_PORT', '3010')}"
     ):
         raise Error(404, "not_found", "播放地址不可用")
-    if not _cdn_url(ticket.url):
+    if not (_mv_cdn_url(ticket.url) if ticket.video else _cdn_url(ticket.url)):
         raise Error(502, "qq_upstream_error", "QQ 音乐媒体地址不可用")
 
     byte_range = handler.headers.get("Range", "")
@@ -589,3 +622,120 @@ def stream(handler, token, authorized):
                 handler.close_connection = True
     except OSError:
         raise Error(502, "qq_upstream_error", "QQ 音乐音频暂不可用") from None
+
+
+def qualities(songmid):
+    if not isinstance(songmid, str) or not cm_qq_catalog.ID.fullmatch(songmid):
+        raise Error(400, "invalid_input", "QQ 歌曲 ID 格式错误")
+    if not playback_enabled():
+        raise Error(503, "qq_unavailable", "QQ 音乐服务端取流未启用")
+    if cm_qq.BASE:
+        try:
+            insights = cm_qq_catalog.track_insights(songmid, cm_qq.call, cm_qq.Error)
+            found = [item["level"] for item in (insights.get("qualities") or []) if item.get("level") in QUALITIES]
+            if found:
+                return {"levels": found}
+        except cm_qq.Error:
+            pass
+    return {"levels": list(QUALITIES)}
+
+
+def _fetch_mv_url_from_playback(vid):
+    endpoint = base()
+    if not endpoint:
+        return ""
+    target = f"{endpoint}/mv/url?{urlencode({'id': vid})}"
+    req = Request(target, headers={"Accept": "application/json"})
+    try:
+        try:
+            response = _opener.open(req, timeout=12)
+        except HTTPError as exc:
+            response = exc
+        with response:
+            if response.status != 200:
+                return ""
+            data = json.loads(response.read(256 * 1024))
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(data, dict) or data.get("result") != 100:
+        return ""
+    urls = (data.get("data") or {}).get(vid) if isinstance(data.get("data"), dict) else None
+    if not isinstance(urls, list):
+        return ""
+    for candidate in reversed(urls):
+        if _mv_cdn_url(candidate):
+            return candidate
+    return ""
+
+
+def _fetch_mv_url_from_catalog(vid):
+    if not cm_qq.BASE:
+        return ""
+    try:
+        status, data, _ = cm_qq.call("GET", "/mv/url", {"vid": vid})
+    except cm_qq.Error:
+        return ""
+    if status != 200 or not isinstance(data, dict):
+        return ""
+    files = data.get("files") if isinstance(data.get("files"), list) else []
+    ranked = sorted(
+        (f for f in files if isinstance(f, dict)),
+        key=lambda f: f.get("quality") if type(f.get("quality")) is int else 0,
+        reverse=True,
+    )
+    for item in ranked:
+        urls = item.get("urls") if isinstance(item.get("urls"), list) else []
+        for candidate in urls:
+            if _mv_cdn_url(candidate):
+                return candidate
+    return ""
+
+
+def resolve_video(vid, uid, origin):
+    if not isinstance(vid, str) or not cm_qq_catalog._VID.fullmatch(vid):
+        raise Error(400, "invalid_input", "QQ MV ID 格式错误")
+    _https_origin(origin)
+    if not playback_enabled() and not cm_qq.BASE:
+        raise Error(503, "qq_unavailable", "QQ 音乐 MV 播放暂未启用")
+    candidate = _fetch_mv_url_from_playback(vid) if playback_enabled() else ""
+    if not candidate:
+        candidate = _fetch_mv_url_from_catalog(vid)
+    if not candidate:
+        raise Error(403, "playback_unavailable", "当前 QQ MV 不可播放")
+    ticket = _issue(candidate, uid, "video/mp4", video=True)
+    return {
+        "url": f"{origin}/cm/qqmusic/media/{ticket}",
+        "format": "mp4",
+        "expiresIn": _ticket_ttl,
+    }
+
+
+def radio_tracks(station_id, limit=20):
+    station = str(station_id or "").strip()
+    if not re.fullmatch(r"[1-9][0-9]{0,14}", station):
+        raise Error(400, "invalid_input", "电台 ID 格式错误")
+    endpoint = base()
+    if not endpoint:
+        raise Error(503, "qq_unavailable", "QQ 音乐服务端电台暂未启用")
+    target = f"{endpoint}/radio?{urlencode({'id': station})}"
+    req = Request(target, headers={"Accept": "application/json"})
+    try:
+        try:
+            response = _opener.open(req, timeout=12)
+        except HTTPError as exc:
+            response = exc
+        with response:
+            status = response.status
+            data = json.loads(response.read(512 * 1024))
+    except (OSError, ValueError):
+        raise Error(502, "qq_upstream_error", "QQ 音乐电台上游暂不可用") from None
+    if status != 200 or not isinstance(data, dict) or data.get("result") != 100:
+        raise Error(502, "qq_upstream_error", "QQ 音乐电台响应异常")
+    payload = data.get("data")
+    rows = []
+    if isinstance(payload, dict):
+        rows = payload.get("tracks") or payload.get("list") or []
+    elif isinstance(payload, list):
+        rows = payload
+    items = [item for row in rows if isinstance(row, dict) and (item := cm_qq_catalog.resource_from_song(row))]
+    return items[:max(1, min(30, int(limit or 20)))]

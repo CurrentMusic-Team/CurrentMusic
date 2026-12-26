@@ -18,6 +18,8 @@ import cm_ncm
 import cm_passport
 import cm_qq
 import cm_qq_catalog
+import cm_qq_library
+import cm_qq_playback
 import cm_ytmusic
 
 PREFIX = "/music-service"
@@ -80,6 +82,7 @@ def descriptor(origin):
         platforms[provider] = [
             {"id": key, "label": op.label, "scope": op.scope or None, "write": op.write,
              **({"kinds": list(cm_kugou_catalog.SEARCH_TYPES)} if provider == "kugou" and key == "catalog.search" else {}),
+             **({"kinds": list(cm_qq_catalog.SEARCH_TYPES)} if provider == "qqmusic" and key == "catalog.search" else {}),
              **({"kinds": ["song", "mv"]} if provider == "bilibili" and key == "catalog.search" else {}),
              **({"kinds": list(cm_ytmusic.SEARCH_TYPES)} if provider == "ytmusic" and key == "catalog.search" else {}),
              **({"kinds": ["video"]} if provider == "currenttv" and key == "catalog.search" else {})}
@@ -468,45 +471,45 @@ OPERATIONS = {
     "catalog.track": Operation("歌曲详情", details("song"), providers=(*BOTH, "kugou", "bilibili", "ytmusic")),
     "catalog.podcast": Operation("有声节目详情", None, providers=("kugou",)),
     "discover.podcasts": Operation("发现有声节目", None, providers=("kugou",)),
-    "catalog.video": Operation("视频详情", None, providers=("kugou", "bilibili", "ytmusic", "currenttv")),
+    "catalog.video": Operation("视频详情", None, providers=("qqmusic", "kugou", "bilibili", "ytmusic", "currenttv")),
     "catalog.album": Operation("专辑", details("album"), providers=(*BOTH, "kugou", "ytmusic")),
     "catalog.artist": Operation("歌手", details("artist"), providers=(*BOTH, "kugou", "ytmusic")),
     "catalog.playlist": Operation("公开歌单", details("playlist"), providers=(*BOTH, "kugou", "ytmusic")),
-    "discover.hot": Operation("热搜", hot, providers=("netease", "kugou")),
-    "discover.suggest": Operation("搜索联想", suggest, providers=("netease", "kugou", "ytmusic")),
-    "discover.charts": Operation("榜单", charts, providers=("netease", "kugou")),
-    "discover.recommendations": Operation("每日推荐", recommendation, "music.library.read", providers=("netease", "kugou")),
-    "discover.playlists": Operation("推荐歌单", None, providers=("kugou",)),
-    "discover.playlist.categories": Operation("歌单分类", None, providers=("kugou",)),
-    "discover.playlist.directory": Operation("歌单广场", None, providers=("kugou",)),
-    "discover.new.songs": Operation("推荐新歌", None, providers=("kugou",)),
-    "discover.artists": Operation("歌手分类", None, providers=("kugou",)),
-    "track.insights": Operation("歌曲与音质资料", None, providers=("kugou",)),
+    "discover.hot": Operation("热搜", hot, providers=("netease", "qqmusic", "kugou")),
+    "discover.suggest": Operation("搜索联想", suggest, providers=("netease", "qqmusic", "kugou", "ytmusic")),
+    "discover.charts": Operation("榜单", charts, providers=("netease", "qqmusic", "kugou")),
+    "discover.recommendations": Operation("每日推荐", recommendation, "music.library.read", providers=("netease", "qqmusic", "kugou")),
+    "discover.playlists": Operation("推荐歌单", None, providers=("qqmusic", "kugou")),
+    "discover.playlist.categories": Operation("歌单分类", None, providers=("qqmusic", "kugou")),
+    "discover.playlist.directory": Operation("歌单广场", None, providers=("qqmusic", "kugou")),
+    "discover.new.songs": Operation("推荐新歌", None, providers=("qqmusic", "kugou")),
+    "discover.artists": Operation("歌手分类", None, providers=("qqmusic", "kugou")),
+    "track.insights": Operation("歌曲与音质资料", None, providers=("qqmusic", "kugou")),
     "track.lyrics": Operation("歌词", lyrics, providers=(*BOTH, "kugou", "ytmusic"), media="lyrics"),
-    "track.comments": Operation("歌曲评论", comments, providers=("netease", "kugou")),
+    "track.comments": Operation("歌曲评论", comments, providers=("netease", "qqmusic", "kugou")),
     "track.comment.replies": Operation("歌曲评论楼层", None, providers=("kugou",)),
     "track.comment.add": Operation("发表评论", comment_add, "music.comment.write", providers=("netease", "kugou"), write=True),
-    "playback.qualities": Operation("音质档位", qualities, "music.play", providers=("netease", "kugou", "bilibili", "ytmusic"), media="playback"),
-    "playback.resolve": Operation("播放取址", play, "music.play", providers=("netease", "kugou", "bilibili", "ytmusic", "currenttv"), media="playback"),
+    "playback.qualities": Operation("音质档位", qualities, "music.play", providers=("netease", "qqmusic", "kugou", "bilibili", "ytmusic"), media="playback"),
+    "playback.resolve": Operation("播放取址", play, "music.play", providers=("netease", "qqmusic", "kugou", "bilibili", "ytmusic", "currenttv"), media="playback"),
     "playback.video": Operation("影视分集播放", None, "music.play", providers=("currenttv",), media="playback"),
-    "playback.mv": Operation("MV 取址", mv, "music.play", providers=("netease", "kugou", "bilibili"), media="mv"),
+    "playback.mv": Operation("MV 取址", mv, "music.play", providers=("netease", "qqmusic", "kugou", "bilibili"), media="mv"),
     "playback.download": Operation("下载取址", download, "music.download", media="download"),
-    "library.favorites": Operation("收藏", favorites, "music.library.read", providers=("netease", "kugou")),
-    "library.favorite.status": Operation("查询收藏状态", None, "music.library.read", providers=("kugou",)),
-    "library.favorite.set": Operation("修改收藏", favorite_set, "music.library.write", providers=("netease", "kugou"), write=True),
-    "library.playlists": Operation("个人歌单", user_playlists, "music.library.read", providers=("netease", "kugou")),
-    "library.playlist": Operation("个人歌单详情", user_playlist, "music.library.read", providers=("netease", "kugou")),
-    "library.playlist.create": Operation("新建歌单", playlist_create, "music.library.write", providers=("netease", "kugou"), write=True),
-    "library.playlist.edit": Operation("编辑歌单", playlist_edit, "music.library.write", providers=("netease", "kugou"), write=True),
-    "library.playlist.delete": Operation("删除歌单", playlist_delete, "music.library.write", providers=("netease", "kugou"), write=True),
-    "library.playlist.tracks": Operation("修改歌单曲目", playlist_tracks, "music.library.write", providers=("netease", "kugou"), write=True),
+    "library.favorites": Operation("收藏", favorites, "music.library.read", providers=("netease", "qqmusic", "kugou")),
+    "library.favorite.status": Operation("查询收藏状态", None, "music.library.read", providers=("qqmusic", "kugou")),
+    "library.favorite.set": Operation("修改收藏", favorite_set, "music.library.write", providers=("netease", "qqmusic", "kugou"), write=True),
+    "library.playlists": Operation("个人歌单", user_playlists, "music.library.read", providers=("netease", "qqmusic", "kugou")),
+    "library.playlist": Operation("个人歌单详情", user_playlist, "music.library.read", providers=("netease", "qqmusic", "kugou")),
+    "library.playlist.create": Operation("新建歌单", playlist_create, "music.library.write", providers=("netease", "qqmusic", "kugou"), write=True),
+    "library.playlist.edit": Operation("编辑歌单", playlist_edit, "music.library.write", providers=("netease", "qqmusic", "kugou"), write=True),
+    "library.playlist.delete": Operation("删除歌单", playlist_delete, "music.library.write", providers=("netease", "qqmusic", "kugou"), write=True),
+    "library.playlist.tracks": Operation("修改歌单曲目", playlist_tracks, "music.library.write", providers=("netease", "qqmusic", "kugou"), write=True),
     "library.cloud": Operation("云盘曲库", cloud, "music.cloud.read", providers=("netease", "kugou"), media="cloud"),
-    "history.summary": Operation("听歌足迹", None, "music.history.read", providers=("kugou",)),
-    "history.recent": Operation("最近播放", recent, "music.history.read", providers=("netease", "kugou")),
-    "history.record": Operation("记录播放进度", history_record, "music.history.write", providers=("netease", "kugou"), write=True),
-    "roaming.songs": Operation("私人漫游", roaming_songs, "music.library.read", providers=("netease", "kugou")),
-    "roaming.stations": Operation("漫游电台", None, "music.library.read", providers=("kugou",)),
-    "roaming.skip": Operation("隐藏漫游曲目", None, "music.library.write", providers=("kugou",), write=True),
+    "history.summary": Operation("听歌足迹", None, "music.history.read", providers=("qqmusic", "kugou")),
+    "history.recent": Operation("最近播放", recent, "music.history.read", providers=("netease", "qqmusic", "kugou")),
+    "history.record": Operation("记录播放进度", history_record, "music.history.write", providers=("netease", "qqmusic", "kugou"), write=True),
+    "roaming.songs": Operation("私人漫游", roaming_songs, "music.library.read", providers=("netease", "qqmusic", "kugou")),
+    "roaming.stations": Operation("漫游电台", None, "music.library.read", providers=("qqmusic", "kugou")),
+    "roaming.skip": Operation("隐藏漫游曲目", None, "music.library.write", providers=("qqmusic", "kugou"), write=True),
 }
 
 
@@ -604,6 +607,8 @@ def operation_enabled(provider, entry):
         return bool(cm_bilibili.base()) and (not entry.media or cm_bilibili.playback_enabled())
     if provider == "ytmusic":
         return bool(cm_ytmusic.base()) and (entry.media not in ("playback", "mv") or cm_ytmusic.playback_enabled())
+    if provider == "qqmusic":
+        return bool(cm_qq.BASE) and (entry.media not in ("playback", "mv") or cm_qq_playback.playback_enabled())
     if provider == "kugou":
         if entry.scope in ("music.comment.write", "music.cloud.read"):
             return cm_kugou_account.enabled()
@@ -716,6 +721,145 @@ def kugou_operation(operation, data, uid, origin):
     error(404, "unsupported_operation", "该服务未开放此酷狗能力")
 
 
+def _qq_track_id(data):
+    ident = reference(data)
+    if not cm_qq_catalog.ID.fullmatch(ident):
+        error(400, "invalid_input", "QQ 曲目 ID 格式错误")
+    return ident
+
+
+def _qq_track_ids(data, key, *, maximum=50):
+    ids = data.get(key)
+    if not isinstance(ids, list) or not 1 <= len(ids) <= maximum:
+        error(400, "invalid_input", f"需要 1–{maximum} 个 QQ 歌曲 ID")
+    return list(dict.fromkeys(_qq_track_id({"id": ident}) for ident in ids))
+
+
+def _qqmusic_personal(operation, data, uid):
+    library = cm_qq_library
+    if operation == "library.favorites":
+        return library.favorites(uid, *paging(data))
+    if operation == "library.favorite.status":
+        return library.favorite_status(uid, _qq_track_ids(data, "ids", maximum=100))
+    if operation == "library.favorite.set":
+        return library.favorite_set(uid, _qq_track_id(data), _kugou_selected(data))
+    if operation == "library.playlists":
+        return library.playlists(uid, *paging(data))
+    if operation == "library.playlist":
+        return library.playlist(uid, reference(data), *paging(data))
+    if operation in ("library.playlist.create", "library.playlist.edit"):
+        name = string(data, "name", 100)
+        if not name.strip():
+            error(400, "invalid_input", "需要歌单名称")
+        description = string(data, "description", 300)
+        if operation == "library.playlist.create":
+            ids = _qq_track_ids(data, "trackIds") if "trackIds" in data else []
+            return library.playlist_create(uid, name, description, ids)
+        return library.playlist_edit(uid, reference(data), name, description if "description" in data else None)
+    if operation == "library.playlist.delete":
+        return library.playlist_delete(uid, reference(data))
+    if operation == "library.playlist.tracks":
+        return library.playlist_tracks(uid, reference(data), _qq_track_ids(data, "trackIds"), _kugou_selected(data))
+    if operation == "history.summary":
+        return library.summary(uid, integer(data, "limit", 1, 30, 10))
+    if operation == "history.recent":
+        return library.recent(uid, *paging(data))
+    if operation == "history.record":
+        ident = _qq_track_id(data)
+        if "playId" in data:
+            return library.record(uid, ident, ncm_id(data, "playId"), integer(data, "elapsedMs", 0, 4 * 3600 * 1000))
+        return library.record(uid, ident, None, 0)
+    error(404, "unsupported_operation", "该服务未开放此 QQ 音乐能力")
+
+
+def qqmusic_operation(operation, data, uid, origin):
+    entry = OPERATIONS.get(operation)
+    if not entry or "qqmusic" not in entry.providers or not operation_enabled("qqmusic", entry):
+        error(404, "unsupported_operation", "该服务未开放此 QQ 音乐能力")
+    if not isinstance(data, dict):
+        error(400, "invalid_input", "需要 input 对象")
+    if entry.scope:
+        if not cm_qq_playback.authorized_user(cm_db.get_user(uid), scope_capability(entry.scope)):
+            error(403, "account_access_restricted", "当前账号的这项服务访问权限已被限制")
+    if operation.startswith(("library.", "history.")):
+        return _qqmusic_personal(operation, data, uid)
+    if operation == "catalog.search":
+        return search("qqmusic", data, uid, "")
+    if operation == "discover.suggest":
+        query = string(data, "query", 60)
+        if not query:
+            error(400, "invalid_input", "需要搜索词")
+        return cm_qq_catalog.suggest(query, cm_qq.call, cm_qq.Error)
+    if operation == "discover.hot":
+        return cm_qq_catalog.hot(cm_qq.call, cm_qq.Error)
+    if operation == "discover.charts":
+        return cm_qq_catalog.charts(cm_qq.call, cm_qq.Error)
+    if operation == "discover.recommendations":
+        limit = integer(data, "limit", 1, 50, 20)
+        excluded = cm_qq_library.roaming_exclusions(uid)
+        return cm_qq_catalog.radar(limit, 0, excluded, cm_qq.call, cm_qq.Error)
+    if operation == "discover.playlists":
+        return cm_qq_catalog.featured_playlists(integer(data, "limit", 1, 60, 25), cm_qq.call, cm_qq.Error)
+    if operation == "discover.playlist.categories":
+        return cm_qq_catalog.playlist_categories(cm_qq.call, cm_qq.Error)
+    if operation == "discover.playlist.directory":
+        return cm_qq_catalog.playlist_directory(string(data, "category", 15), *paging(data), cm_qq.call, cm_qq.Error)
+    if operation == "discover.new.songs":
+        return cm_qq_catalog.new_songs(integer(data, "limit", 1, 50, 20), string(data, "area", 15), cm_qq.call, cm_qq.Error)
+    if operation == "discover.artists":
+        return cm_qq_catalog.artist_directory(string(data, "group", 20), *paging(data), cm_qq.call, cm_qq.Error)
+    if operation == "roaming.stations":
+        return cm_qq_catalog.radio_stations(cm_qq.call, cm_qq.Error)
+    if operation == "roaming.skip":
+        return cm_qq_library.roaming_skip(uid, _qq_track_id(data))
+    if operation == "roaming.songs":
+        limit = integer(data, "limit", 1, 30, 20)
+        offset = integer(data, "offset", 0, 99, 0)
+        station = string(data, "station", 18)
+        excluded = cm_qq_library.roaming_exclusions(uid)
+        if "excludeIds" in data and data["excludeIds"] != []:
+            excluded.update(_qq_track_ids(data, "excludeIds", maximum=100))
+        if station:
+            rows = cm_qq_playback.radio_tracks(station, limit=30)
+            items = [item for item in rows if item["id"] not in excluded][:limit]
+            return {"items": items, "nextOffset": offset + 1 if items and offset < 99 else None}
+        return cm_qq_catalog.radar(limit, offset, excluded, cm_qq.call, cm_qq.Error)
+    ident = reference(data)
+    if operation == "catalog.video":
+        return cm_qq_catalog.video(ident, cm_qq.call, cm_qq.Error)
+    if operation == "catalog.playlist":
+        match = cm_qq_catalog._TOPLIST_ID.fullmatch(ident)
+        if match:
+            return cm_qq_catalog.toplist_detail(match[1], *paging(data), cm_qq.call, cm_qq.Error)
+        return details("playlist")("qqmusic", data, uid, "")
+    if operation == "catalog.track":
+        return details("song")("qqmusic", data, uid, "")
+    if operation == "catalog.album":
+        return details("album")("qqmusic", data, uid, "")
+    if operation == "catalog.artist":
+        return details("artist")("qqmusic", data, uid, "")
+    if operation == "track.insights":
+        return cm_qq_catalog.track_insights(ident, cm_qq.call, cm_qq.Error)
+    if operation == "track.lyrics":
+        return qq("/lyric", {"id": ident})
+    if operation == "track.comments":
+        return cm_qq_catalog.comments(
+            ident,
+            string(data, "sort", 16, default="hot"),
+            integer(data, "page", 1, 500, 1),
+            integer(data, "limit", 1, 50, 20),
+            cm_qq.call,
+            cm_qq.Error,
+        )
+    if operation == "playback.qualities":
+        return cm_qq_playback.qualities(ident)
+    if operation == "playback.resolve":
+        return cm_qq_playback.resolve(ident, string(data, "quality", 16, default="auto"), uid, origin)
+    if operation == "playback.mv":
+        return cm_qq_playback.resolve_video(ident, uid, origin)
+    error(404, "unsupported_operation", "该服务未开放此 QQ 音乐能力")
+
+
 def dispatch(operation, body, header, ip, *, origin=""):
     entry = OPERATIONS.get(operation)
     provider = body.get("provider") if isinstance(body, dict) else None
@@ -734,6 +878,8 @@ def dispatch(operation, body, header, ip, *, origin=""):
             return cm_currenttv.operation(operation, data, uid, origin)
         if provider == "kugou":
             return kugou_operation(operation, data, uid, origin)
+        if provider == "qqmusic":
+            return qqmusic_operation(operation, data, uid, origin)
         if provider == "bilibili":
             return cm_bilibili.operation(operation, data, uid, origin)
         if provider == "ytmusic":
@@ -750,7 +896,7 @@ def dispatch(operation, body, header, ip, *, origin=""):
             if alternate:
                 return alternate
         return entry.run(provider, data, uid, ip)
-    except (cm_kugou.Error, cm_bilibili.Error, cm_currenttv.Error, cm_ytmusic.Error) as exc:
+    except (cm_kugou.Error, cm_qq_playback.Error, cm_bilibili.Error, cm_currenttv.Error, cm_ytmusic.Error) as exc:
         error(exc.status, exc.code, str(exc))
     except cm_qq.Error as exc:
         error(exc.status, "upstream_error", exc.body["error"])

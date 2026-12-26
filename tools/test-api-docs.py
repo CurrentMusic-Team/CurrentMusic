@@ -108,15 +108,24 @@ class DocumentationTests(unittest.TestCase):
             self.assertIn('/cm/donation/qr/{recipientId}/{paymentMethod}', (output/'endpoints.md').read_text())
             services = json.loads((output/'music-service-capabilities.json').read_text())['operations']
             schema = json.loads((output/'music-service.openapi.json').read_text())['paths']
-            published = {item['path'] for item in manifest if item['group'] in ('外接音乐服务', 'CurrentTV 影视', 'YouTube Music')}
+            published = {
+                item['path'] for item in manifest
+                if item['group'] in ('外接音乐服务', 'CurrentTV 影视', 'YouTube Music')
+                or (item['group'] == 'QQ 音乐' and item['path'] != '/cm/qqmusic/login/qr/key')
+            }
             self.assertEqual(published, set(schema))
             self.assertEqual(services['catalog.search']['currenttvSearchKinds'], ['video'])
+            self.assertEqual(services['catalog.search']['qqmusicSearchKinds'],
+                             ['song', 'artist', 'album', 'playlist'])
             self.assertEqual(services['catalog.search']['ytmusicSearchKinds'],
                              ['song', 'video', 'album', 'artist', 'playlist'])
             self.assertEqual(set(schema['/cm/currenttv/media/{ticket}/{index}']), {'get', 'head'})
             self.assertIn('playback.video', schema['/cm/currenttv/v1/{operation}']['post']['parameters'][0]['schema']['enum'])
             self.assertEqual(set(schema['/cm/ytmusic/media/{ticket}']), {'get', 'head'})
             self.assertIn('playback.resolve', schema['/cm/ytmusic/v1/{operation}']['post']['parameters'][0]['schema']['enum'])
+            self.assertEqual(set(schema['/cm/qqmusic/media/{ticket}']), {'get', 'head'})
+            self.assertIn('/cm/qqmusic/capabilities', schema)
+            self.assertIn('playback.resolve', schema['/cm/qqmusic/v1/{operation}']['post']['parameters'][0]['schema']['enum'])
             self.assertEqual(set(services), set(schema['/cm/music-service/v1/{operation}']['post']
                                                 ['parameters'][0]['schema']['enum']))
             sidebar = (output/'_sidebar.md').read_text()
@@ -142,6 +151,8 @@ class DocumentationTests(unittest.TestCase):
             self.assertTrue({'/cm/audio-sources', '/cm/audio-sources/currentmusic-engine/resolve'}
                             <= {item['path'] for item in manifest if item['method'] == 'GET'})
             self.assertIn('GET | `/cm/qqmusic/song/url` | Bearer + QQ 会话', (output/'qqmusic.md').read_text())
+            self.assertIn('(qqmusic.md)', groups['QQ 音乐 API'])
+            self.assertNotIn('QQ 音乐侧', groups)
             for f in output.glob('*.md'):
                 text=re.sub(r'```.*?```','',f.read_text(),flags=re.S)
                 for target in re.findall(r'\]\(([^)]+)\)',text):
