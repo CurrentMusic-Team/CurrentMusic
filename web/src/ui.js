@@ -66,6 +66,7 @@ export const QUALITY_TIERS = [
 ];
 export function tierLabel(k) {
   if (k === 'matched') return '匹配音源';
+  if (k === 'kugou') return '酷狗概念版';
   if (k === 'ytmusic') return 'YouTube Music';
   if (k === 'dolby') return '杜比全景声';
   if (k === 'vivid') return '臻音全景声';

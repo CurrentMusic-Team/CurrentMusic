@@ -123,6 +123,44 @@ class AudioSourceTests(unittest.TestCase):
             self.assertEqual(kg_resolve.call_args.args[:2], ("123456", "auto"))
             self.assertTrue(kg_resolve.call_args.kwargs["allow_hash_lookup"])
 
+        # Missing both id and title returns 400.
+        with mock.patch.object(cm_kugou, "playback_enabled", return_value=True):
+            status, body = self.get(f"{RESOLVE}?platform=kugou", token)
+            self.assertEqual(status, 400)
+            self.assertEqual(body["code"], "invalid_input")
+
+        # Metadata match returns matched payload mirroring ytmusic.
+        kg_matched = {
+            **resolved,
+            "provider": "kugou",
+            "id": track_id,
+            "durationMs": 258000,
+            "sourceTitle": "Wonderwall",
+            "expectedDurationMs": 259000,
+        }
+        with mock.patch.object(cm_kugou, "playback_enabled", return_value=True), \
+                mock.patch.object(cm_kugou, "resolve_match", return_value=kg_matched) as kg_match:
+            status, body = self.get(
+                f"{RESOLVE}?platform=kugou&title=Wonderwall&artist=Oasis&durationMs=259000&level=auto", token)
+            self.assertEqual(status, 200)
+            self.assertEqual(body["level"], "matched")
+            self.assertEqual(body["quality"], "lossless")
+            self.assertEqual(body["matchSource"], "kugou")
+            self.assertEqual(body["provider"], "kugou")
+            self.assertEqual(body["source"], "currentmusic-engine:kugou")
+            self.assertEqual(body["sourceId"], track_id)
+            self.assertEqual(body["sourceTitle"], "Wonderwall")
+            self.assertEqual(body["expectedDurationMs"], 259000)
+            kg_match.assert_called_once()
+
+        with mock.patch.object(cm_kugou, "playback_enabled", return_value=True), \
+                mock.patch.object(cm_kugou, "resolve_match",
+                                  side_effect=cm_kugou.Error(502, "playback_match_failed", "酷狗概念版未匹配到可播放曲目")):
+            status, body = self.get(
+                f"{RESOLVE}?platform=kugou&title=Wonderwall&artist=Oasis&durationMs=259000", token)
+            self.assertEqual(status, 502)
+            self.assertEqual(body["code"], "playback_match_failed")
+
     def test_ytmusic_platform_direct_and_metadata_match(self):
         token, _ = self.account()
         resolved = {

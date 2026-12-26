@@ -132,6 +132,49 @@ class KugouAdapterTests(unittest.TestCase):
                 kg.resolve(ID, "exhigh", 1, ORIGIN)
             self.assertEqual(err.exception.code, "playback_unavailable")
 
+    def test_resolve_match_filters_pollution_retries_and_stops_on_session_error(self):
+        good_1 = {"id": "1" * 32 + "-101", "name": "晴天", "artists": "周杰伦", "durationMs": 269000}
+        good_2 = {"id": "2" * 32 + "-102", "name": "晴天", "artists": "周杰伦", "durationMs": 269500}
+        items = [
+            {"id": "3" * 32 + "-103", "name": "晴天 (Live Cover)", "artists": "Someone", "durationMs": 269000},
+            {"id": "4" * 32 + "-104", "name": "晴天", "artists": "周杰伦", "durationMs": 60000},
+            good_1,
+            good_2,
+        ]
+        resolved = {
+            "url": ORIGIN + "/cm/kugou/media/fixture-ticket",
+            "quality": "lossless",
+            "format": "flac",
+            "bitrate": 960000,
+            "expiresIn": 480,
+        }
+        # First candidate unavailable -> falls through to second candidate.
+        with patch.object(kg, "search", return_value={"items": items}), \
+                patch.object(kg, "resolve", side_effect=[
+                    kg.Error(403, "playback_unavailable", "unavailable"),
+                    resolved,
+                ]) as resolve:
+            out = kg.resolve_match("晴天", "周杰伦", 269000, "auto", uid=7, origin=ORIGIN)
+            self.assertEqual(out["id"], good_2["id"])
+            self.assertEqual(out["provider"], "kugou")
+            self.assertEqual(out["sourceTitle"], "晴天")
+            self.assertEqual(out["expectedDurationMs"], 269000)
+            self.assertEqual([c.args[0] for c in resolve.call_args_list], [good_1["id"], good_2["id"]])
+
+        # Server/session failure stops immediately without retrying next candidate.
+        with patch.object(kg, "search", return_value={"items": items}), \
+                patch.object(kg, "resolve", side_effect=kg.Error(503, "kugou_session_unavailable", "session")) as resolve:
+            with self.assertRaises(kg.Error) as err:
+                kg.resolve_match("晴天", "周杰伦", 269000, "auto", uid=7, origin=ORIGIN)
+            self.assertEqual(err.exception.code, "kugou_session_unavailable")
+            self.assertEqual(resolve.call_count, 1)
+
+        # Only polluted candidates -> 502 playback_match_failed.
+        with patch.object(kg, "search", return_value={"items": items[:2]}):
+            with self.assertRaises(kg.Error) as err:
+                kg.resolve_match("晴天", "周杰伦", 269000, "auto", uid=7, origin=ORIGIN)
+            self.assertEqual((err.exception.status, err.exception.code), (502, "playback_match_failed"))
+
     def test_range_response_and_ticket_expiry(self):
         response = io.BytesIO(b"audio")
         response.status = 206

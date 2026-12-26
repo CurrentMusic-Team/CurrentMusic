@@ -3,8 +3,9 @@
 `GET /cm/ncm/song/url?id=<歌曲ID>&level=auto` 仅供已登录用户调用。
 默认先使用网易云 `/song/url/v1`；官方取址失败后，再调用上游文档中的
 [`/song/url/match`](https://music.20110208.xyz/docs#/?id=直接获取灰色歌曲链接)。
-支持可选查询参数 `match`：省略或 `match=1` 时保持服务端自动回退；`match=0` 仅执行官方取址，不可用时立即返回 `502` 与 `code: "official_unavailable"`；`match=only` 跳过官方探测直接执行匹配音源，失败返回 `502` 与 `code: "playback_match_failed"`。
-Web 客户端利用这两个参数在取流失败时按 **当前源 → YouTube Music（`ytmusic`）→ 匹配音源（`match=only`）** 的顺序回退（网易云曲目在全部失败后继续尝试旧版 `/song/url` 与 `/check/music` 诊断）。
+支持可选查询参数 `match`：省略或 `match=1` 时保持服务端自动回退；`match=0` 仅执行官方取址，不可用时立即返回 `502` 与 `code: "official_unavailable"`；`match=only` 跳过官方直接执行灰色曲目匹配（不重复请求酷狗概念版与 YT Music），失败返回 `502` 与 `code: "playback_match_failed"`。
+默认自动回退（后端 `GET /cm/ncm/song/url` 与 Web 客户端）严格按 **网易云官方 → 酷狗概念版（`kugou`）→ YouTube Music（`ytmusic`）→ 灰色曲目匹配（`match=only` / 旧版 `/song/url`）** 的顺位执行。
+酷狗概念版与 YouTube Music 回退均按曲目标题、歌手与时长跨平台匹配，剔除未请求的 Live/Cover/Remix/伴奏等污染版本，并校验真实播放地址；两者签发的媒体票据均绑定在当前用户 `uid` 上，**不会写入按 IP 共享的 `smatch` 缓存**。
 普通可播放曲目不触发第三方匹配，不向匹配接口发送服务端或用户 Cookie。
 默认匹配链包含落月公共 API 的 QQ 音源；它会通过公开歌曲资料匹配同一首录音，
 再调用当前取址接口。指定档位无可用地址，或 `auto` 未选出可用档位时，自动进入此流程。

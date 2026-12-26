@@ -70,6 +70,7 @@ import cm_lines
 import cm_usage
 import cm_permissions
 import cm_status_events
+import cm_x_polls
 import cm_x_releases
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -942,10 +943,77 @@ class OfficialPlaybackError(cm_ncm.NcmError):
     """仅请求官方音源时未解析成功。"""
 
 
+def _ncm_track_metadata(ncm_id, real_ip=None):
+    """获取网易云曲目标题、歌手与时长，用于酷狗概念版 / YT Music 元数据回退匹配。"""
+    try:
+        rows = cm_db.songs_by_ids([int(ncm_id)])
+        row = rows[0] if rows else None
+    except Exception:
+        row = None
+    if row and row.get("name") and int(row.get("duration") or 0) > 0:
+        return str(row["name"]).strip(), str(row.get("artists") or "").strip(), int(row["duration"])
+    try:
+        data = cm_ncm._bounded_call(
+            "/song/detail",
+            {"ids": str(int(ncm_id))},
+            3.5,
+            retries=0,
+            with_cookie=False,
+            real_ip=real_ip,
+        )
+        songs = (data or {}).get("songs") or []
+        song = next((s for s in songs if isinstance(s, dict) and int(s.get("id") or 0) == int(ncm_id)), None)
+        if not song:
+            return "", "", 0
+        title = str(song.get("name") or "").strip()
+        artist = "/".join(
+            str(a.get("name") or "").strip()
+            for a in (song.get("ar") or [])
+            if isinstance(a, dict) and a.get("name")
+        )
+        duration_ms = int(song.get("dt") or 0)
+        return title, artist, max(0, duration_ms)
+    except (cm_ncm.NcmError, ValueError, TypeError):
+        return "", "", 0
+
+
+def _fallback_stream_payload(result, provider, duration_ms, started, level):
+    ttl = int(result.get("expiresIn") or 300)
+    payload = {
+        "url": result["url"],
+        "level": "matched",
+        "quality": result["quality"],
+        "type": result["format"],
+        "format": result["format"],
+        "br": result["bitrate"],
+        "bitrate": result["bitrate"],
+        "size": 0, "sr": 0, "bits": 0, "ch": 0, "md5": "",
+        "expi": ttl,
+        "expiresIn": ttl,
+        "durationMs": result.get("durationMs", 0),
+        "expectedDurationMs": duration_ms,
+        "provider": provider,
+        "source": f"netease-fallback:{provider}",
+        "matchSource": provider,
+        "sourceId": result["id"],
+        "sourceTitle": result.get("sourceTitle", ""),
+        "fallback": True,
+        "host": "", "hosts": [], "switched": False,
+        "fromCache": False,
+        "resolvedMs": int((time.monotonic() - started) * 1000),
+        "requestedLevel": level,
+        "expireAt": int((time.time() + ttl) * 1000),
+    }
+    if provider == "ytmusic":
+        payload["codec"] = result.get("codec", "")
+    return payload
+
+
 def resolve_play_url(ncm_id, level="auto", immerse=None, real_ip=None,
                      max_br=0, refresh=False, alts=False, want_host="", supports_dolby=False,
-                     cn_ip=False, *, supports_vivid=True, match_mode="auto"):
-    """官方音源优先；失败后仅下发经过严格音频校验的灰色曲目匹配结果。
+                     cn_ip=False, *, supports_vivid=True, match_mode="auto",
+                     user=None, origin="", yt_format="auto"):
+    """官方音源优先；失败后按酷狗概念版 → YouTube Music → 灰色曲目匹配顺位回退。
 
     ``cn_ip`` 只在**落雪直链**路径启用：官方取址改走上游 randomCNIP（固定国内 IP），
     避免 Cloudflare 边缘的境外 IP 影响 CDN 线路选择与地区判定；其它入口不受影响。
@@ -967,6 +1035,27 @@ def resolve_play_url(ncm_id, level="auto", immerse=None, real_ip=None,
         except cm_ncm.NcmError as exc:
             if match_mode == "none":
                 raise OfficialPlaybackError(str(exc) or "官方音源暂不可用") from None
+    if match_mode == "auto" and user and origin and origin.startswith("https://"):
+        can_kugou = cm_kugou.playback_enabled() and cm_kugou.authorized_user(user)
+        can_ytmusic = cm_ytmusic.playback_enabled() and cm_ytmusic.authorized(user["id"])
+        title, artist, duration_ms = _ncm_track_metadata(ncm_id, real_ip=real_ip) if (can_kugou or can_ytmusic) else ("", "", 0)
+        if can_kugou and title:
+            kg_quality = level if level in ("standard", "exhigh", "lossless") else "auto"
+            try:
+                kg = cm_kugou.resolve_match(title, artist, duration_ms, quality=kg_quality,
+                                            uid=user["id"], origin=origin)
+                return _fallback_stream_payload(kg, "kugou", duration_ms, started, level)
+            except cm_kugou.Error as exc:
+                log.warning("酷狗概念版回退失败 song=%s level=%s code=%s", ncm_id, level, exc.code)
+        if can_ytmusic and title:
+            yt_quality = "standard" if level == "standard" else "auto"
+            fmt = yt_format if yt_format in cm_ytmusic.FORMATS else ("m4a" if cn_ip else "auto")
+            try:
+                yt = cm_ytmusic.resolve_match(title, artist, duration_ms, quality=yt_quality,
+                                              fmt=fmt, uid=user["id"], origin=origin)
+                return _fallback_stream_payload(yt, "ytmusic", duration_ms, started, level)
+            except cm_ytmusic.Error as exc:
+                log.warning("YouTube Music 回退失败 song=%s level=%s code=%s", ncm_id, level, exc.code)
     cached = None if refresh else cm_db.cache_get(key)
     if cached:
         out = json.loads(cached)
@@ -1328,7 +1417,7 @@ def jresp(handler, code, obj, cache_control=None, extra_headers=None):
         cache_control = "no-store"
     if path.startswith(("/music-service/", "/kugou/", "/ytmusic/")) or path == "/passport/token":
         cache_control = "no-store"
-    if path.rstrip("/") == "/feedback" or path.startswith(("/feedback/", "/admin/")):
+    if path.rstrip("/") in ("/feedback", "/x/polls") or path.startswith(("/feedback/", "/x/polls/", "/admin/")):
         cache_control = "no-store"
     if path.startswith(("/social/", "/admin/social/")):
         cache_control = "private, no-store"
@@ -2414,7 +2503,7 @@ def _ncm_like_counts(ids, refresh=False):
     return out
 
 
-def respond_play_url(handler, q, *, cn_ip=False, uid=0):
+def respond_play_url(handler, q, *, cn_ip=False, uid=0, user=None):
     try:
         ncm_id = int(q.get("id") or 0)
     except ValueError:
@@ -2447,6 +2536,7 @@ def respond_play_url(handler, q, *, cn_ip=False, uid=0):
             return jresp(handler, 200, {**alternate, 'level': 'dolby', 'type': alternate['format'],
                                          'br': alternate['bitrate'], 'requestedLevel': 'auto'}, cache_control='no-store')
         supports_dolby = False
+    yt_format = (q.get("format") or ("m4a" if cn_ip else "auto")).strip().lower()
     try:
         out = resolve_play_url(
             ncm_id, level,
@@ -2460,6 +2550,9 @@ def respond_play_url(handler, q, *, cn_ip=False, uid=0):
             supports_vivid=_truthy(q.get("supportsVivid", "1")),
             cn_ip=cn_ip,
             match_mode=match_mode,
+            user=user,
+            origin=base_url(handler),
+            yt_format=yt_format,
         )
     except OfficialPlaybackError as e:
         return jresp(handler, 502, {"error": str(e), "code": "official_unavailable"})
@@ -2803,21 +2896,42 @@ def route(handler, method):
                 "refresh": q.get("refresh"),
                 "supportsDolby": q.get("supportsDolby"),
                 "supportsVivid": q.get("supportsVivid", "1"),
-            })
+                "match": q.get("match"),
+                "format": q.get("format"),
+            }, user=user)
         if platform == "kugou":
             if not cm_kugou.authorized_user(user):
                 return jresp(handler, 403, {"code": "account_access_restricted", "error": "当前账号没有酷狗播放权限"})
             if not cm_kugou.playback_enabled():
                 return jresp(handler, 404, {"code": "unsupported_operation", "error": "当前流声引擎未启用酷狗播放"})
             ident = (q.get("id") or "").strip().lower()
+            title = (q.get("title") or "").strip()
+            artist = (q.get("artist") or "").strip()
+            raw_duration = (q.get("durationMs") or "").strip()
+            duration_ms = 0
+            if raw_duration:
+                try:
+                    duration_ms = int(raw_duration)
+                except ValueError:
+                    return jresp(handler, 400, {"code": "invalid_input", "error": "durationMs 必须是整数"})
             quality = (q.get("level") or q.get("quality") or "auto").strip().lower()
+            if not ident and not title:
+                return jresp(handler, 400, {"code": "invalid_input", "error": "需要提供酷狗曲目 id 或曲目 title"})
             try:
-                result = cm_kugou.resolve(ident, quality, user["id"], base_url(handler), allow_hash_lookup=True)
+                if ident:
+                    result = cm_kugou.resolve(ident, quality, user["id"], base_url(handler), allow_hash_lookup=True)
+                    matched = False
+                else:
+                    result = cm_kugou.resolve_match(
+                        title, artist, duration_ms, quality,
+                        uid=user["id"], origin=base_url(handler),
+                    )
+                    matched = True
             except cm_kugou.Error as exc:
                 return jresp(handler, exc.status, {"code": exc.code, "error": str(exc)})
-            return jresp(handler, 200, {
+            payload = {
                 "url": result["url"],
-                "level": result["quality"],
+                "level": "matched" if matched else result["quality"],
                 "quality": result["quality"],
                 "requestedLevel": quality,
                 "type": result["format"],
@@ -2828,7 +2942,14 @@ def route(handler, method):
                 "expiresIn": result["expiresIn"],
                 "provider": "kugou",
                 "source": "currentmusic-engine:kugou",
-            })
+            }
+            if matched:
+                payload["durationMs"] = result.get("durationMs", 0)
+                payload["sourceId"] = result["id"]
+                payload["matchSource"] = "kugou"
+                payload["sourceTitle"] = result.get("sourceTitle", "")
+                payload["expectedDurationMs"] = result.get("expectedDurationMs", 0)
+            return jresp(handler, 200, payload)
         if platform == "ytmusic":
             if not cm_ytmusic.authorized(user["id"]):
                 return jresp(handler, 403, {"code": "account_access_restricted", "error": "当前账号没有 YouTube Music 播放权限"})
@@ -3632,6 +3753,19 @@ def route(handler, method):
         own = [
             ("GET", "/health", "公开", "服务健康检查"),
             ("GET", "/x/releases", "公开", "CurrentMusicX CI 更新元数据，传 channel=ci；结果共享缓存 60 秒"),
+            ("GET", "/x/polls", "可选登录", "获取 CurrentMusicX 新功能投票列表；支持 channel、status、appVersion、unvotedOnly=1、limit"),
+            ("GET", "/x/polls/{id}", "可选登录", "获取单条新功能投票详情与当前票数（草稿返回 404）"),
+            ("PUT", "/x/polls/{id}/vote", "Bearer", "提交或修改点赞/点踩 {vote, comment?, appVersion?, channel?}，按账号去重并追加流水"),
+            ("DELETE", "/x/polls/{id}/vote", "Bearer", "撤回本人当前投票（仅进行中允许，保留撤回流水）"),
+            ("GET", "/admin/x/polls", "管理员 Bearer", "管理端查询新功能投票列表与总览计数"),
+            ("POST", "/admin/x/polls", "管理员 Bearer", "创建 CurrentMusicX 新功能投票"),
+            ("GET", "/admin/x/polls/records", "管理员 Bearer", "全局投票流水时间线（游标分页，支持 pollId/userId/action 筛选）"),
+            ("GET", "/admin/x/polls/{id}", "管理员 Bearer", "单条投票管理详情（含按 appVersion 统计与管理日志）"),
+            ("PUT", "/admin/x/polls/{id}", "管理员 Bearer", "编辑新功能投票信息（需 revision 乐观锁）"),
+            ("POST", "/admin/x/polls/{id}/status", "管理员 Bearer", "变更投票状态 draft/active/closed/archived（需 revision）"),
+            ("POST", "/admin/x/polls/{id}/decision", "管理员 Bearer", "记录功能采纳结论 pending/adopted/removed/iterating（需 revision，可选 closePoll）"),
+            ("GET", "/admin/x/polls/{id}/votes", "管理员 Bearer", "查看某投票的当前有效票明细（支持 vote 筛选与分页）"),
+            ("GET", "/admin/x/polls/{id}/records", "管理员 Bearer", "查看某投票的完整投票/改票/撤回历史流水（游标分页）"),
             ("GET", "/usage", "公开", "API 调用与歌曲流量的年、月、周、日聚合"),
             ("POST", "/usage/audio", "Bearer", "幂等上报直连歌曲的累计估算字节"),
             ("GET", "/currenttv/capabilities", "公开", "CurrentTV 影视平台目录与播放能力开关。"),
@@ -3658,7 +3792,7 @@ def route(handler, method):
             ("DELETE", "/kugou/account", "Bearer", "解除当前账号的酷狗绑定。"),
             ("GET", "/kugou/media/{ticket}", "播放票据", "短时有效的 HTTPS 媒体地址，支持 HEAD 和单段 Range。"),
             ("GET", "/audio-sources", "Bearer", "自研音源 v1 导入目录，返回音源名称和当前服务端已启用的平台（netease、kugou、ytmusic）。详见 /api-docs/reference/guide-audio-sources-api/"),
-            ("GET", "/audio-sources/currentmusic-engine/resolve", "Bearer", "已导入的流声引擎音源取链，按 platform（默认 netease，可选 kugou、ytmusic）分发；网易云接受 id/level/refresh/supportsDolby/supportsVivid，酷狗接受哈希或组合 id 与 level，YT Music 支持 videoId 直传或 title/artist/durationMs 跨平台匹配。详见 /api-docs/reference/guide-audio-sources-api/"),
+            ("GET", "/audio-sources/currentmusic-engine/resolve", "Bearer", "已导入的流声引擎音源取链，按 platform（默认 netease，可选 kugou、ytmusic）分发；网易云接受 id/level/refresh/supportsDolby/supportsVivid/match/format，酷狗和 YT Music 均支持 id 直传或 title/artist/durationMs 跨平台匹配。详见 /api-docs/reference/guide-audio-sources-api/"),
             ("GET", "/badges/powered-by.svg", "公开", "流声引擎署名徽章，返回 SVG；lang 可选 zh-CN（默认）或 en。嵌入示例 /api-docs/reference/guide-engine-badge-api/"),
             ("GET", "/status/email/unsubscribe", "邮件链接", "打开服务状态邮件退订确认页，需退订链接中的 token"),
             ("POST", "/status/email/unsubscribe", "邮件链接", "确认退订服务状态邮件，表单字段 token，可重复提交"),
@@ -3869,7 +4003,7 @@ def route(handler, method):
             ("GET", "/ncmbind/likelist", "Bearer", "绑定账号红心列表 {ids}；refresh=1 强制同步，短期合并已成功写入但上游尚未收敛的红心意图"),
             ("GET", "/daily", "可选登录", "每日推荐"),
             ("GET", "/ncm/search", "公开", "网易云搜索代理，透传 NGINX 提供的用户 RealIP 并按用户 IP 隔离缓存；单曲首屏可含 catalogSongs（公开专辑精确匹配，不计入上游分页）。type=lyric 按歌词搜索（1006），songs 含命中行及前后文 lyric/lyricContext，分页使用 totals.song/hasMore.song；失败通过 lyricContextStatus 明示。详见 /api-docs/reference/guide-search-catalog/ 与 /api-docs/reference/guide-search-lyrics-api/"),
-            ("GET", "/ncm/song/url", "Bearer", "播放地址解析（**仅限注册用户**；自动音质先尝试设备支持的杜比，随后默认尝试臻音，支持通过 supportsVivid=0 跳过臻音；level / maxBr 码率上限 / refresh 卡顿换线 / alts 候选边缘；透传用户 RealIP；可选 match=0 仅查官方并在不可用时返回 code=official_unavailable，match=only 跳过官方直接运行灰色曲目匹配；默认自动先官方后匹配，成功结果 level=matched 并附完整音频校验信息；落雪取链在匹配失败后还会尝试旧版官方取址（level=legacy）；无可用地址返回 502 与 code=playback_match_failed。详见 /api-docs/reference/guide-playback-sources/）"),
+            ("GET", "/ncm/song/url", "Bearer", "播放地址解析（**仅限注册用户**；自动音质先尝试设备支持的杜比，随后默认尝试臻音，支持通过 supportsVivid=0 跳过臻音；level / maxBr 码率上限 / refresh 卡顿换线 / alts 候选边缘；透传用户 RealIP；可选 match=0 仅查官方并在不可用时返回 code=official_unavailable，match=only 跳过官方直接运行灰色曲目匹配；默认自动按网易云官方 → 酷狗概念版 → YouTube Music → 灰色曲目匹配顺位回退，成功结果 level=matched 并附匹配与校验信息；落雪取链在匹配失败后还会尝试旧版官方取址（level=legacy）；无可用地址返回 502 与 code=playback_match_failed。详见 /api-docs/reference/guide-playback-sources/）"),
             ("GET", "/ncm/song/detail", "公开", "歌曲详情（ids=逗号分隔，最多 100；分享落地页与客户端使用）"),
             ("GET", "/song/qualities", "公开", "歌曲音质文件资料（含沉浸声变体；不保证可播放）；详见 /api-docs/reference/guide-song-insights-api/"),
             ("GET", "/song/chorus", "公开", "播放器高潮（副歌）区间。按网易云歌曲 id 返回 segments，startMs/endMs 均为毫秒。没有区间时返回空数组。详见 /api-docs/reference/guide-song-insights-api/"),
@@ -5665,7 +5799,7 @@ def route(handler, method):
             # 诊断：落雪直链走到取链阶段才会打这条（不含令牌），便于排查导入/播放失败。
             log.info("落雪取链 song=%s level=%s", q.get("id"), q.get("level") or "auto")
         uid = music_user["id"] if _truthy(q.get("allowBilibili")) and _session_identity(handler, auth[7:].strip()) else 0
-        return respond_play_url(handler, q, cn_ip=cn_ip, uid=uid)
+        return respond_play_url(handler, q, cn_ip=cn_ip, uid=uid, user=music_user)
 
     # ---- 播放卡顿上报 / CDN 边缘健康度（v1.28.23） ----
     # 客户端在卡顿自愈与恢复正常时各报一次，服务端据此在**换线时避开问题边缘**。
@@ -5969,6 +6103,52 @@ def route(handler, method):
             return jresp(handler, 503, {"error": "CurrentMusicX CI 更新元数据暂不可用"},
                          cache_control="no-store")
         return jresp(handler, 200, releases, cache_control="no-store")
+
+    # CurrentMusicX CI 新功能轻打扰投票
+    if path == "/x/polls" and method == "GET":
+        u = optional_user(handler)
+        try:
+            poll_limit = int(q.get("limit") or 20)
+        except ValueError:
+            raise ApiError(400, "无效的 limit 参数") from None
+        unvoted_only = _truthy(q.get("unvotedOnly"))
+        return jresp(handler, 200, _policy_call(
+            cm_x_polls.list_public_polls,
+            u["id"] if u else None,
+            q.get("channel") or "ci",
+            q.get("status") or "active",
+            q.get("appVersion") or "",
+            unvoted_only,
+            poll_limit,
+        ), cache_control="no-store")
+
+    x_poll = re.fullmatch(r"/x/polls/(\d+)", path)
+    if x_poll and method == "GET":
+        u = optional_user(handler)
+        return jresp(handler, 200, _policy_call(
+            cm_x_polls.get_public_poll,
+            _community_id(x_poll[1]),
+            u["id"] if u else None,
+        ), cache_control="no-store")
+
+    x_poll_vote = re.fullmatch(r"/x/polls/(\d+)/vote", path)
+    if x_poll_vote and method == "PUT":
+        u = require_user(handler, allow_query=False)
+        return jresp(handler, 200, _policy_call(
+            cm_x_polls.cast_vote,
+            _community_id(x_poll_vote[1]),
+            u["id"],
+            body,
+        ), cache_control="no-store")
+
+    if x_poll_vote and method == "DELETE":
+        u = require_user(handler, allow_query=False)
+        return jresp(handler, 200, _policy_call(
+            cm_x_polls.withdraw_vote,
+            _community_id(x_poll_vote[1]),
+            u["id"],
+            body,
+        ), cache_control="no-store")
 
     # ======================== CurrentMusicX 安装包直链（v1.28.23） ========================
     # 上游是第三方仓库（bileizhen/CurrentMusicX）的 GitHub Releases；本机由
@@ -6650,6 +6830,90 @@ def route(handler, method):
         action = "update" if status_action[2] == "updates" else status_action[2]
         return jresp(handler, 200, _policy_call(cm_status_events.change_event, actor["id"],
                                                 _community_id(status_action[1]), action, body))
+
+    # CurrentMusicX CI 新功能投票管理
+    if path == "/admin/x/polls" and method == "GET":
+        try:
+            poll_limit = int(q.get("limit") or 30)
+            poll_offset = int(q.get("offset") or 0)
+        except ValueError:
+            raise ApiError(400, "无效的分页参数") from None
+        return jresp(handler, 200, _policy_call(
+            cm_x_polls.admin_list_polls,
+            q.get("status") or "all",
+            q.get("channel") or "all",
+            q.get("decision") or "all",
+            q.get("q") or "",
+            poll_limit,
+            poll_offset,
+        ))
+
+    if path == "/admin/x/polls" and method == "POST":
+        actor = require_admin(handler, "x_polls.write", allow_query=False)
+        return jresp(handler, 201, _policy_call(cm_x_polls.admin_create_poll, actor["id"], body))
+
+    if path == "/admin/x/polls/records" and method == "GET":
+        try:
+            poll_id_filter = _community_id(q["pollId"]) if q.get("pollId") else None
+            user_id_filter = _community_id(q["userId"]) if q.get("userId") else None
+            before = int(q.get("before") or 2**63 - 1)
+            rec_limit = int(q.get("limit") or 50)
+        except ValueError:
+            raise ApiError(400, "无效的筛选或分页参数") from None
+        return jresp(handler, 200, _policy_call(
+            cm_x_polls.admin_list_records,
+            poll_id_filter,
+            q.get("action") or "all",
+            user_id_filter,
+            before,
+            rec_limit,
+        ))
+
+    admin_poll = re.fullmatch(r"/admin/x/polls/(\d+)", path)
+    if admin_poll and method == "GET":
+        return jresp(handler, 200, _policy_call(cm_x_polls.admin_get_poll, _community_id(admin_poll[1])))
+
+    if admin_poll and method == "PUT":
+        actor = require_admin(handler, "x_polls.write", allow_query=False)
+        return jresp(handler, 200, _policy_call(cm_x_polls.admin_update_poll, actor["id"], _community_id(admin_poll[1]), body))
+
+    admin_poll_action = re.fullmatch(r"/admin/x/polls/(\d+)/(status|decision)", path)
+    if admin_poll_action and method == "POST":
+        actor = require_admin(handler, "x_polls.write", allow_query=False)
+        fn = cm_x_polls.admin_set_status if admin_poll_action[2] == "status" else cm_x_polls.admin_set_decision
+        return jresp(handler, 200, _policy_call(fn, actor["id"], _community_id(admin_poll_action[1]), body))
+
+    admin_poll_votes = re.fullmatch(r"/admin/x/polls/(\d+)/votes", path)
+    if admin_poll_votes and method == "GET":
+        try:
+            vote_limit = int(q.get("limit") or 50)
+            vote_offset = int(q.get("offset") or 0)
+        except ValueError:
+            raise ApiError(400, "无效的分页参数") from None
+        return jresp(handler, 200, _policy_call(
+            cm_x_polls.admin_list_votes,
+            _community_id(admin_poll_votes[1]),
+            q.get("vote") or "all",
+            vote_limit,
+            vote_offset,
+        ))
+
+    admin_poll_records = re.fullmatch(r"/admin/x/polls/(\d+)/records", path)
+    if admin_poll_records and method == "GET":
+        try:
+            user_id_filter = _community_id(q["userId"]) if q.get("userId") else None
+            before = int(q.get("before") or 2**63 - 1)
+            rec_limit = int(q.get("limit") or 50)
+        except ValueError:
+            raise ApiError(400, "无效的筛选或分页参数") from None
+        return jresp(handler, 200, _policy_call(
+            cm_x_polls.admin_list_records,
+            _community_id(admin_poll_records[1]),
+            q.get("action") or "all",
+            user_id_filter,
+            before,
+            rec_limit,
+        ))
 
     if path == "/admin/ai" and method == "GET":
         require_admin(handler)
