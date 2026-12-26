@@ -58,17 +58,31 @@ curl -H "Authorization: Bearer ${CURRENTMUSIC_TOKEN}" \
 
 ### 酷狗概念版（`platform=kugou`）
 
+支持**曲目 ID/哈希直连**与**跨平台元数据匹配兜底**两种模式：
+
 | 查询参数 | 说明 |
 | --- | --- |
-| `id` | 必填，酷狗曲目 ID（`<32位十六进制哈希>-<albumAudioId>`）、32 位十六进制录音哈希或正整数 `albumAudioId` |
+| `id` | 直连模式：酷狗曲目 ID（`<32位十六进制哈希>-<albumAudioId>`）、32 位十六进制录音哈希或正整数 `albumAudioId`；省略时进入跨平台元数据匹配模式 |
+| `title` | 匹配模式必填：歌曲名称（1–200 字符） |
+| `artist` | 匹配模式可选：歌手名称（最多 200 字符） |
+| `durationMs` | 匹配模式可选：期望时长（毫秒整数），用于剔除试听与时长偏差过大的版本 |
 | `level` / `quality` | 默认 `auto`（依次尝试 `lossless` → `exhigh` → `standard`），或指定 `standard`、`exhigh`、`lossless` |
 
 ```sh
+# 1) 直传酷狗曲目 ID / 哈希
 curl -H "Authorization: Bearer ${CURRENTMUSIC_TOKEN}" \
   'https://music.20110208.xyz/cm/audio-sources/currentmusic-engine/resolve?platform=kugou&id=<32位哈希>-<albumAudioId>&level=auto'
+
+# 2) 按歌曲元数据跨平台匹配
+curl -G -H "Authorization: Bearer ${CURRENTMUSIC_TOKEN}" \
+  --data-urlencode 'platform=kugou' \
+  --data-urlencode 'title=Wonderwall' \
+  --data-urlencode 'artist=Oasis' \
+  --data-urlencode 'durationMs=258000' \
+  'https://music.20110208.xyz/cm/audio-sources/currentmusic-engine/resolve'
 ```
 
-成功返回短期 HTTPS 代理媒体地址（`/cm/kugou/media/<ticket>`），响应包含 `url`、`level`/`quality`、`type`/`format`、`br`/`bitrate`、`expi`/`expiresIn`、`provider: "kugou"`、`source: "currentmusic-engine:kugou"`。
+成功返回短期 HTTPS 代理媒体地址（`/cm/kugou/media/<ticket>`），响应包含 `url`、`level`（直连为实际音质，匹配模式为 `matched`）、`quality`、`type`/`format`、`br`/`bitrate`、`expi`/`expiresIn`、`provider: "kugou"`、`source: "currentmusic-engine:kugou"`；匹配模式额外附带 `matchSource: "kugou"`、`sourceId`、`sourceTitle`、`durationMs` 与 `expectedDurationMs`。
 
 ### YouTube Music（`platform=ytmusic`）
 

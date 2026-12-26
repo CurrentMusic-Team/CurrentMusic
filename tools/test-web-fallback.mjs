@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Exercise Web ytmusic candidate selection and cross-source playback fallback in Node. */
+/** Exercise Web candidate selection and NetEase -> KuGou -> YouTube Music -> match fallback order. */
 import assert from 'node:assert/strict';
 
 function memoryStorage() {
@@ -33,7 +33,9 @@ globalThis.Audio = class Audio {
 };
 
 const { pickYtmusicCandidate, resetYtmusicCapabilityCache } = await import('../web/src/ytmusic.js');
+const { resetKugouCapabilityCache } = await import('../web/src/kugou.js');
 const { pickMatchedNcmId, resolveSongUrl } = await import('../web/src/songurl.js');
+const { importServerAudio } = await import('../web/src/server-audio-source.js');
 const { network } = await import('../web/src/network.js');
 const { saveQqSession } = await import('../web/src/qqmusic.js');
 
@@ -80,8 +82,15 @@ function jsonResponse(data, status = 200) {
   });
 }
 
+function resetCaches() {
+  resetKugouCapabilityCache();
+  resetYtmusicCapabilityCache();
+}
+
 async function testFallbackSequence() {
   const BASE = 'https://music.20110208.xyz/cm';
+  const KG_ID_1 = 'a'.repeat(32) + '-1';
+  const KG_ID_2 = 'b'.repeat(32) + '-2';
   localStorage.clear();
   sessionStorage.clear();
   localStorage.setItem('cm.base', BASE);
@@ -94,6 +103,29 @@ async function testFallbackSequence() {
     const u = new URL(url);
     const path = u.pathname + u.search;
     calls.push((init.method || 'GET') + ' ' + path);
+    if (u.pathname === '/cm/kugou/capabilities') {
+      return jsonResponse({ catalog: true, playback: scenario.kgPlayback ?? true });
+    }
+    if (u.pathname === '/cm/kugou/v1/catalog.search') {
+      return jsonResponse({
+        items: scenario.kgItems ?? [
+          { id: KG_ID_1, name: '对不起', artists: '周杰伦', durationMs: 226000 },
+          { id: KG_ID_2, name: '对不起', artists: '周杰伦', durationMs: 226500 },
+        ],
+      });
+    }
+    if (u.pathname === '/cm/kugou/v1/playback.resolve') {
+      const body = init.body ? JSON.parse(init.body) : {};
+      if (scenario.kgResolveFail || (scenario.kgFailIds && scenario.kgFailIds.includes(body.id))) {
+        return jsonResponse({ error: '酷狗版权受限', code: 'playback_unavailable' }, 403);
+      }
+      return jsonResponse({
+        url: 'https://music.20110208.xyz/cm/kugou/media/' + 'c'.repeat(32),
+        quality: 'lossless',
+        format: 'flac',
+        bitrate: 960000,
+      });
+    }
     if (u.pathname === '/cm/ytmusic/capabilities') {
       return jsonResponse({ id: 'ytmusic', catalog: true, playback: scenario.ytPlayback ?? true });
     }
@@ -126,11 +158,37 @@ async function testFallbackSequence() {
     if (u.pathname === '/cm/ncm/search') {
       return jsonResponse({ songs: [{ ncm_id: 186016, name: '对不起', artists: '周杰伦', duration: 226000 }] });
     }
-    if (u.pathname === '/cm/kugou/v1/playback.resolve') {
-      return jsonResponse({ error: '酷狗版权受限', code: 'playback_unavailable' }, 403);
-    }
     if (u.pathname === '/cm/qqmusic/song/url') {
       return jsonResponse({ error: 'QQ 无版权', code: 'qq_playback_unavailable' }, 422);
+    }
+    if (u.pathname === '/cm/audio-sources/currentmusic-engine/resolve') {
+      const platform = u.searchParams.get('platform') || 'netease';
+      if (platform === 'netease') {
+        if (scenario.serverPrimaryOk) return jsonResponse({ url: 'https://cdn.example.test/server.flac', level: 'lossless', type: 'flac' });
+        return jsonResponse({ error: '官方不可播', code: 'official_unavailable' }, 502);
+      }
+      if (platform === 'kugou') {
+        if (scenario.serverKgFail) return jsonResponse({ error: '酷狗未匹配', code: 'playback_match_failed' }, 502);
+        return jsonResponse({
+          url: 'https://music.20110208.xyz/cm/kugou/media/' + 'd'.repeat(32),
+          level: 'matched',
+          quality: 'lossless',
+          format: 'flac',
+          provider: 'kugou',
+          matchSource: 'kugou',
+        });
+      }
+      if (platform === 'ytmusic') {
+        if (scenario.serverYtFail) return jsonResponse({ error: 'YT 未匹配', code: 'playback_match_failed' }, 502);
+        return jsonResponse({
+          url: 'https://music.20110208.xyz/cm/ytmusic/media/' + 'e'.repeat(32),
+          level: 'matched',
+          quality: 'high',
+          format: 'webm',
+          provider: 'ytmusic',
+          matchSource: 'ytmusic',
+        });
+      }
     }
     if (u.pathname === '/cm/ncm/song/url/match' || u.pathname === '/cm/ncm/check/music') {
       return jsonResponse({ success: true });
@@ -140,73 +198,141 @@ async function testFallbackSequence() {
 
   const ncmTrack = { ncm_id: 186010, name: '对不起', artists: '周杰伦', duration: 226000 };
 
-  // 1. Official succeeds -> neither ytmusic nor match=only is called.
-  resetYtmusicCapabilityCache();
+  // 1. Official succeeds -> neither kugou, ytmusic nor match=only is called.
+  resetCaches();
   calls.length = 0;
   scenario = { officialOk: true };
   let res = await resolveSongUrl(ncmTrack, 'auto');
   assert.equal(res.level, 'lossless');
   assert.deepEqual(calls, ['GET /cm/ncm/song/url?id=186010&level=auto&allowBilibili=1&supportsVivid=0&match=0&alts=1']);
 
-  // 2. Official fails -> ytmusic succeeds BEFORE match=only.
-  resetYtmusicCapabilityCache();
+  // 2. Official fails -> KuGou Concept succeeds FIRST (no ytmusic, no match=only).
+  resetCaches();
   calls.length = 0;
-  scenario = { officialOk: false, ytPlayback: true, matchedOk: true };
+  const stages2 = [];
+  scenario = { officialOk: false, kgPlayback: true, ytPlayback: true, matchedOk: true };
+  res = await resolveSongUrl(ncmTrack, 'auto', undefined, { onFallback: s => stages2.push(s) });
+  assert.equal(res.provider, 'kugou');
+  assert.equal(res.level, 'kugou');
+  assert.equal(res.fallback, true);
+  assert.deepEqual(stages2, ['kugou']);
+  assert.ok(calls.some(c => c.includes('/cm/kugou/v1/playback.resolve')));
+  assert.ok(!calls.some(c => c.includes('/cm/ytmusic/')));
+  assert.ok(!calls.some(c => c.includes('match=only')));
+
+  // 3. Official fails + KuGou candidate #1 fails -> candidate #2 succeeds without ytmusic.
+  resetCaches();
+  calls.length = 0;
+  scenario = { officialOk: false, kgPlayback: true, kgFailIds: [KG_ID_1], ytPlayback: true };
   res = await resolveSongUrl(ncmTrack, 'auto');
+  assert.equal(res.provider, 'kugou');
+  assert.equal(res.sourceId, KG_ID_2);
+  assert.equal(calls.filter(c => c.includes('/cm/kugou/v1/playback.resolve')).length, 2);
+  assert.ok(!calls.some(c => c.includes('/cm/ytmusic/')));
+
+  // 4. Official fails + KuGou fails -> YT Music succeeds SECOND (no match=only).
+  resetCaches();
+  calls.length = 0;
+  const stages4 = [];
+  scenario = { officialOk: false, kgPlayback: true, kgResolveFail: true, ytPlayback: true, matchedOk: true };
+  res = await resolveSongUrl(ncmTrack, 'auto', undefined, { onFallback: s => stages4.push(s) });
   assert.equal(res.provider, 'ytmusic');
   assert.equal(res.level, 'ytmusic');
+  assert.deepEqual(stages4, ['kugou', 'ytmusic']);
+  assert.ok(calls.some(c => c.includes('/cm/kugou/v1/playback.resolve')));
   assert.ok(calls.some(c => c.includes('/cm/ytmusic/v1/playback.resolve')));
   assert.ok(!calls.some(c => c.includes('match=only')));
 
-  // 3. Official fails & ytmusic resolve fails -> falls back to match=only.
-  resetYtmusicCapabilityCache();
+  // 5. Official fails + KuGou disabled + YT Music fails -> falls back to match=only (Scheme A).
+  resetCaches();
   calls.length = 0;
-  scenario = { officialOk: false, ytPlayback: true, ytResolveFail: true, matchedOk: true };
-  res = await resolveSongUrl(ncmTrack, 'auto');
+  const stages5 = [];
+  scenario = { officialOk: false, kgPlayback: false, ytPlayback: true, ytResolveFail: true, matchedOk: true };
+  res = await resolveSongUrl(ncmTrack, 'auto', undefined, { onFallback: s => stages5.push(s) });
   assert.equal(res.level, 'matched');
+  assert.deepEqual(stages5, ['kugou', 'ytmusic', 'match']);
   assert.ok(calls.some(c => c.includes('/cm/ytmusic/v1/playback.resolve')));
   assert.ok(calls.some(c => c.includes('match=only')));
 
-  // 4. skipYtmusic skips ytmusic and goes straight to match=only.
+  // 6. skipKugou skips KuGou and goes straight to YT Music.
+  resetCaches();
   calls.length = 0;
-  scenario = { officialOk: false, ytPlayback: true, matchedOk: true };
-  res = await resolveSongUrl(ncmTrack, 'auto', undefined, { skipYtmusic: true });
+  scenario = { officialOk: false, kgPlayback: true, ytPlayback: true, matchedOk: true };
+  res = await resolveSongUrl(ncmTrack, 'auto', undefined, { skipKugou: true });
+  assert.equal(res.provider, 'ytmusic');
+  assert.ok(!calls.some(c => c.includes('/cm/kugou/')));
+  assert.ok(calls.some(c => c.includes('/cm/ytmusic/v1/playback.resolve')));
+
+  // 7. skipKugou + skipYtmusic goes straight to match=only.
+  calls.length = 0;
+  scenario = { officialOk: false, kgPlayback: true, ytPlayback: true, matchedOk: true };
+  res = await resolveSongUrl(ncmTrack, 'auto', undefined, { skipKugou: true, skipYtmusic: true });
   assert.equal(res.level, 'matched');
+  assert.ok(!calls.some(c => c.includes('/cm/kugou/')));
   assert.ok(!calls.some(c => c.includes('/cm/ytmusic/')));
 
-  // 5. noFallback throws immediately after official fails (for audio-effect fallback).
+  // 8. noFallback throws immediately after official fails (for audio-effect fallback).
   calls.length = 0;
-  scenario = { officialOk: false, ytPlayback: true, matchedOk: true };
+  scenario = { officialOk: false, kgPlayback: true, ytPlayback: true, matchedOk: true };
   await assert.rejects(() => resolveSongUrl(ncmTrack, 'sky', 'ste', { noFallback: true }));
   assert.deepEqual(calls, ['GET /cm/ncm/song/url?id=186010&level=sky&immerse=ste&match=0&alts=1']);
 
-  // 6. Kugou track fails -> tries ytmusic first, then NetEase match=only if ytmusic fails.
-  const kugouTrack = { ncm_id: 'kg:' + 'a'.repeat(32) + '-1', provider: 'kugou', kugou_id: 'a'.repeat(32) + '-1', name: '对不起', artists: '周杰伦', duration: 226000 };
-  resetYtmusicCapabilityCache();
+  // 9. Kugou track fails -> skips KuGou fallback, tries ytmusic first, then NetEase match=only.
+  const kugouTrack = { ncm_id: 'kg:' + KG_ID_1, provider: 'kugou', kugou_id: KG_ID_1, name: '对不起', artists: '周杰伦', duration: 226000 };
+  resetCaches();
   calls.length = 0;
-  scenario = { ytPlayback: true, ytResolveFail: true, matchedOk: true };
+  scenario = { kgResolveFail: true, ytPlayback: true, ytResolveFail: true, matchedOk: true };
   res = await resolveSongUrl(kugouTrack, 'auto');
   assert.equal(res.level, 'matched');
   assert.ok(calls.some(c => c.includes('/cm/kugou/v1/playback.resolve')));
+  assert.ok(!calls.some(c => c.includes('/cm/kugou/v1/catalog.search')));
   assert.ok(calls.some(c => c.includes('/cm/ytmusic/v1/playback.resolve')));
   assert.ok(calls.some(c => c.includes('/cm/ncm/search')));
   assert.ok(calls.some(c => c.includes('/cm/ncm/song/url?id=186016&level=auto&match=only')));
 
-  // 7. QQ track without QQ session keeps QR login prompt without fallback.
+  // 10. QQ track without QQ session keeps QR login prompt without fallback.
   const qqTrack = { ncm_id: 'qq:001', provider: 'qqmusic', qq_mid: '001', name: '对不起', artists: '周杰伦', duration: 226000 };
   calls.length = 0;
   await assert.rejects(() => resolveSongUrl(qqTrack, 'auto'), /扫码登录/);
   assert.deepEqual(calls, []);
 
-  // 8. QQ track WITH QQ session fails -> tries ytmusic first.
+  // 11. QQ track WITH QQ session fails -> tries KuGou first before YT Music.
   saveQqSession('b'.repeat(64));
-  resetYtmusicCapabilityCache();
+  resetCaches();
   calls.length = 0;
-  scenario = { ytPlayback: true };
+  scenario = { kgPlayback: true, ytPlayback: true };
   res = await resolveSongUrl(qqTrack, 'auto');
-  assert.equal(res.provider, 'ytmusic');
+  assert.equal(res.provider, 'kugou');
   assert.ok(calls.some(c => c.includes('/cm/qqmusic/song/url')));
-  assert.ok(calls.some(c => c.includes('/cm/ytmusic/v1/playback.resolve')));
+  assert.ok(calls.some(c => c.includes('/cm/kugou/v1/playback.resolve')));
+  assert.ok(!calls.some(c => c.includes('/cm/ytmusic/')));
+
+  // 12. Imported server source: primary fails -> tries platform=kugou, then platform=ytmusic.
+  const { auth } = await import('../web/src/api.js');
+  auth.saveLogin('cm_session_token_fixture', { id: 1, username: 'fixture' });
+  importServerAudio(
+    { base: BASE, scope: auth.scope },
+    { id: 'currentmusic-engine', name: '流声引擎', platforms: ['netease', 'kugou', 'ytmusic'] },
+  );
+  network.provider = 'server';
+
+  calls.length = 0;
+  scenario = { serverPrimaryOk: false, serverKgFail: false, serverYtFail: false };
+  res = await resolveSongUrl(ncmTrack, 'auto');
+  assert.equal(res.provider, 'kugou');
+  assert.equal(res.level, 'kugou');
+  assert.equal(res.fallback, true);
+  assert.ok(calls.some(c => c.includes('platform=kugou')));
+  assert.ok(!calls.some(c => c.includes('platform=ytmusic')));
+
+  calls.length = 0;
+  scenario = { serverPrimaryOk: false, serverKgFail: true, serverYtFail: false };
+  res = await resolveSongUrl(ncmTrack, 'auto');
+  assert.equal(res.provider, 'ytmusic');
+  assert.equal(res.level, 'ytmusic');
+  assert.equal(res.fallback, true);
+  assert.ok(calls.some(c => c.includes('platform=kugou')));
+  assert.ok(calls.some(c => c.includes('platform=ytmusic')));
 }
 
 testCandidateSelection();

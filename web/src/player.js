@@ -991,7 +991,8 @@ export const player = {
     prewarmFallbackCapabilities();
     this._playRequest?.abortController?.abort();
     flushListen(true);             // 结算上一首，包括尚未上报的尾段
-    const qualityOptions = fallbackFrom === 'ytmusic' ? { skipYtmusic: true }
+    const qualityOptions = fallbackFrom === 'kugou' ? { skipKugou: true }
+      : fallbackFrom === 'ytmusic' ? { skipKugou: true, skipYtmusic: true }
       : fallbackFrom ? { supportsDolby: false, supportsVivid: fallbackFrom !== 'vivid' } : {};
     const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const request = this._playRequest = { qualityOptions, abortController };
@@ -1001,11 +1002,21 @@ export const player = {
     this.pendingPosition = pos * 1000;
     this.starting = false;
     this.fallbackNotice = '';
-    const FALLBACK_NOTICE = '当前源不可用，正在回退其它源，请耐心等待…';
-    const onFallback = () => {
-      if (this._playRequest !== request || this.fallbackNotice) return;
-      this.fallbackNotice = FALLBACK_NOTICE;
-      toast(FALLBACK_NOTICE);
+    const FALLBACK_NOTICES = {
+      kugou: '当前源不可用，正在回退至酷狗概念版…',
+      ytmusic: '当前源不可用，正在回退至 YouTube Music…',
+      match: '当前源不可用，正在回退其它源，请耐心等待…',
+    };
+    let toastedFallback = false;
+    const onFallback = stage => {
+      if (this._playRequest !== request) return;
+      const notice = FALLBACK_NOTICES[stage] || FALLBACK_NOTICES.match;
+      if (this.fallbackNotice === notice) return;
+      this.fallbackNotice = notice;
+      if (!toastedFallback) {
+        toastedFallback = true;
+        toast(notice);
+      }
       emit('state');
     };
     // 切到别的歌：预取元素的下载立即停（若预取目标恰好是本首，留着给消费处复用）
@@ -1116,7 +1127,7 @@ export const player = {
     loadUrl(info.url, pos, preparedAudio);
     this.wantPlaying = true;
     // 匹配取址/软解流已完成前序准备或校验，可立即进入起播阶段。
-    const startImmediately = !!preparedAudio || info.nativeAtmos || (nativeIOSAudio && info.format !== 'dash') || info.level === 'matched' || info.level === 'unblock' || info.provider === 'ytmusic';
+    const startImmediately = !!preparedAudio || info.nativeAtmos || (nativeIOSAudio && info.format !== 'dash') || info.level === 'matched' || info.level === 'unblock' || (info.provider === 'kugou' && info.fallback) || info.provider === 'ytmusic';
     emit('stalling', true);
     const isCurrent = () => this._playRequest === request && this.urlInfo === info && this.starting;
     const startPlayback = async () => {
@@ -1827,6 +1838,11 @@ function bindAudio(el) {
       player.starting = false;
       emit('stalling', false);
       emit('state');
+    }
+    if (player.urlInfo.provider === 'kugou' && player.urlInfo.fallback) {
+      toast('酷狗概念版回退源不可用，正在回退至 YouTube Music…');
+      player.playAt(player.index, { fallbackFrom: 'kugou', pos: el.currentTime || 0 });
+      return;
     }
     if (player.urlInfo.provider === 'ytmusic' && player.urlInfo.fallback) {
       toast('当前源不可用，正在回退其它源，请耐心等待…');

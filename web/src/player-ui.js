@@ -2271,6 +2271,9 @@ function visibleQuality() {
     return `哔哩哔哩 · ${label}`;
   }
   if (isBilibiliSong(player.meta)) return BILIBILI_QUALITIES.find(item => item.key === bilibiliQuality())?.label || '自动';
+  if (player.urlInfo?.provider === 'kugou' && player.urlInfo?.fallback) {
+    return player.urlInfo.type ? `酷狗概念版 · ${player.urlInfo.type.toUpperCase()}` : '酷狗概念版';
+  }
   if (isKugouSong(player.meta)) {
     const info = player.urlInfo;
     if (info?.type) return info.type.toUpperCase() + (info.br ? ` · ${Math.round(info.br / 1000)} kbps` : '');
@@ -2292,7 +2295,9 @@ function paintQuality() {
   if (!q) return;
   const txt = visibleQuality();
   const bilibiliTitle = player.urlInfo?.provider === 'bilibili' ? player.urlInfo.sourceTitle : '';
-  const sourceTitle = bilibiliTitle || (player.urlInfo?.provider === 'ytmusic' ? player.urlInfo.sourceTitle : '');
+  const sourceTitle = bilibiliTitle
+    || ((player.urlInfo?.provider === 'kugou' && player.urlInfo?.fallback) ? player.urlInfo.sourceTitle : '')
+    || (player.urlInfo?.provider === 'ytmusic' ? player.urlInfo.sourceTitle : '');
   q.title = sourceTitle || '播放音质';
   let source = q.parentElement.querySelector('[data-bilibili-version]');
   if (bilibiliTitle && !source) {

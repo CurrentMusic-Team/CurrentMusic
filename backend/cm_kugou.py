@@ -14,6 +14,8 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+import cm_track_match
+
 
 class Error(Exception):
     def __init__(self, status, code, message):
@@ -430,6 +432,49 @@ def resolve(ident, quality, uid, origin, *, room_template=False, allow_hash_look
                 return {"url": url, "quality": level, "format": file_type,
                         "bitrate": bitrate, "expiresIn": _ticket_ttl}
     raise Error(403, "playback_unavailable", "酷狗未返回可验证的完整音频")
+
+
+def resolve_match(title, artist="", duration_ms=0, quality="auto", *, uid=0, origin="", max_attempts=2):
+    """Search KuGou concept by track metadata and resolve the best playable verified stream."""
+    if not isinstance(title, str) or not 1 <= len(title.strip()) <= 200 or any(ord(c) < 32 for c in title):
+        raise Error(400, "invalid_input", "需要有效的歌曲标题")
+    if artist is not None and (not isinstance(artist, str) or len(artist) > 200 or any(ord(c) < 32 for c in artist)):
+        raise Error(400, "invalid_input", "歌手参数格式错误")
+    if type(duration_ms) is not int or duration_ms < 0 or duration_ms > 24 * 60 * 60 * 1000:
+        raise Error(400, "invalid_input", "durationMs 超出允许范围")
+    if quality not in ("auto", *_levels):
+        raise Error(400, "invalid_input", "不支持的酷狗音质")
+    _https_origin(origin)
+    query = cm_track_match.build_match_query(title, artist or "")
+    if not query:
+        raise Error(400, "invalid_input", "需要有效的歌曲标题")
+    found = search(query, 0, 10)
+    candidates = cm_track_match.rank_matches(
+        found.get("items") or [],
+        title,
+        artist or "",
+        duration_ms,
+        id_pattern=_record,
+        max_candidates=max(1, int(max_attempts)),
+    )
+    if not candidates:
+        raise Error(502, "playback_match_failed", "酷狗概念版未匹配到可播放曲目")
+    for cand in candidates:
+        try:
+            resolved = resolve(cand["id"], quality, uid, origin)
+        except Error as exc:
+            if exc.code in ("playback_unavailable", "not_found"):
+                continue
+            raise
+        return {
+            **resolved,
+            "provider": "kugou",
+            "id": cand["id"],
+            "durationMs": cand.get("durationMs") or 0,
+            "sourceTitle": cand.get("name") or "",
+            "expectedDurationMs": duration_ms,
+        }
+    raise Error(502, "playback_match_failed", "酷狗概念版未匹配到可播放曲目")
 
 
 def resolve_video(ident, uid, origin):

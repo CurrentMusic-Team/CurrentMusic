@@ -18,6 +18,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 import cm_db
 import cm_kugou
+import cm_track_match
 
 
 OPERATIONS = (
@@ -738,88 +739,31 @@ def resolve(data, uid, origin):
 
 
 def _normalize_match_title(text):
-    value = unicodedata.normalize('NFKC', str(text or '')).lower()
-    value = BRACKET_SEGMENT.sub(' ', value)
-    parts = []
-    for ch in value:
-        parts.append(ch if ch.isalnum() else ' ')
-    return ' '.join(''.join(parts).split())
+    return cm_track_match.normalize_title(text)
 
 
 def _compact_match_text(text):
-    value = unicodedata.normalize('NFKC', str(text or '')).lower()
-    return ''.join(ch for ch in value if ch.isalnum())
+    return cm_track_match.compact_text(text)
 
 
 def _match_pollution_tags(text):
-    value = unicodedata.normalize('NFKC', str(text or ''))
-    tags = {re.sub(r'\s+', ' ', hit.lower()) for hit in ASCII_POLLUTION.findall(value)}
-    tags.update(CJK_POLLUTION.findall(value))
-    return tags
+    return cm_track_match.pollution_tags(text)
 
 
 def _text_overlap_score(left, right):
-    a = _compact_match_text(left)
-    b = _compact_match_text(right)
-    if not a or not b:
-        return 0.0
-    if a == b:
-        return 1.0
-    if a in b or b in a:
-        return 0.85
-    chars_a, chars_b = set(a), set(b)
-    return len(chars_a & chars_b) / max(len(chars_a), len(chars_b))
+    return cm_track_match.text_overlap_score(left, right)
 
 
 def _primary_artist_name(artists):
-    return ARTIST_SPLIT.split(str(artists or ''), 1)[0].strip()
+    return cm_track_match.primary_artist_name(artists)
 
 
 def _build_match_query(title, artist=''):
-    clean_title = _normalize_match_title(title) or str(title or '').strip()
-    primary_artist = _primary_artist_name(artist)
-    return ' '.join(part for part in (clean_title, primary_artist) if part)[:120].strip()
+    return cm_track_match.build_match_query(title, artist)
 
 
 def _pick_match(items, title, artist='', duration_ms=0):
-    if not isinstance(items, list) or not items or not str(title or '').strip():
-        return None
-    orig_tags = _match_pollution_tags(title)
-    orig_title = _normalize_match_title(title) or str(title).strip()
-    orig_artist = _primary_artist_name(artist)
-    expected_ms = duration_ms if type(duration_ms) is int and duration_ms > 0 else 0
-    max_diff = max(5000, min(12000, expected_ms * 0.04)) if expected_ms > 0 else float('inf')
-
-    best = None
-    best_score = -1.0
-    for rank, cand in enumerate(items[:10]):
-        if not isinstance(cand, dict):
-            continue
-        ident = str(cand.get('id') or '')
-        if not VIDEO_ID.fullmatch(ident):
-            continue
-        cand_name = str(cand.get('name') or '')
-        cand_tags = _match_pollution_tags(cand_name)
-        if any(tag not in orig_tags for tag in cand_tags):
-            continue
-        cand_ms = cand.get('durationMs') if type(cand.get('durationMs')) is int and cand.get('durationMs') > 0 else 0
-        diff = abs(cand_ms - expected_ms) if (expected_ms > 0 and cand_ms > 0) else 0
-        if expected_ms > 0 and cand_ms > 0 and diff > max_diff:
-            continue
-
-        title_overlap = _text_overlap_score(orig_title, _normalize_match_title(cand_name) or cand_name)
-        artist_overlap = _text_overlap_score(orig_artist, cand.get('artists') or '') if orig_artist else 0.0
-        strict_top = rank < 2 and expected_ms > 0 and cand_ms > 0 and diff <= 5000
-        if title_overlap < 0.2 and not strict_top:
-            continue
-
-        score = title_overlap * 55.0 + artist_overlap * 25.0 + max(0, 3 - rank) * 4.0
-        if expected_ms > 0 and cand_ms > 0:
-            score += max(0.0, 1.0 - diff / max_diff) * 20.0
-        if score > best_score:
-            best_score = score
-            best = cand
-    return best
+    return cm_track_match.pick_match(items, title, artist, duration_ms, id_pattern=VIDEO_ID)
 
 
 def resolve_match(title, artist='', duration_ms=0, quality='auto', fmt='auto', *, uid=0, origin=''):

@@ -113,6 +113,7 @@ export async function resolveServerAudio(
     artist = '',
     durationMs = 0,
     format = 'auto',
+    match = '',
   } = {},
 ) {
   const source = importedServerAudio();
@@ -129,6 +130,11 @@ export async function resolveServerAudio(
     query.set('level', level || 'auto');
     if (format && format !== 'auto') query.set('format', format);
   } else if (platform === 'kugou') {
+    if (!id && title) {
+      query.set('title', String(title));
+      if (artist) query.set('artist', String(artist));
+      if (Number(durationMs) > 0) query.set('durationMs', String(Math.round(Number(durationMs))));
+    }
     const validKugou = ['auto', 'standard', 'exhigh', 'lossless'].includes(level) ? level : 'auto';
     query.set('level', validKugou);
   } else {
@@ -136,6 +142,8 @@ export async function resolveServerAudio(
     if (refresh) query.set('refresh', '1');
     if (supportsDolby) query.set('supportsDolby', '1');
     if (level === 'auto' && !supportsVivid) query.set('supportsVivid', '0');
+    if (match !== undefined && match !== '') query.set('match', String(match));
+    if (format && format !== 'auto') query.set('format', format);
   }
   const result = await sourceRequest(identifyServer(), '/audio-sources/' + source.id + '/resolve?' + query);
   if (typeof result?.url !== 'string') throw new Error('服务器音源未提供可用地址');

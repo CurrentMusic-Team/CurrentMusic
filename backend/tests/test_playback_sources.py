@@ -332,3 +332,93 @@ class PlaybackSourceTests(unittest.TestCase):
             status, body = self.call('GET', '/songs/status?ids=1901371647,186016')
         self.assertEqual(status, 200)
         self.assertEqual(body['playCounts'], {'1901371647': 2, '186016': 0})
+
+    def test_official_fallback_order_kugou_then_ytmusic_then_match_without_shared_cache(self):
+        uid = cm_db.create_user('order-fixture', 'fixture-password', 'Order Fixture')
+        user = cm_db.get_user(uid)
+        origin = 'https://music.example.test'
+        kg_result = {
+            'url': origin + '/cm/kugou/media/' + 'a' * 32,
+            'provider': 'kugou',
+            'id': 'a' * 32 + '-123',
+            'quality': 'lossless',
+            'format': 'flac',
+            'bitrate': 960000,
+            'durationMs': 226000,
+            'expiresIn': 480,
+            'sourceTitle': '对不起',
+            'expectedDurationMs': 226000,
+        }
+        yt_result = {
+            'url': origin + '/cm/ytmusic/media/' + 'b' * 32,
+            'provider': 'ytmusic',
+            'id': 'E3i72mHlhOM',
+            'quality': 'high',
+            'format': 'webm',
+            'codec': 'opus',
+            'bitrate': 140000,
+            'durationMs': 226000,
+            'expiresIn': 300,
+            'sourceTitle': '對不起',
+            'expectedDurationMs': 226000,
+        }
+        with mock.patch.object(cm_server, '_resolve_official_play_url', side_effect=cm_ncm.NcmError('no URL')), \
+             mock.patch.object(cm_server, '_ncm_track_metadata', return_value=('对不起', '周杰伦', 226000)), \
+             mock.patch.object(cm_server.cm_kugou, 'playback_enabled', return_value=True), \
+             mock.patch.object(cm_server.cm_kugou, 'authorized_user', return_value=True), \
+             mock.patch.object(cm_server.cm_ytmusic, 'playback_enabled', return_value=True), \
+             mock.patch.object(cm_server.cm_ytmusic, 'authorized', return_value=True), \
+             mock.patch.object(cm_server.cm_kugou, 'resolve_match', return_value=kg_result) as kg_match, \
+             mock.patch.object(cm_server.cm_ytmusic, 'resolve_match', return_value=yt_result) as yt_match, \
+             mock.patch.object(cm_ncm, 'song_url_match', return_value=MATCHED) as ncm_match, \
+             mock.patch.object(cm_db, 'cache_set') as cache_set:
+            # 1) KuGou succeeds first; YT Music and legacy matcher are skipped and ticket is not cached.
+            out = cm_server.resolve_play_url(186010, real_ip=IP_A, user=user, origin=origin)
+            self.assertEqual((out['provider'], out['matchSource'], out['level'], out['fallback']),
+                             ('kugou', 'kugou', 'matched', True))
+            kg_match.assert_called_once()
+            yt_match.assert_not_called()
+            ncm_match.assert_not_called()
+            cache_set.assert_not_called()
+
+            # 2) KuGou fails -> YT Music succeeds second; legacy matcher skipped and ticket is not cached.
+            kg_match.reset_mock()
+            kg_match.side_effect = cm_server.cm_kugou.Error(502, 'playback_match_failed', 'no match')
+            out = cm_server.resolve_play_url(186010, real_ip=IP_A, user=user, origin=origin)
+            self.assertEqual((out['provider'], out['matchSource'], out['level'], out['fallback']),
+                             ('ytmusic', 'ytmusic', 'matched', True))
+            kg_match.assert_called_once()
+            yt_match.assert_called_once()
+            ncm_match.assert_not_called()
+            cache_set.assert_not_called()
+
+            # 3) Both KuGou and YT Music fail -> falls through to Scheme A song_url_match safety net.
+            kg_match.reset_mock()
+            yt_match.reset_mock()
+            yt_match.side_effect = cm_server.cm_ytmusic.Error(502, 'playback_match_failed', 'no match')
+            out = cm_server.resolve_play_url(186010, real_ip=IP_A, user=user, origin=origin)
+            self.assertEqual(out['source'], 'netease-match')
+            kg_match.assert_called_once()
+            yt_match.assert_called_once()
+            ncm_match.assert_called_once()
+
+            # 4) Unauthorized for KuGou -> skips KuGou and tries YT Music directly.
+            kg_match.reset_mock()
+            yt_match.reset_mock()
+            yt_match.side_effect = None
+            yt_match.return_value = yt_result
+            with mock.patch.object(cm_server.cm_kugou, 'authorized_user', return_value=False):
+                out = cm_server.resolve_play_url(186010, real_ip=IP_A, user=user, origin=origin)
+            self.assertEqual(out['provider'], 'ytmusic')
+            kg_match.assert_not_called()
+            yt_match.assert_called_once()
+
+            # 5) match=0 and match=only never trigger KuGou or YT Music.
+            kg_match.reset_mock()
+            yt_match.reset_mock()
+            with self.assertRaises(cm_server.OfficialPlaybackError):
+                cm_server.resolve_play_url(186010, real_ip=IP_A, match_mode='none', user=user, origin=origin)
+            out = cm_server.resolve_play_url(186010, real_ip=IP_A, match_mode='only', refresh=True, user=user, origin=origin)
+            self.assertEqual(out['source'], 'netease-match')
+            kg_match.assert_not_called()
+            yt_match.assert_not_called()

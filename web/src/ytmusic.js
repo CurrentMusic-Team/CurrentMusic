@@ -101,20 +101,19 @@ export function buildYtmusicQuery(meta) {
   return [title, artist].filter(Boolean).join(' ').slice(0, 120).trim();
 }
 
-export function pickMatchingTrack(
+export function rankMatchingTracks(
   items,
   meta,
-  { getId = c => c?.id, getDuration = c => c?.durationMs, idPattern = VIDEO_ID } = {},
+  { getId = c => c?.id, getDuration = c => c?.durationMs, idPattern = VIDEO_ID, limit = 10 } = {},
 ) {
-  if (!Array.isArray(items) || !items.length || !meta?.name) return null;
+  if (!Array.isArray(items) || !items.length || !meta?.name) return [];
   const origTags = pollutionTags(meta.name);
   const origTitle = normalizeTitle(meta.name) || meta.name;
   const origArtist = primaryArtistName(meta.artists);
   const expectedMs = Number(meta.duration) || 0;
   const maxDiff = expectedMs > 0 ? Math.max(5000, Math.min(12000, expectedMs * 0.04)) : Infinity;
 
-  let best = null;
-  let bestScore = -1;
+  const scored = [];
   items.slice(0, 10).forEach((cand, rank) => {
     const ident = String(getId(cand) ?? '');
     if (!cand || !idPattern.test(ident)) return;
@@ -133,12 +132,14 @@ export function pickMatchingTrack(
 
     let score = titleOverlap * 55 + artistOverlap * 25 + Math.max(0, 3 - rank) * 4;
     if (expectedMs > 0 && candMs > 0) score += Math.max(0, 1 - diff / maxDiff) * 20;
-    if (score > bestScore) {
-      bestScore = score;
-      best = cand;
-    }
+    scored.push({ score, rank, cand });
   });
-  return best;
+  scored.sort((a, b) => (b.score - a.score) || (a.rank - b.rank));
+  return scored.slice(0, Math.max(1, limit)).map(entry => entry.cand);
+}
+
+export function pickMatchingTrack(items, meta, opts = {}) {
+  return rankMatchingTracks(items, meta, { ...opts, limit: 1 })[0] || null;
 }
 
 export function pickYtmusicCandidate(items, meta) {
