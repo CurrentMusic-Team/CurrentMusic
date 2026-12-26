@@ -19,7 +19,7 @@ import cm_feedback_media as media
 
 log = logging.getLogger("cm")
 REPOSITORY = "bileizhen/CurrentMusicX"
-ISSUE_TYPES = {"bug": ("[Bug]", "bug"), "feature": ("[Feature]", "enhancement")}
+ISSUE_TYPES = {"bug": ("[Bug]", "缺陷"), "feature": ("[Feature]", "功能请求")}
 BUG_CONFIRMATION = (
     "### 提交前确认\n\n"
     "- [ ] 我已搜索现有 Issue，并检查所附信息不包含密码、Cookie、Token 等敏感内容。"
@@ -302,24 +302,33 @@ def _template_issue(kind, title, fields, diagnostics_link=None):
 
 
 def _create_issue(token, issue):
-    payload = json.dumps(issue, ensure_ascii=False).encode()
-    with closing(http.client.HTTPSConnection("api.github.com", timeout=15)) as conn:
-        conn.request("POST", f"/repos/{REPOSITORY}/issues", body=payload, headers={
-            "Authorization": "Bearer " + token,
-            "Accept": "application/vnd.github+json",
-            "Content-Type": "application/json",
-            "User-Agent": "CurrentMusic-Feedback",
-            "X-GitHub-Api-Version": "2022-11-28",
-        })
-        response = conn.getresponse()
-        if response.status == 201:
-            number = json.load(response)["number"]
-            if type(number) is int and number > 0:
-                return "published", number
-        else:
+    # GitHub does not auto-create labels referenced by the Issues API. A missing
+    # repository label must not lose the user's feedback and its diagnostics.
+    attempts = [issue]
+    if issue.get("labels"):
+        attempts.append({key: value for key, value in issue.items() if key != "labels"})
+    for attempt in attempts:
+        payload = json.dumps(attempt, ensure_ascii=False).encode()
+        with closing(http.client.HTTPSConnection("api.github.com", timeout=15)) as conn:
+            conn.request("POST", f"/repos/{REPOSITORY}/issues", body=payload, headers={
+                "Authorization": "Bearer " + token,
+                "Accept": "application/vnd.github+json",
+                "Content-Type": "application/json",
+                "User-Agent": "CurrentMusic-Feedback",
+                "X-GitHub-Api-Version": "2022-11-28",
+            })
+            response = conn.getresponse()
+            if response.status == 201:
+                number = json.load(response)["number"]
+                if type(number) is int and number > 0:
+                    return "published", number
+                return "failed", None
             log.warning("反馈 Issue 创建返回 GitHub HTTP %d", response.status)
+            if response.status == 422 and attempt is not attempts[-1]:
+                continue
             if 400 <= response.status < 500 and response.status != 408:
                 return "failed", None
+            return "unconfirmed", None
     return "unconfirmed", None
 
 
