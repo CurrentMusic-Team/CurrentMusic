@@ -105,7 +105,7 @@ class TestFeedback(unittest.TestCase):
             feedback._run(self.UID, self.REQUEST, self.TEXT, "test-only")
         issue = github.call_args.args[1]
         self.assertEqual(issue["title"], "[Bug] 竖屏歌词布局错误")
-        self.assertEqual(issue["labels"], ["bug"])
+        self.assertEqual(issue["labels"], ["缺陷"])
         self.assertIn("### 应用版本\n\n1.2.5", issue["body"])
         self.assertIn("### 安装来源\n\n不清楚", issue["body"])
         self.assertIn("### 问题模块\n\n歌词", issue["body"])
@@ -119,11 +119,52 @@ class TestFeedback(unittest.TestCase):
             "proposal": "加入字号选择。\n### 问题模块",
         })
         self.assertEqual(issue["title"], "[Feature] 增加歌词字号选择")
-        self.assertEqual(issue["labels"], ["enhancement"])
+        self.assertEqual(issue["labels"], ["功能请求"])
         self.assertIn("### 问题模块\n\n其他", issue["body"])
         self.assertIn("### 需求与使用场景\n\n远离设备时难以看清歌词。", issue["body"])
         self.assertIn("### 替代方案与补充信息\n\n_No response_", issue["body"])
         self.assertEqual(issue["body"].count("### 问题模块"), 1)
+
+    def test_issue_creation_retries_without_labels_after_validation_failure(self):
+        requests = []
+
+        class FakeResponse:
+            def __init__(self, status, payload=b"{}"):
+                self.status = status
+                self.payload = payload
+
+            def read(self):
+                return self.payload
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+        class FakeConnection:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def request(self, method, path, body=None, headers=None):
+                requests.append(json.loads(body))
+
+            def getresponse(self):
+                if len(requests) == 1:
+                    return FakeResponse(422, b'{"message":"Validation Failed"}')
+                return FakeResponse(201, b'{"number":4242}')
+
+            def close(self):
+                pass
+
+        with mock.patch.object(feedback.http.client, "HTTPSConnection", FakeConnection):
+            state, number = feedback._create_issue("test-only", {
+                "title": "[Bug] 测试", "body": "反馈正文", "labels": ["缺陷"],
+            })
+
+        self.assertEqual((state, number), ("published", 4242))
+        self.assertEqual(requests[0]["labels"], ["缺陷"])
+        self.assertNotIn("labels", requests[1])
 
     def test_rejection_and_uncertain_publish(self):
         with mock.patch.object(feedback.threading, "Thread"):
@@ -226,7 +267,7 @@ class TestFeedbackDiagnostics(unittest.TestCase):
             issue = github.call_args.args[1]
         self.assertEqual(receipt["issueNumber"], 12)
         self.assertEqual(receipt["issueUrl"], "https://github.com/bileizhen/CurrentMusicX/issues/12")
-        self.assertEqual(issue["labels"], ["bug"])
+        self.assertEqual(issue["labels"], ["缺陷"])
         self.assertIn("### 复现步骤\n\n从横屏切回竖屏。", issue["body"])
         self.assertIn("### 截图与诊断信息\n\n[在 CurrentMusic 管理员面板下载诊断附件]", issue["body"])
         self.assertNotIn("harmless marker", issue["body"])
