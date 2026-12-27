@@ -34,6 +34,7 @@ _range = re.compile(r"bytes=(?:[0-9]{1,12}-[0-9]{0,12}|-[0-9]{1,12})")
 _content_range = re.compile(r"bytes (?:[0-9]{1,12}-[0-9]{1,12}/[0-9]{1,12}|\*/[0-9]{1,12})")
 
 QUALITIES = (
+    "dtsx",
     "master",
     "atmos2",
     "atmos",
@@ -46,6 +47,7 @@ QUALITIES = (
     "m4a",
 )
 UPSTREAM_TYPES = {
+    "dtsx": "dtsx",
     "master": "master",
     "atmos2": "atmos2",
     "atmos": "atmos",
@@ -58,6 +60,8 @@ UPSTREAM_TYPES = {
     "m4a": "m4a",
 }
 _NETEASE_LEVEL_MAP = {
+    "dtsx": "dtsx",
+    "qq_dts_x": "dtsx",
     "jymaster": "master",
     "jyeffect": "atmos2",
     "sky": "atmos",
@@ -70,12 +74,18 @@ _NETEASE_LEVEL_MAP = {
     "standard": "standard",
 }
 _formats = {
+    "dtsx": ("mp4", "audio/mp4"),
+    "dts": ("mp4", "audio/mp4"),
+    "dtse": ("mp4", "audio/mp4"),
+    "dtsh": ("mp4", "audio/mp4"),
+    "dtsl": ("mp4", "audio/mp4"),
     "flac": ("flac", "audio/flac"),
     "mp3": ("mp3", "audio/mpeg"),
     "aac": ("m4a", "audio/mp4"),
     "vorbis": ("ogg", "audio/ogg"),
     "opus": ("ogg", "audio/ogg"),
 }
+_DTS_CODECS = frozenset({"dtsx", "dts", "dtse", "dtsh", "dtsl"})
 _FLAC_TIERS = frozenset({"master", "atmos2", "atmos", "hires", "lossless"})
 _OGG_TIERS = frozenset({"ogg320", "ogg192"})
 _ticket_ttl = 480
@@ -300,14 +310,15 @@ def _probe(url):
             "-select_streams",
             "a:0",
             "-show_entries",
-            "stream=codec_name:format=duration,bit_rate,size",
+            "stream=codec_name,codec_tag_string:format=duration,bit_rate,size",
             "-of",
             "json",
             f"http://127.0.0.1:{port}/qqmusic/media/{token}",
         ]
         proc = subprocess.run(command, capture_output=True, check=True, timeout=8)
         result = json.loads(proc.stdout)
-        codec = str(result["streams"][0]["codec_name"]).lower()
+        stream_info = result["streams"][0]
+        codec = str(stream_info.get("codec_name") or stream_info.get("codec_tag_string") or "").lower()
         fmt = result["format"]
         duration = round(float(fmt["duration"]) * 1000) if fmt.get("duration") else 0
         bitrate = int(fmt.get("bit_rate") or 0)
@@ -337,13 +348,15 @@ def _verify_stream(url, expected_duration_ms=0, level=""):
         return None
     if level == "exhigh" and peek_type != "mp3":
         return None
+    if level == "dtsx" and peek_type != "m4a":
+        return None
     if level == "m4a" and peek_type != "m4a":
         return None
 
     probed = _probe(url)
     if probed is None:
         return {
-            "format": peek_type,
+            "format": "mp4" if level == "dtsx" else peek_type,
             "mime": peek_mime,
             "size": peek_size,
             "durationMs": 0,
@@ -354,13 +367,17 @@ def _verify_stream(url, expected_duration_ms=0, level=""):
         # Could not parse via loopback ffprobe (e.g. unit test / non-standard container):
         # rely on verified Range magic bytes.
         return {
-            "format": peek_type,
+            "format": "mp4" if level == "dtsx" else peek_type,
             "mime": peek_mime,
             "size": peek_size,
             "durationMs": 0,
             "bitrate": 0,
         }
     if codec not in _formats:
+        return None
+    if level == "dtsx" and codec not in _DTS_CODECS:
+        return None
+    if level == "m4a" and codec in _DTS_CODECS:
         return None
     if level in _FLAC_TIERS and codec != "flac":
         return None
@@ -408,7 +425,7 @@ def _fetch_upstream_url(songmid, upstream_type):
     return url if isinstance(url, str) else ""
 
 
-def resolve(songmid, quality, uid, origin, *, expected_duration_ms=0):
+def resolve(songmid, quality, uid, origin, *, expected_duration_ms=0, supports_dtsx=True):
     if not isinstance(songmid, str) or not cm_qq_catalog.ID.fullmatch(songmid):
         raise Error(400, "invalid_input", "QQ 歌曲 ID 格式错误")
     if quality not in ("auto", *QUALITIES):
@@ -418,7 +435,7 @@ def resolve(songmid, quality, uid, origin, *, expected_duration_ms=0):
         raise Error(503, "qq_unavailable", "QQ 音乐服务端取流未启用")
 
     if quality == "auto":
-        ladder = QUALITIES
+        ladder = QUALITIES if supports_dtsx else tuple(q for q in QUALITIES if q != "dtsx")
     elif quality == "standard":
         ladder = ("standard", "m4a")
     else:
@@ -445,7 +462,7 @@ def resolve(songmid, quality, uid, origin, *, expected_duration_ms=0):
     raise Error(403, "playback_unavailable", "QQ 音乐未返回可验证的完整音频")
 
 
-def resolve_match(title, artist="", duration_ms=0, quality="auto", *, uid=0, origin="", max_attempts=2):
+def resolve_match(title, artist="", duration_ms=0, quality="auto", *, uid=0, origin="", max_attempts=2, supports_dtsx=True):
     if not isinstance(title, str) or not 1 <= len(title.strip()) <= 200 or any(ord(c) < 32 for c in title):
         raise Error(400, "invalid_input", "需要有效的歌曲标题")
     if artist is not None and (not isinstance(artist, str) or len(artist) > 200 or any(ord(c) < 32 for c in artist)):
@@ -501,6 +518,7 @@ def resolve_match(title, artist="", duration_ms=0, quality="auto", *, uid=0, ori
                 uid,
                 origin,
                 expected_duration_ms=duration_ms or cand["durationMs"],
+                supports_dtsx=supports_dtsx,
             )
         except Error as exc:
             if exc.code in ("playback_unavailable", "not_found"):

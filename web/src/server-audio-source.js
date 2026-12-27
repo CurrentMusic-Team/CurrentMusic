@@ -137,7 +137,7 @@ export async function resolveServerAudio(
       if (Number(durationMs) > 0) query.set('durationMs', String(Math.round(Number(durationMs))));
     }
     const validQq = [
-      'auto', 'master', 'atmos2', 'atmos', 'hires', 'lossless',
+      'auto', 'dtsx', 'master', 'atmos2', 'atmos', 'hires', 'lossless',
       'ogg320', 'exhigh', 'ogg192', 'standard', 'm4a',
     ].includes(level) ? level : 'auto';
     query.set('level', validQq);

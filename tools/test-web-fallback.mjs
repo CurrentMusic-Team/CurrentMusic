@@ -174,11 +174,13 @@ async function testFallbackSequence() {
       }
       if (platform === 'qqmusic') {
         if (scenario.serverQqFail) return jsonResponse({ error: 'QQ 未匹配', code: 'playback_match_failed' }, 502);
+        const reqLevel = u.searchParams.get('level') || 'master';
+        const resolvedQuality = reqLevel === 'auto' ? (u.searchParams.get('supportsDtsX') === '0' ? 'master' : 'dtsx') : reqLevel;
         return jsonResponse({
           url: 'https://music.20110208.xyz/cm/qqmusic/media/' + 'q'.repeat(32),
-          level: u.searchParams.get('id') ? (u.searchParams.get('level') || 'master') : 'matched',
-          quality: 'master',
-          format: 'flac',
+          level: u.searchParams.get('id') ? resolvedQuality : 'matched',
+          quality: resolvedQuality,
+          format: resolvedQuality === 'dtsx' ? 'mp4' : 'flac',
           provider: 'qqmusic',
           sourceId: u.searchParams.get('id') || '004UgE7o1Gvsui',
           ...(u.searchParams.get('id') ? {} : { matchSource: 'qqmusic', sourceTitle: '对不起' }),
@@ -338,6 +340,17 @@ async function testFallbackSequence() {
   assert.equal(res.provider, 'qqmusic');
   assert.equal(res.quality, 'master');
   assert.ok(calls.some(c => c.includes('platform=qqmusic&id=001&level=master')));
+
+  calls.length = 0;
+  res = await resolveSongUrl(qqTrack, 'dtsx');
+  assert.equal(res.provider, 'qqmusic');
+  assert.equal(res.quality, 'dtsx');
+  assert.ok(calls.some(c => c.includes('platform=qqmusic&id=001&level=dtsx')));
+
+  calls.length = 0;
+  res = await resolveSongUrl(qqTrack, 'auto');
+  assert.equal(res.provider, 'qqmusic');
+  assert.ok(calls.some(c => c.includes('platform=qqmusic&id=001&level=auto&supportsDtsX=0')));
 
   // 11. QQ track WITH QQ session fails -> tries KuGou first before YT Music.
   saveQqSession('b'.repeat(64));

@@ -274,6 +274,11 @@ class AudioSourceTests(unittest.TestCase):
             self.assertEqual(body["sourceId"], "004UgE7o1Gvsui")
             self.assertNotIn("matchSource", body)
             self.assertEqual(qq_resolve.call_args.args[:2], ("004UgE7o1Gvsui", "master"))
+            self.assertTrue(qq_resolve.call_args.kwargs["supports_dtsx"])
+
+            status, _ = self.get(f"{RESOLVE}?platform=qqmusic&id=004UgE7o1Gvsui&level=auto&supportsDtsX=0", token)
+            self.assertEqual(status, 200)
+            self.assertFalse(qq_resolve.call_args.kwargs["supports_dtsx"])
 
         qq_matched = {
             **resolved,
@@ -292,3 +297,4 @@ class AudioSourceTests(unittest.TestCase):
             self.assertEqual(body["sourceTitle"], "Reply")
             self.assertEqual(body["expectedDurationMs"], 269000)
             qq_match.assert_called_once()
+            self.assertTrue(qq_match.call_args.kwargs["supports_dtsx"])

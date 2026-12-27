@@ -67,13 +67,15 @@ Cookie **完全由服务端注入**（客户端只需携带 CurrentMusic Bearer�
 | `title` | 匹配模式必填：歌曲名称（1–200 字符） |
 | `artist` | 匹配模式可选：歌手名称（最多 200 字符） |
 | `durationMs` | 匹配模式可选：期望时长（毫秒整数），用于剔除试听与时长偏差过大的版本 |
-| `level` / `quality` | 默认 `auto`；支持全部 10 档 SVIP/常规音质：`master`、`atmos2`、`atmos`、`hires`、`lossless`、`ogg320`、`exhigh`、`ogg192`、`standard`、`m4a` |
+| `level` / `quality` | 默认 `auto`；支持全部 11 档 SVIP/常规音质：`dtsx`、`master`、`atmos2`、`atmos`、`hires`、`lossless`、`ogg320`、`exhigh`、`ogg192`、`standard`、`m4a` |
+| `supportsDtsX` | 仅 `level=auto` 生效，默认 `1`；传 `0` 跳过 `dtsx` 并直接从 `master`（臻品母带 4.0）开始降级 |
 
 音质档位说明：
 
 | `level` / `quality` | 上游 `jsososo` `type` | 封装与编码 | 说明 |
 | --- | --- | --- | --- |
-| `auto` | 按序降级 | 自适应 | 依次尝试 `master → atmos2 → atmos → hires → lossless → ogg320 → exhigh → ogg192 → standard → m4a` |
+| `auto` | 按序降级 | 自适应 | 依次尝试 `dtsx → master → atmos2 → atmos → hires → lossless → ogg320 → exhigh → ogg192 → standard → m4a`（传 `supportsDtsX=0` 时跳过 `dtsx`） |
+| `dtsx` | `dtsx` | MP4 (`DT03` / `dtsx`) | DTS:X 5.1（SVIP，需设备支持 DTS:X 解码） |
 | `master` | `master` | FLAC (`AI00`) | 臻品母带（SVIP） |
 | `atmos2` | `atmos2` | FLAC (`Q001`) | 臻品音质 2.0（SVIP） |
 | `atmos` | `atmos` | FLAC (`Q000`) | 臻品全景声（SVIP） |

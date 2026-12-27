@@ -9,7 +9,8 @@ export const QQ_QUALITIES = [
   { key: 'lossless', label: '无损 FLAC' },
 ];
 export const QQ_SERVER_QUALITIES = [
-  { key: 'auto', label: '自动·最高', spec: 'SVIP 优先' },
+  { key: 'auto', label: '自动·最高', spec: 'DTS:X / SVIP 优先' },
+  { key: 'dtsx', label: 'DTS:X', spec: 'SVIP · 5.1' },
   { key: 'master', label: '臻品母带', spec: 'SVIP · FLAC' },
   { key: 'atmos2', label: '臻品音质 2.0', spec: 'SVIP · FLAC' },
   { key: 'atmos', label: '臻品全景声', spec: 'SVIP · FLAC' },
@@ -102,8 +103,23 @@ export function qqMediaUrl(value) {
   return url.href;
 }
 
+export function supportsDtsX() {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return false;
+  try {
+    const audio = document.createElement('audio');
+    return Boolean(
+      audio?.canPlayType &&
+      (audio.canPlayType('audio/mp4; codecs="dtsx"') || audio.canPlayType('audio/mp4; codecs="dtse"')),
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function mapNeteaseToQqQuality(level) {
   const map = {
+    dtsx: 'dtsx',
+    qq_dts_x: 'dtsx',
     jymaster: 'master',
     jyeffect: 'atmos2',
     sky: 'atmos',
@@ -147,6 +163,7 @@ export async function resolveQqServerSong(song, level, { signal } = {}) {
   if (!site.token) throw Object.assign(new Error('请先登录 CurrentMusic'), { status: 401, noAutoNext: true });
   const selected = ALL_QQ_QUALITY_KEYS.has(level) ? level : qqQuality();
   const query = new URLSearchParams({ platform: 'qqmusic', id: song.qq_mid, level: selected });
+  if (selected === 'auto' && !supportsDtsX()) query.set('supportsDtsX', '0');
   const response = await fetch(site.base + '/audio-sources/currentmusic-engine/resolve?' + query, {
     method: 'GET',
     headers: { Accept: 'application/json', Authorization: 'Bearer ' + site.token },
@@ -182,11 +199,13 @@ export async function resolveQqFallback(meta, { level = 'auto', timeoutMs = 9000
   if (!base || !token || !meta?.name) return null;
   const caps = await qqCapabilities();
   if (signal?.aborted || !caps?.catalog || !caps?.playback) return null;
+  const mappedLevel = mapNeteaseToQqQuality(level);
   const query = new URLSearchParams({
     platform: 'qqmusic',
     title: String(meta.name),
-    level: mapNeteaseToQqQuality(level),
+    level: mappedLevel,
   });
+  if (mappedLevel === 'auto' && !supportsDtsX()) query.set('supportsDtsX', '0');
   if (meta.artists) query.set('artist', String(meta.artists));
   if (Number(meta.duration) > 0) query.set('durationMs', String(Math.round(Number(meta.duration))));
   const linked = createQqLinkedController(signal, timeoutMs);

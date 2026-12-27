@@ -66,14 +66,16 @@ class _FakeUpstream(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.calls.append((self.path, dict(self.headers)))
-        if "type=hires" in self.path:
-            payload = {"result": 400, "errMsg": "no hires"}
+        if "type=hires" in self.path or ("id=nodtsx" in self.path and "type=dtsx" in self.path):
+            payload = {"result": 400, "errMsg": "unavailable tier"}
         elif "id=unauth" in self.path:
             payload = {"result": 301, "errMsg": "not logged in"}
         elif "id=preview" in self.path:
             payload = {"result": 100, "data": "http://aqqmusic.tc.qq.com/RS0200preview.mp3?vkey=secret&uin=123"}
         elif "id=badhost" in self.path:
             payload = {"result": 100, "data": "http://evil.example.com/F00000bad.flac?vkey=secret"}
+        elif "type=dtsx" in self.path:
+            payload = {"result": 100, "data": "http://aqqmusic.tc.qq.com/DT03000hz9HV03wQtM.mp4?vkey=secretvkey&uin=999999"}
         else:
             ext = "flac" if any(k in self.path for k in ("master", "atmos2", "atmos", "flac")) else "ogg" if "ogg" in self.path else "m4a" if "m4a" in self.path else "mp3"
             payload = {"result": 100, "data": f"http://aqqmusic.tc.qq.com/F000004UgE7o1Gvsui.{ext}?vkey=secretvkey&uin=999999"}
@@ -112,11 +114,12 @@ class QqPlaybackTests(unittest.TestCase):
             caps = cm_qq_playback.capabilities()
             self.assertTrue(caps["playback"])
             self.assertTrue(caps["serverCookie"])
+            self.assertIn("dtsx", caps["qualities"])
             self.assertIn("master", caps["qualities"])
             self.assertIn("atmos2", caps["qualities"])
             self.assertIn("ogg320", caps["qualities"])
 
-        for bad in ("https://127.0.0.1:3300", "http://example.com:3300", "http://127.0.0.1:3300/path", "http://u:p@127.0.0.1:3300"):
+        for bad in ("https://127.0.0.1:3300", "http://example.com:3300", "http://127.0.0.1:3300/path", "http://user:pass@127.0.0.1:3300"):
             with mock.patch.dict(os.environ, {"CM_QQ_PLAYBACK_BASE": bad, "CM_QQ_PLAYBACK": "1"}):
                 self.assertEqual(cm_qq_playback.base(), "")
                 self.assertFalse(cm_qq_playback.playback_enabled())
@@ -130,6 +133,8 @@ class QqPlaybackTests(unittest.TestCase):
         self.assertFalse(cm_qq_playback._cdn_url("http://user:pass@aqqmusic.tc.qq.com/F000abc.flac"))
 
     def test_netease_level_mapping(self):
+        self.assertEqual(cm_qq_playback.map_netease_level("dtsx"), "dtsx")
+        self.assertEqual(cm_qq_playback.map_netease_level("qq_dts_x"), "dtsx")
         self.assertEqual(cm_qq_playback.map_netease_level("jymaster"), "master")
         self.assertEqual(cm_qq_playback.map_netease_level("jyeffect"), "atmos2")
         self.assertEqual(cm_qq_playback.map_netease_level("sky"), "atmos")
@@ -160,9 +165,17 @@ class QqPlaybackTests(unittest.TestCase):
                 self.assertNotIn("cookie", lower)
                 self.assertNotIn("x-qq-session", lower)
 
-            # Auto ladder skips unavailable hires and selects master when available.
+            # Auto ladder prioritizes dtsx when supported, falls back to master when unavailable or skipped.
             out_auto = cm_qq_playback.resolve("004UgE7o1Gvsui", "auto", 42, "https://music.example.test")
-            self.assertEqual(out_auto["quality"], "master")
+            self.assertEqual(out_auto["quality"], "dtsx")
+
+            out_nodtsx = cm_qq_playback.resolve("nodtsx", "auto", 42, "https://music.example.test")
+            self.assertEqual(out_nodtsx["quality"], "master")
+
+            out_skip_dtsx = cm_qq_playback.resolve(
+                "004UgE7o1Gvsui", "auto", 42, "https://music.example.test", supports_dtsx=False
+            )
+            self.assertEqual(out_skip_dtsx["quality"], "master")
 
             # Strict missing tier fails with playback_unavailable.
             with self.assertRaises(cm_qq_playback.Error) as ctx:
@@ -244,6 +257,27 @@ class QqPlaybackTests(unittest.TestCase):
             with self.assertRaises(cm_qq_playback.Error) as ctx:
                 cm_qq_playback.stream(_DummyHandler(), token, lambda uid: uid == 99)
             self.assertEqual((ctx.exception.status, ctx.exception.code), (410, "qq_media_expired"))
+
+    def test_dtsx_probe_codec_tag_and_stream_verification(self):
+        fake_proc = mock.Mock()
+        fake_proc.stdout = json.dumps({
+            "streams": [{"codec_tag_string": "dtsx"}],
+            "format": {"duration": "107.136000", "bit_rate": "223847", "size": "3019066"},
+        }).encode()
+        with mock.patch("subprocess.run", return_value=fake_proc):
+            codec, duration, bitrate, size = cm_qq_playback._probe("http://aqqmusic.tc.qq.com/DT03abc.mp4")
+        self.assertEqual((codec, duration, bitrate, size), ("dtsx", 107136, 223847, 3019066))
+
+        with mock.patch.object(cm_qq_playback, "_range_peek", return_value=("m4a", "audio/mp4", 3019066)), \
+                mock.patch.object(cm_qq_playback, "_probe", return_value=("dtsx", 107136, 223847, 3019066)):
+            ok = cm_qq_playback._verify_stream("http://aqqmusic.tc.qq.com/DT03abc.mp4", level="dtsx")
+            self.assertEqual(ok, {"format": "mp4", "mime": "audio/mp4", "size": 3019066, "durationMs": 107136, "bitrate": 223847})
+            # m4a tier must reject DTS:X streams.
+            self.assertIsNone(cm_qq_playback._verify_stream("http://aqqmusic.tc.qq.com/DT03abc.mp4", level="m4a"))
+
+        with mock.patch.object(cm_qq_playback, "_range_peek", return_value=("m4a", "audio/mp4", 1278989)), \
+                mock.patch.object(cm_qq_playback, "_probe", return_value=("aac", 107207, 93815, 1278989)):
+            self.assertIsNone(cm_qq_playback._verify_stream("http://aqqmusic.tc.qq.com/C400abc.m4a", level="dtsx"))
 
 
 if __name__ == "__main__":

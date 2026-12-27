@@ -69,6 +69,7 @@ export function tierLabel(k) {
   if (k === 'qqmusic') return 'QQ 音乐';
   if (k === 'kugou') return '酷狗概念版';
   if (k === 'ytmusic') return 'YouTube Music';
+  if (k === 'dtsx') return 'DTS:X';
   if (k === 'master') return '臻品母带';
   if (k === 'atmos2') return '臻品音质 2.0';
   if (k === 'atmos') return '臻品全景声';
