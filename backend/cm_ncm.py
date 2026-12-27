@@ -24,7 +24,7 @@ DATA_DIR = os.environ.get("CM_DATA_DIR", os.path.join(ROOT, "data"))
 BASE = os.environ.get("CM_NCM_BASE", "http://127.0.0.1:3001")
 COOKIE_PATH = os.environ.get("CM_NCM_COOKIE", os.path.join(DATA_DIR, "ncm-cookie"))
 NCBL_DIR = os.environ.get("CM_NCM_NCBL_DIR", os.path.join(os.path.dirname(ROOT), "ncm-api"))
-LYRIC_CACHE_VERSION = "v19"
+LYRIC_CACHE_VERSION = "v20"
 
 _cookie_lock = threading.Lock()
 _cookie_cache = (0.0, "")
@@ -1012,19 +1012,150 @@ def _merge_aux_by_text(main_lines, base_lines, aux, tol=350):
     return out
 
 
-_TRANS_PLACEHOLDER_RE = re.compile(r"^[/／]{2,}$")
-_TRANS_COPYRIGHT_MARKERS = ("TME享有本翻译作品的著作权", "腾讯音乐享有本翻译作品的著作权")
-
-
 def _clean_translation_text(text):
-    value = str(text or "").strip()
-    if not value:
+    return cm_lddc.clean_translation_text(text)
+
+
+def _format_lrc_ts(ms):
+    ms = max(0, int(ms))
+    mm, rem = divmod(ms, 60000)
+    ss, frac = divmod(rem, 1000)
+    return f"[{mm:02d}:{ss:02d}.{frac:03d}]"
+
+
+def _build_aligned_lrc(pairs, *, offset_tag=""):
+    rows = [f"{_format_lrc_ts(t)}{str(text).strip()}" for t, text in pairs if str(text or "").strip()]
+    if not rows:
         return ""
-    if _TRANS_PLACEHOLDER_RE.fullmatch(re.sub(r"\s+", "", value)):
-        return ""
-    if any(marker in value for marker in _TRANS_COPYRIGHT_MARKERS):
-        return ""
-    return value
+    if offset_tag:
+        rows.insert(0, offset_tag)
+    return "\n".join(rows)
+
+
+def _raw_lyric_field(obj, key):
+    val = obj.get(key)
+    if isinstance(val, dict):
+        return val.get("lyric") or ""
+    return val if isinstance(val, str) else ""
+
+
+def _parse_yrc_only(s):
+    """Extract only YRC timed lines ([start,dur]...) matching CurrentMusicX LyricsParser.yrc()."""
+    out = []
+    for line in (s or "").splitlines():
+        line = line.strip()
+        m = _YRC_HEAD.match(line)
+        if not m:
+            continue
+        words = _parse_yrc_words(line[m.end():])
+        txt = "".join(w[1] for w in words)
+        if txt.strip():
+            out.append((int(m.group(1)), txt))
+    return sorted(out, key=lambda x: x[0])
+
+
+def adapt_raw_lyric_new(payload):
+    """Adapt raw /lyric/new responses so unmodified CurrentMusicX LyricsParser.kt
+    matches translations and romanizations by exact startTimeMs lookup."""
+    if not isinstance(payload, dict) or payload.get("code") not in (None, 200):
+        return payload
+    out = dict(payload)
+    yrc_raw = _raw_lyric_field(out, "yrc")
+    lrc_raw = _raw_lyric_field(out, "lrc")
+    ytlrc_aux = [(t, v) for t, x in _parse_lrc(_raw_lyric_field(out, "ytlrc")) if (v := _clean_translation_text(x))]
+    tlyric_aux = [(t, v) for t, x in _parse_lrc(_raw_lyric_field(out, "tlyric")) if (v := _clean_translation_text(x))]
+    yromalrc_aux = [(t, x.strip()) for t, x in _parse_lrc(_raw_lyric_field(out, "yromalrc")) if x.strip()]
+    romalrc_aux = [(t, x.strip()) for t, x in _parse_lrc(_raw_lyric_field(out, "romalrc")) if x.strip()]
+
+    def _set_lyric(field, text):
+        prev = out.get(field)
+        base = dict(prev) if isinstance(prev, dict) else {"version": 1}
+        base["lyric"] = text
+        out[field] = base
+
+    def _clear_if_nonempty(field):
+        prev = out.get(field)
+        if isinstance(prev, dict) and (prev.get("lyric") or "").strip():
+            _set_lyric(field, "")
+        elif isinstance(prev, str) and prev.strip():
+            out[field] = {"version": 1, "lyric": ""}
+
+    yrc_lines = _parse_yrc_only(yrc_raw)
+    if yrc_lines:
+        lrc_lines = [(t, x) for t, x in _parse_lrc(lrc_raw) if x.strip()] or None
+        if ytlrc_aux:
+            trans = _aux_for(yrc_lines, None, ytlrc_aux)
+            if tlyric_aux:
+                for idx, val in _aux_for(yrc_lines, lrc_lines, tlyric_aux).items():
+                    if not trans.get(idx) and val:
+                        trans[idx] = val
+        elif tlyric_aux:
+            trans = _aux_for(yrc_lines, lrc_lines, tlyric_aux)
+        else:
+            trans = {}
+        if not trans and tlyric_aux:
+            trans = _merge_aux(yrc_lines, tlyric_aux, tol=1200)
+        if trans:
+            _set_lyric("ytlrc", _build_aligned_lrc([(yrc_lines[i][0], v) for i, v in sorted(trans.items()) if v]))
+        else:
+            _clear_if_nonempty("ytlrc")
+
+        if yromalrc_aux:
+            roma = _aux_for(yrc_lines, None, yromalrc_aux)
+            if romalrc_aux:
+                for idx, val in _aux_for(yrc_lines, lrc_lines, romalrc_aux).items():
+                    if not roma.get(idx) and val:
+                        roma[idx] = val
+        elif romalrc_aux:
+            roma = _aux_for(yrc_lines, lrc_lines, romalrc_aux)
+        else:
+            roma = {}
+        if roma:
+            _set_lyric("yromalrc", _build_aligned_lrc([(yrc_lines[i][0], v) for i, v in sorted(roma.items()) if v]))
+        return out
+
+    lrc_lines = [(t, x) for t, x in _parse_lrc(lrc_raw) if x.strip()]
+    if not lrc_lines:
+        return out
+    offset_match = re.search(r"\[offset:([+-]?\d+)\]", lrc_raw, re.I)
+    offset_tag = offset_match.group(0) if offset_match else ""
+
+    if not tlyric_aux and not ytlrc_aux:
+        merged = cm_lddc.merge_bilingual([{"t": t, "txt": x, "trans": "", "roma": ""} for t, x in lrc_lines])
+        if any(r.get("trans") for r in merged):
+            _set_lyric("lrc", _build_aligned_lrc([(r["t"], r["txt"]) for r in merged], offset_tag=offset_tag))
+            _set_lyric("tlyric", _build_aligned_lrc([(r["t"], r["trans"]) for r in merged if r.get("trans")], offset_tag=offset_tag))
+            _clear_if_nonempty("ytlrc")
+            target_lines = [(r["t"], r["txt"]) for r in merged]
+        else:
+            target_lines = lrc_lines
+    else:
+        primary = tlyric_aux if tlyric_aux else ytlrc_aux
+        secondary = ytlrc_aux if tlyric_aux else []
+        trans = _aux_for(lrc_lines, None, primary)
+        if secondary:
+            for idx, val in _aux_for(lrc_lines, None, secondary).items():
+                if not trans.get(idx) and val:
+                    trans[idx] = val
+        if trans:
+            _set_lyric("tlyric", _build_aligned_lrc([(lrc_lines[i][0], v) for i, v in sorted(trans.items()) if v], offset_tag=offset_tag))
+            _clear_if_nonempty("ytlrc")
+        else:
+            _clear_if_nonempty("ytlrc")
+        target_lines = lrc_lines
+
+    if romalrc_aux or yromalrc_aux:
+        r_primary = romalrc_aux if romalrc_aux else yromalrc_aux
+        r_secondary = yromalrc_aux if romalrc_aux else []
+        roma = _aux_for(target_lines, None, r_primary)
+        if r_secondary:
+            for idx, val in _aux_for(target_lines, None, r_secondary).items():
+                if not roma.get(idx) and val:
+                    roma[idx] = val
+        if roma:
+            _set_lyric("romalrc", _build_aligned_lrc([(target_lines[i][0], v) for i, v in sorted(roma.items()) if v], offset_tag=offset_tag))
+            _clear_if_nonempty("yromalrc")
+    return out
 
 
 def _merge_window_aux(main_lines, aux, tol=350):
@@ -1131,8 +1262,8 @@ def lyric(ncm_id, *, auto=False, official_first=False):
     lrc_lines = [(t, x) for t, x, _ in lrc_parsed]
     if not lrc_lines or lrc_raw == raw:
         lrc_lines = None
-    tlyric_aux = _parse_lrc(((d or {}).get("tlyric") or {}).get("lyric") or "")
-    ytlrc_aux = _parse_lrc(((d or {}).get("ytlrc") or {}).get("lyric") or "")
+    tlyric_aux = [(t, v) for t, x in _parse_lrc(((d or {}).get("tlyric") or {}).get("lyric") or "") if (v := _clean_translation_text(x))]
+    ytlrc_aux = [(t, v) for t, x in _parse_lrc(((d or {}).get("ytlrc") or {}).get("lyric") or "") if (v := _clean_translation_text(x))]
     if yrc_raw and ytlrc_aux:
         trans = _aux_for(lines, None, ytlrc_aux)
         if tlyric_aux:

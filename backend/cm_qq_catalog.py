@@ -224,7 +224,7 @@ def _details(query, call, error):
 def _lyric(query, call, error):
     mid = _get_id(query, "id", error)
     lddc_on = cm_lddc.enabled()
-    cache_key = f"qqlyric:v2:{mid}"
+    cache_key = f"qqlyric:v3:{mid}"
     if lddc_on:
         try:
             cached = cm_db.cache_get(cache_key)

@@ -2304,7 +2304,10 @@ def _ncm_forward(handler, method, path, q, body):
         ck = cm_ncm_gateway.cache_key(upstream, params)
         hit = cm_db.cache_get(ck)
         if hit:
-            jresp(handler, 200, cm_ncm_registry.strip_identity(json.loads(hit)), cache_control=client_cache)
+            payload = cm_ncm_registry.strip_identity(json.loads(hit))
+            if upstream == "/lyric/new":
+                payload = cm_ncm.adapt_raw_lyric_new(payload)
+            jresp(handler, 200, payload, cache_control=client_cache)
             return True          # jresp 本身无返回值：必须显式回 True，
                                  # 否则 route() 会当"未登记"再补写一个 404 响应
 
@@ -2378,6 +2381,8 @@ def _ncm_forward(handler, method, path, q, body):
 
     if tier == cm_ncm_registry.T0:
         out = cm_ncm_registry.strip_identity(out)
+    if upstream == "/lyric/new":
+        out = cm_ncm.adapt_raw_lyric_new(out)
     # 媒体直链统一升 https（HTTPS 页面加载 http:// 音源 = 混合内容，被浏览器拦死）
     if cm_ncm_gateway.is_media_url_path(upstream):
         out = cm_ncm_gateway.https_upgrade(out)
@@ -6068,7 +6073,7 @@ def route(handler, method):
         ncm_id = int(q.get("id") or 0)
         auto = q.get("strategy") == "auto"
         official_first = q.get("strategy") == "official-first"
-        version = "official-first-v2" if official_first else "auto-v2" if auto else cm_ncm.LYRIC_CACHE_VERSION
+        version = "official-first-v3" if official_first else "auto-v3" if auto else cm_ncm.LYRIC_CACHE_VERSION
         key = f"lyric:{version}:{ncm_id}"
         cached = cm_db.cache_get(key)
         if cached:

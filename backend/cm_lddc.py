@@ -56,6 +56,22 @@ def _record(ok):
             _cb_open_until = time.time() + _CB_COOLDOWN
 
 
+_TRANS_PLACEHOLDER_RE = re.compile(r"^[/／]{2,}$")
+_TRANS_COPYRIGHT_MARKERS = ("TME享有本翻译作品的著作权", "腾讯音乐享有本翻译作品的著作权")
+
+
+def clean_translation_text(text):
+    """Strip translation placeholders (//, ／／) and TME copyright notices."""
+    value = str(text or "").strip()
+    if not value:
+        return ""
+    if _TRANS_PLACEHOLDER_RE.fullmatch(re.sub(r"\s+", "", value)):
+        return ""
+    if any(marker in value for marker in _TRANS_COPYRIGHT_MARKERS):
+        return ""
+    return value
+
+
 def _simplify(text):
     """用于跨源对齐的紧凑文本：忽略空白、大小写和常见标点。"""
     return re.sub(r"[\s\u3000·・.,，。!！?？:：;；'\"“”‘’()（）\[\]【】<>《》/\\\-—_~～]+",
@@ -188,7 +204,7 @@ def _validate_normalized(payload, meta, allow_line=False):
         line = {
             "t": t,
             "txt": txt.strip(),
-            "trans": raw.get("trans") if isinstance(raw.get("trans"), str) else "",
+            "trans": clean_translation_text(raw.get("trans")) if isinstance(raw.get("trans"), str) else "",
             "roma": raw.get("roma") if isinstance(raw.get("roma"), str) else "",
         }
         words = []
@@ -295,7 +311,7 @@ def normalize_provider_lyrics(payload, meta, allow_line=False):
         line = {
             "t": item["start"],
             "txt": item["txt"],
-            "trans": trans[i],
+            "trans": clean_translation_text(trans[i]),
             "roma": roma[i],
         }
         if len(words) >= 1:
@@ -549,6 +565,7 @@ def finalize_lines(lines):
         if int(out[i].get("t") or 0) <= int(out[i - 1].get("t") or 0):
             out[i]["t"] = int(out[i - 1]["t"]) + 1
     for i, line in enumerate(out):
+        line["trans"] = clean_translation_text(line.get("trans"))
         line_end = out[i + 1]["t"] if i + 1 < len(out) else (int(line["t"]) + 8000)
         clean = _sanitize_words(line)
         if clean is None:
@@ -633,9 +650,11 @@ def merge_with_base(base, external):
         if isinstance(line.get("w"), list):
             line["w"] = [list(x) for x in line["w"] if isinstance(x, (list, tuple)) and len(x) >= 2]
         b = pick(line)
+        line["trans"] = clean_translation_text(line.get("trans"))
         if b:
-            if not line.get("trans") and b.get("trans"):
-                line["trans"] = b["trans"]
+            b_trans = clean_translation_text(b.get("trans"))
+            if not line["trans"] and b_trans:
+                line["trans"] = b_trans
             if not line.get("roma") and b.get("roma"):
                 line["roma"] = b["roma"]
             if (not line.get("w") and b.get("w") and b.get("wSynth")

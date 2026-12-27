@@ -259,5 +259,120 @@ class TestMatchVerified(unittest.TestCase):
         self.assertFalse(any(row.get("wSynth") for row in res["lines"]))
 
 
+class TestTranslationPlaceholderAndRawAdapt(unittest.TestCase):
+    def test_clean_translation_and_finalize_strip_placeholders_and_copyright(self):
+        self.assertEqual(cm_lddc.clean_translation_text("//"), "")
+        self.assertEqual(cm_lddc.clean_translation_text(" / / "), "")
+        self.assertEqual(cm_lddc.clean_translation_text("／／"), "")
+        self.assertEqual(cm_lddc.clean_translation_text("TME享有本翻译作品的著作权"), "")
+        self.assertEqual(cm_lddc.clean_translation_text("  你好世界  "), "你好世界")
+
+        lines = [
+            L(1000, "Hello", [[1000, "Hello"]], trans="//"),
+            L(2000, "World", [[2000, "World"]], trans="／／"),
+            L(3000, "Song", [[3000, "Song"]], trans="腾讯音乐享有本翻译作品的著作权"),
+            L(4000, "Line", [[4000, "Line"]], trans="真实翻译"),
+        ]
+        out = cm_lddc.finalize_lines(lines)
+        self.assertEqual([r["trans"] for r in out], ["", "", "", "真实翻译"])
+
+    def test_merge_with_base_replaces_slash_placeholder_with_real_translation(self):
+        base = {"lines": [
+            L(1000, "Hello", trans="你好"),
+            L(2000, "World", trans="世界"),
+        ]}
+        external = {"source": "lddc:qm", "wordLevel": True, "lines": [
+            L(1000, "Hello", [[1000, "Hello"]], trans="//"),
+            L(2000, "World", [[2000, "World"]], trans="世界（QQ）"),
+        ]}
+        merged = cm_lddc.merge_with_base(base, external)
+        self.assertIsNotNone(merged)
+        self.assertEqual([r["trans"] for r in merged["lines"]], ["你好", "世界（QQ）"])
+
+    def test_ncm_lyric_ignores_placeholder_ytlrc_and_gap_fills_from_tlyric(self):
+        import cm_ncm
+        fake = {
+            "yrc": {"lyric": "[1000,800](1000,400,0)Hel(1400,400,0)lo\n[3000,800](3000,400,0)Wor(3400,400,0)ld"},
+            "lrc": {"lyric": "[00:00.500]Hello\n[00:02.500]World"},
+            "ytlrc": {"lyric": "[00:01.000]//\n[00:03.000]世界"},
+            "tlyric": {"lyric": "[00:00.500]你好\n[00:02.500]世界"},
+        }
+        with mock.patch.object(cm_ncm, "call", return_value=fake):
+            res = cm_ncm.lyric(99999, auto=False, official_first=True)
+        self.assertEqual([r["trans"] for r in res["lines"]], ["你好", "世界"])
+
+    def test_adapt_raw_lyric_new_yrc_with_drifted_tlyric(self):
+        import cm_ncm
+        raw = {
+            "code": 200,
+            "yrc": {"lyric": "[1234,900](1234,450,0)Hel(1684,450,0)lo\n[4567,900](4567,450,0)Wor(5017,450,0)ld"},
+            "lrc": {"lyric": "[00:00.300]Hello\n[00:03.600]World"},
+            "tlyric": {"lyric": "[00:00.300]你好\n[00:03.600]世界"},
+            "ytlrc": {"lyric": ""},
+        }
+        adapted = cm_ncm.adapt_raw_lyric_new(raw)
+        # Verify exact timestamp match as CurrentMusicX LyricsParser.kt does
+        self.assertEqual(
+            adapted["ytlrc"]["lyric"],
+            "[00:01.234]你好\n[00:04.567]世界",
+        )
+        # Original dict must not be mutated
+        self.assertEqual(raw["ytlrc"]["lyric"], "")
+        # Idempotent
+        self.assertEqual(cm_ncm.adapt_raw_lyric_new(adapted), adapted)
+
+    def test_adapt_raw_lyric_new_yrc_cleans_placeholder_ytlrc_and_gap_fills(self):
+        import cm_ncm
+        raw = {
+            "code": 200,
+            "yrc": {"lyric": "[1000,800](1000,400,0)Hel(1400,400,0)lo\n[3000,800](3000,400,0)Wor(3400,400,0)ld"},
+            "lrc": {"lyric": "[00:00.500]Hello\n[00:02.500]World"},
+            "ytlrc": {"lyric": "[00:01.000]//\n[00:03.000]世界"},
+            "tlyric": {"lyric": "[00:00.500]你好\n[00:02.500]世界"},
+        }
+        adapted = cm_ncm.adapt_raw_lyric_new(raw)
+        self.assertEqual(adapted["ytlrc"]["lyric"], "[00:01.000]你好\n[00:03.000]世界")
+        self.assertEqual(cm_ncm.adapt_raw_lyric_new(adapted), adapted)
+
+    def test_adapt_raw_lyric_new_bilingual_lrc_split_exact_match(self):
+        import cm_ncm
+        raw = {
+            "code": 200,
+            "lrc": {"lyric": (
+                "[00:22.120]动漫《斩神之凡尘神域》片尾曲全蒙语版\n"
+                "[00:27.700]ᠴᠢ ᠪᠣᠯ\n"
+                "[00:28.140]你本是\n"
+                "[00:29.050]ᠮᠢᠨᠦ ᠰᠠᠳᠦᠭᠰᠡᠨ\n"
+                "[00:29.460]我所理想的\n"
+                "[00:30.760]ᠢᠷᠡᠭᠡᠳᠦᠢ ᠎ᠳᠦ\n"
+                "[00:31.220]未来中的\n"
+                "[00:32.850]ᠣᠷᠤᠯᠴᠠᠬᠤ ᠶᠣᠰᠣᠲᠤ ᠬᠦᠮᠦᠨ\n"
+                "[00:33.200]不可或缺的人"
+            )},
+            "tlyric": {"lyric": ""},
+        }
+        adapted = cm_ncm.adapt_raw_lyric_new(raw)
+        lrc_map = dict(cm_ncm._parse_lrc(adapted["lrc"]["lyric"]))
+        tly_map = dict(cm_ncm._parse_lrc(adapted["tlyric"]["lyric"]))
+        self.assertEqual(len(tly_map), 4)
+        for ts, text in tly_map.items():
+            self.assertIn(ts, lrc_map)
+        self.assertEqual(tly_map[27700], "你本是")
+        self.assertEqual(cm_ncm.adapt_raw_lyric_new(adapted), adapted)
+
+    def test_adapt_raw_lyric_new_lrc_drifted_tlyric_preserves_offset(self):
+        import cm_ncm
+        raw = {
+            "code": 200,
+            "lrc": {"lyric": "[offset:150]\n[00:10.000]Hello\n[00:15.200]World"},
+            "tlyric": {"lyric": "[00:10.120]你好\n[00:15.380]世界"},
+            "ytlrc": {"lyric": "[00:10.120]//"},
+        }
+        adapted = cm_ncm.adapt_raw_lyric_new(raw)
+        self.assertEqual(adapted["ytlrc"]["lyric"], "")
+        self.assertEqual(adapted["tlyric"]["lyric"], "[offset:150]\n[00:10.000]你好\n[00:15.200]世界")
+        self.assertEqual(cm_ncm.adapt_raw_lyric_new(adapted), adapted)
+
+
 if __name__ == "__main__":
     unittest.main()
