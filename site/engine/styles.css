@@ -166,6 +166,7 @@ p, h1, h2, dl, dd, ul, figure { margin: 0; }
 .request a { font-size: .85rem; }
 .request a:focus-visible { outline-color: #b8e2ca; }
 .self-host { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 22px; }
+.self-host .actions { margin-top: 0; }
 .self-host p { max-width: 46rem; }
 
 .site-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; border-top: 1px solid var(--line); padding-block: 27px; font-size: .85rem; }
