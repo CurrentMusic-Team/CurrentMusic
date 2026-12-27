@@ -425,7 +425,7 @@ def _fetch_upstream_url(songmid, upstream_type):
     return url if isinstance(url, str) else ""
 
 
-def resolve(songmid, quality, uid, origin, *, expected_duration_ms=0, supports_dtsx=True):
+def resolve(songmid, quality, uid, origin, *, expected_duration_ms=0, supports_dtsx=False):
     if not isinstance(songmid, str) or not cm_qq_catalog.ID.fullmatch(songmid):
         raise Error(400, "invalid_input", "QQ 歌曲 ID 格式错误")
     if quality not in ("auto", *QUALITIES):
@@ -462,7 +462,7 @@ def resolve(songmid, quality, uid, origin, *, expected_duration_ms=0, supports_d
     raise Error(403, "playback_unavailable", "QQ 音乐未返回可验证的完整音频")
 
 
-def resolve_match(title, artist="", duration_ms=0, quality="auto", *, uid=0, origin="", max_attempts=2, supports_dtsx=True):
+def resolve_match(title, artist="", duration_ms=0, quality="auto", *, uid=0, origin="", max_attempts=2, supports_dtsx=False):
     if not isinstance(title, str) or not 1 <= len(title.strip()) <= 200 or any(ord(c) < 32 for c in title):
         raise Error(400, "invalid_input", "需要有效的歌曲标题")
     if artist is not None and (not isinstance(artist, str) or len(artist) > 200 or any(ord(c) < 32 for c in artist)):

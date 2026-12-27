@@ -165,17 +165,20 @@ class QqPlaybackTests(unittest.TestCase):
                 self.assertNotIn("cookie", lower)
                 self.assertNotIn("x-qq-session", lower)
 
-            # Auto ladder prioritizes dtsx when supported, falls back to master when unavailable or skipped.
+            # Auto ladder skips dtsx by default (supports_dtsx=False) and starts at master.
             out_auto = cm_qq_playback.resolve("004UgE7o1Gvsui", "auto", 42, "https://music.example.test")
-            self.assertEqual(out_auto["quality"], "dtsx")
+            self.assertEqual(out_auto["quality"], "master")
 
-            out_nodtsx = cm_qq_playback.resolve("nodtsx", "auto", 42, "https://music.example.test")
-            self.assertEqual(out_nodtsx["quality"], "master")
-
-            out_skip_dtsx = cm_qq_playback.resolve(
-                "004UgE7o1Gvsui", "auto", 42, "https://music.example.test", supports_dtsx=False
+            # When client declares supports_dtsx=True, auto tries dtsx first and falls back to master if absent.
+            out_dtsx_auto = cm_qq_playback.resolve(
+                "004UgE7o1Gvsui", "auto", 42, "https://music.example.test", supports_dtsx=True
             )
-            self.assertEqual(out_skip_dtsx["quality"], "master")
+            self.assertEqual(out_dtsx_auto["quality"], "dtsx")
+
+            out_nodtsx = cm_qq_playback.resolve(
+                "nodtsx", "auto", 42, "https://music.example.test", supports_dtsx=True
+            )
+            self.assertEqual(out_nodtsx["quality"], "master")
 
             # Strict missing tier fails with playback_unavailable.
             with self.assertRaises(cm_qq_playback.Error) as ctx:

@@ -1014,7 +1014,7 @@ def _fallback_stream_payload(result, provider, duration_ms, started, level):
 
 def resolve_play_url(ncm_id, level="auto", immerse=None, real_ip=None,
                      max_br=0, refresh=False, alts=False, want_host="", supports_dolby=False,
-                     cn_ip=False, *, supports_vivid=True, supports_dtsx=True, match_mode="auto",
+                     cn_ip=False, *, supports_vivid=True, supports_dtsx=False, match_mode="auto",
                      user=None, origin="", yt_format="auto"):
     """官方音源优先；失败后按酷狗概念版 → YouTube Music → 灰色曲目匹配顺位回退。
 
@@ -2561,7 +2561,7 @@ def respond_play_url(handler, q, *, cn_ip=False, uid=0, user=None):
             want_host=(q.get("host") or "").strip(),
             supports_dolby=supports_dolby,
             supports_vivid=_truthy(q.get("supportsVivid", "1")),
-            supports_dtsx=_truthy(q.get("supportsDtsX", "1")),
+            supports_dtsx=_truthy(q.get("supportsDtsX", "0")),
             cn_ip=cn_ip,
             match_mode=match_mode,
             user=user,
@@ -2958,7 +2958,7 @@ def route(handler, method):
                 except ValueError:
                     return jresp(handler, 400, {"code": "invalid_input", "error": "durationMs 必须是整数"})
             quality = (q.get("level") or q.get("quality") or "auto").strip().lower()
-            supports_dtsx = _truthy(q.get("supportsDtsX", "1"))
+            supports_dtsx = _truthy(q.get("supportsDtsX", "0"))
             if not ident and not title:
                 return jresp(handler, 400, {"code": "invalid_input", "error": "需要提供 QQ 音乐曲目 id 或曲目 title"})
             try:
@@ -3895,7 +3895,7 @@ def route(handler, method):
             ("POST", "/qqmusic/v1/{operation}", "按能力", "QQ 音乐曲库、发现、歌词、资料、评论、音频和 MV 取址、私人漫游与个人音乐库。每日推荐、播放与个人操作使用 CurrentMusic Bearer，写入传 confirm=true。"),
             ("GET|HEAD", "/qqmusic/media/{ticket}", "播放票据", "QQ 音乐服务端取流的短时 HTTPS 代理地址，支持 HEAD 和单段 Range，隐藏上游 vkey 与 Cookie。"),
             ("GET", "/audio-sources", "Bearer", "自研音源 v1 导入目录，返回音源名称和当前服务端已启用的平台（netease、qqmusic、kugou、ytmusic）。详见 /api-docs/reference/guide-audio-sources-api/"),
-            ("GET", "/audio-sources/currentmusic-engine/resolve", "Bearer", "已导入的流声引擎音源取链，按 platform（默认 netease，可选 qqmusic、kugou、ytmusic）分发；网易云接受 id/level/refresh/supportsDolby/supportsVivid/supportsDtsX/match/format，QQ 音乐、酷狗和 YT Music 均支持 id 直传或 title/artist/durationMs 跨平台匹配，QQ 音乐 auto 默认优先 DTS:X（supportsDtsX=0 可跳过并回落 master）。详见 /api-docs/reference/guide-audio-sources-api/"),
+            ("GET", "/audio-sources/currentmusic-engine/resolve", "Bearer", "已导入的流声引擎音源取链，按 platform（默认 netease，可选 qqmusic、kugou、ytmusic）分发；网易云接受 id/level/refresh/supportsDolby/supportsVivid/supportsDtsX/match/format，QQ 音乐、酷狗和 YT Music 均支持 id 直传或 title/artist/durationMs 跨平台匹配，QQ 音乐 auto 默认从 master 开始，客户端检测到设备支持 DTS:X 解码后传 supportsDtsX=1 可优先 DTS:X。详见 /api-docs/reference/guide-audio-sources-api/"),
             ("GET", "/badges/powered-by.svg", "公开", "流声引擎署名徽章，返回 SVG；lang 可选 zh-CN（默认）或 en。嵌入示例 /api-docs/reference/guide-engine-badge-api/"),
             ("GET", "/status/email/unsubscribe", "邮件链接", "打开服务状态邮件退订确认页，需退订链接中的 token"),
             ("POST", "/status/email/unsubscribe", "邮件链接", "确认退订服务状态邮件，表单字段 token，可重复提交"),

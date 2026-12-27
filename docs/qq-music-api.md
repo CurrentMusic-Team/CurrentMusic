@@ -66,7 +66,7 @@ curl 'https://music.20110208.xyz/cm/music-service/v1/playback.resolve' \
 
 ### 音质档位与自研音源回退
 
-服务端注入 Cookie 的取流模式支持全部 11 档 SVIP/常规音质及 `auto` 自动降级：`dtsx`、`master`、`atmos2`、`atmos`、`hires`、`lossless`、`ogg320`、`exhigh`、`ogg192`、`standard`、`m4a`。`auto` 默认优先尝试 `dtsx`（DTS:X 5.1），歌曲不支持或传 `supportsDtsX=0` 时回落 `master`（臻品母带 4.0）及后续档位。指定档位不可用时返回 `403 playback_unavailable`，未启用服务端取流时返回 `503 qq_unavailable`。
+服务端注入 Cookie 的取流模式支持全部 11 档 SVIP/常规音质及 `auto` 自动降级：`dtsx`、`master`、`atmos2`、`atmos`、`hires`、`lossless`、`ogg320`、`exhigh`、`ogg192`、`standard`、`m4a`。`auto` 默认从 `master`（臻品母带 4.0）开始降级；客户端检测到设备支持 DTS:X 解码后传 `supportsDtsX=1` 时优先尝试 `dtsx`（DTS:X 5.1），歌曲不支持时回落 `master`。指定档位不可用时返回 `403 playback_unavailable`，未启用服务端取流时返回 `503 qq_unavailable`。
 
 流声引擎的跨平台直连与匹配取链同样可通过 `GET /cm/audio-sources/currentmusic-engine/resolve?platform=qqmusic&...` 调用，支持 `id`（QQ `songmid`）直连和 `title`/`artist`/`durationMs` 跨平台匹配。详见[自研音源导入与取链](audio-sources-api.md#qq-音乐platformqqmusic)。
 

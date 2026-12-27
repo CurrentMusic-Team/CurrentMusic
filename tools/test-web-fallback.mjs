@@ -175,7 +175,7 @@ async function testFallbackSequence() {
       if (platform === 'qqmusic') {
         if (scenario.serverQqFail) return jsonResponse({ error: 'QQ 未匹配', code: 'playback_match_failed' }, 502);
         const reqLevel = u.searchParams.get('level') || 'master';
-        const resolvedQuality = reqLevel === 'auto' ? (u.searchParams.get('supportsDtsX') === '0' ? 'master' : 'dtsx') : reqLevel;
+        const resolvedQuality = reqLevel === 'auto' ? (u.searchParams.get('supportsDtsX') === '1' ? 'dtsx' : 'master') : reqLevel;
         return jsonResponse({
           url: 'https://music.20110208.xyz/cm/qqmusic/media/' + 'q'.repeat(32),
           level: u.searchParams.get('id') ? resolvedQuality : 'matched',
@@ -350,7 +350,8 @@ async function testFallbackSequence() {
   calls.length = 0;
   res = await resolveSongUrl(qqTrack, 'auto');
   assert.equal(res.provider, 'qqmusic');
-  assert.ok(calls.some(c => c.includes('platform=qqmusic&id=001&level=auto&supportsDtsX=0')));
+  assert.equal(res.quality, 'master');
+  assert.ok(calls.some(c => c.includes('platform=qqmusic&id=001&level=auto') && !c.includes('supportsDtsX=')));
 
   // 11. QQ track WITH QQ session fails -> tries KuGou first before YT Music.
   saveQqSession('b'.repeat(64));

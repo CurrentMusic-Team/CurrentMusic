@@ -163,7 +163,7 @@ export async function resolveQqServerSong(song, level, { signal } = {}) {
   if (!site.token) throw Object.assign(new Error('请先登录 CurrentMusic'), { status: 401, noAutoNext: true });
   const selected = ALL_QQ_QUALITY_KEYS.has(level) ? level : qqQuality();
   const query = new URLSearchParams({ platform: 'qqmusic', id: song.qq_mid, level: selected });
-  if (selected === 'auto' && !supportsDtsX()) query.set('supportsDtsX', '0');
+  if (selected === 'auto' && supportsDtsX()) query.set('supportsDtsX', '1');
   const response = await fetch(site.base + '/audio-sources/currentmusic-engine/resolve?' + query, {
     method: 'GET',
     headers: { Accept: 'application/json', Authorization: 'Bearer ' + site.token },
@@ -205,7 +205,7 @@ export async function resolveQqFallback(meta, { level = 'auto', timeoutMs = 9000
     title: String(meta.name),
     level: mappedLevel,
   });
-  if (mappedLevel === 'auto' && !supportsDtsX()) query.set('supportsDtsX', '0');
+  if (mappedLevel === 'auto' && supportsDtsX()) query.set('supportsDtsX', '1');
   if (meta.artists) query.set('artist', String(meta.artists));
   if (Number(meta.duration) > 0) query.set('durationMs', String(Math.round(Number(meta.duration))));
   const linked = createQqLinkedController(signal, timeoutMs);
