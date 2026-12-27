@@ -24,7 +24,7 @@ DATA_DIR = os.environ.get("CM_DATA_DIR", os.path.join(ROOT, "data"))
 BASE = os.environ.get("CM_NCM_BASE", "http://127.0.0.1:3001")
 COOKIE_PATH = os.environ.get("CM_NCM_COOKIE", os.path.join(DATA_DIR, "ncm-cookie"))
 NCBL_DIR = os.environ.get("CM_NCM_NCBL_DIR", os.path.join(os.path.dirname(ROOT), "ncm-api"))
-LYRIC_CACHE_VERSION = "v18"
+LYRIC_CACHE_VERSION = "v19"
 
 _cookie_lock = threading.Lock()
 _cookie_cache = (0.0, "")
@@ -1012,6 +1012,53 @@ def _merge_aux_by_text(main_lines, base_lines, aux, tol=350):
     return out
 
 
+_TRANS_PLACEHOLDER_RE = re.compile(r"^[/／]{2,}$")
+_TRANS_COPYRIGHT_MARKERS = ("TME享有本翻译作品的著作权", "腾讯音乐享有本翻译作品的著作权")
+
+
+def _clean_translation_text(text):
+    value = str(text or "").strip()
+    if not value:
+        return ""
+    if _TRANS_PLACEHOLDER_RE.fullmatch(re.sub(r"\s+", "", value)):
+        return ""
+    if any(marker in value for marker in _TRANS_COPYRIGHT_MARKERS):
+        return ""
+    return value
+
+
+def _merge_window_aux(main_lines, aux, tol=350):
+    """Merge auxiliary translation lines into main lines, filtering placeholders/copyright
+    and joining split-line translations falling inside [start - tol, next_start - tol)."""
+    if not main_lines or not aux:
+        return {}
+    cleaned = []
+    for t, text in sorted(aux, key=lambda x: x[0]):
+        val = _clean_translation_text(text)
+        if val:
+            cleaned.append((t, val))
+    if not cleaned:
+        return {}
+    out = {}
+    cursor = 0
+    total = len(cleaned)
+    for i, (start, _txt) in enumerate(main_lines):
+        nxt = main_lines[i + 1][0] if i + 1 < len(main_lines) else start + 5000
+        lo = start - tol
+        hi = nxt - tol if i + 1 < len(main_lines) else nxt + tol
+        while cursor < total and cleaned[cursor][0] < lo:
+            cursor += 1
+        parts = []
+        scan = cursor
+        while scan < total and cleaned[scan][0] < hi:
+            parts.append(cleaned[scan][1])
+            scan += 1
+        if parts:
+            out[i] = " ".join(parts)
+            cursor = scan
+    return out
+
+
 def _aux_for(main_lines, lrc_lines, aux, tol=350):
     """选**对得上的那一轨**做基准，再映射到渲染轨（main_lines）。"""
     if not aux:
@@ -1084,8 +1131,35 @@ def lyric(ncm_id, *, auto=False, official_first=False):
     lrc_lines = [(t, x) for t, x, _ in lrc_parsed]
     if not lrc_lines or lrc_raw == raw:
         lrc_lines = None
-    trans = _aux_for(lines, lrc_lines, _parse_lrc(((d or {}).get("tlyric") or {}).get("lyric") or ""))
-    roma = _aux_for(lines, lrc_lines, _parse_lrc(((d or {}).get("romalrc") or {}).get("lyric") or ""))
+    tlyric_aux = _parse_lrc(((d or {}).get("tlyric") or {}).get("lyric") or "")
+    ytlrc_aux = _parse_lrc(((d or {}).get("ytlrc") or {}).get("lyric") or "")
+    if yrc_raw and ytlrc_aux:
+        trans = _aux_for(lines, None, ytlrc_aux)
+        if tlyric_aux:
+            for idx, val in _aux_for(lines, lrc_lines, tlyric_aux).items():
+                if not trans.get(idx) and val:
+                    trans[idx] = val
+    else:
+        trans = _aux_for(lines, lrc_lines, tlyric_aux)
+        if ytlrc_aux:
+            for idx, val in _aux_for(lines, lrc_lines, ytlrc_aux).items():
+                if not trans.get(idx) and val:
+                    trans[idx] = val
+
+    romalrc_aux = _parse_lrc(((d or {}).get("romalrc") or {}).get("lyric") or "")
+    yromalrc_aux = _parse_lrc(((d or {}).get("yromalrc") or {}).get("lyric") or "")
+    if yrc_raw and yromalrc_aux:
+        roma = _aux_for(lines, None, yromalrc_aux)
+        if romalrc_aux:
+            for idx, val in _aux_for(lines, lrc_lines, romalrc_aux).items():
+                if not roma.get(idx) and val:
+                    roma[idx] = val
+    else:
+        roma = _aux_for(lines, lrc_lines, romalrc_aux)
+        if yromalrc_aux:
+            for idx, val in _aux_for(lines, lrc_lines, yromalrc_aux).items():
+                if not roma.get(idx) and val:
+                    roma[idx] = val
     out = []
     for idx, (t, x, words) in enumerate(parsed):
         item = {"t": t, "txt": x, "trans": trans.get(idx, ""), "roma": roma.get(idx, "")}

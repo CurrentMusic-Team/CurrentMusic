@@ -157,6 +157,31 @@ class TestBilingualMerge(unittest.TestCase):
                  L(9000, "爱意就像大雨落下"), L(12000, "怎么能让人不牵挂")]
         self.assertEqual(cm_lddc.merge_bilingual(lines), lines)
 
+    def test_merges_mongolian_and_japanese_bilingual_close_gaps(self):
+        lines = [
+            L(22120, "动漫《斩神之凡尘神域》片尾曲全蒙语版"),
+            L(27700, "ᠴᠢ ᠪᠣᠯ"), L(28140, "你本是"),
+            L(29050, "ᠮᠢᠨᠦ ᠰᠠᠳᠦᠭᠰᠡᠨ"), L(29460, "我所理想的"),
+            L(30760, "ᠢᠷᠡᠭᠡᠳᠦᠢ ᠎ᠳᠦ"), L(31220, "未来中的"),
+            L(32850, "ᠣᠷᠤᠯᠴᠠᠬᠤ ᠶᠣᠰᠣᠲᠤ ᠬᠦᠮᠦᠨ"), L(33200, "不可或缺的人"),
+        ]
+        out = cm_lddc.merge_bilingual(lines)
+        self.assertEqual(len(out), 5)
+        self.assertEqual(out[1]["txt"], "ᠴᠢ ᠪᠣᠯ")
+        self.assertEqual(out[1]["trans"], "你本是")
+        self.assertEqual(out[4]["trans"], "不可或缺的人")
+
+        jp = [
+            L(1000, "瞳映る 静かな世界"), L(1400, "静谧的世界映入眸中"),
+            L(4000, "優しい思い出"), L(4300, "温柔的回忆"),
+            L(7000, "さわれない"), L(7200, "无法触碰"),
+            L(10000, "君だけの彩"), L(10300, "只属于你的色彩"),
+        ]
+        jp_out = cm_lddc.merge_bilingual(jp)
+        self.assertEqual(len(jp_out), 4)
+        self.assertEqual(jp_out[0]["trans"], "静谧的世界映入眸中")
+        self.assertEqual(jp_out[3]["trans"], "只属于你的色彩")
+
 
 class TestMetadataLineVariants(unittest.TestCase):
     def test_no_space_hyphen_with_matching_artist(self):

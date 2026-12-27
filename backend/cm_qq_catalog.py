@@ -9,7 +9,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import cm_db
 import cm_lddc
-from cm_ncm import _aux_for, _parse_lrc, _synth_words
+from cm_ncm import _merge_window_aux, _parse_lrc, _synth_words
 
 log = logging.getLogger("cm.qqmusic")
 
@@ -224,7 +224,7 @@ def _details(query, call, error):
 def _lyric(query, call, error):
     mid = _get_id(query, "id", error)
     lddc_on = cm_lddc.enabled()
-    cache_key = f"qqlyric:v1:{mid}"
+    cache_key = f"qqlyric:v2:{mid}"
     if lddc_on:
         try:
             cached = cm_db.cache_get(cache_key)
@@ -241,7 +241,7 @@ def _lyric(query, call, error):
             translation = b64decode(translation, validate=True).decode("utf-8")
         except (binascii.Error, UnicodeError):
             translation = ""
-    trans = _aux_for(main, None, _parse_lrc(translation))
+    trans = _merge_window_aux(main, _parse_lrc(translation))
 
     base_lines = [{"t": start, "txt": text, "trans": trans.get(i, ""), "roma": ""}
                   for i, (start, text) in enumerate(main)]

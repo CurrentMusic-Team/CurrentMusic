@@ -399,6 +399,8 @@ def _sanitize_words(line):
 
 _HAN_RE = re.compile(r"[\u3400-\u9fff]")
 _LATIN_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ]")
+_KANA_HANGUL_RE = re.compile(r"[\u3040-\u30ff\uac00-\ud7af]")
+_OTHER_FOREIGN_RE = re.compile(r"[\u0400-\u04ff\u0600-\u06ff\u0e00-\u0e7f\u1800-\u18af]")
 _CREDIT_HINT = re.compile(
     r"^\s*(?:(?:作词|作詞|作曲|编曲|編曲|制作|製作|监制|監制|录音|錄音|混音|母带|母帶|"
     r"和声|和聲|和音|合声|配唱|出品|演唱|原唱|翻唱|歌词|歌詞|吉他|贝斯|貝斯|鼓|"
@@ -419,19 +421,21 @@ def has_word_timing(text, words):
 
 
 def _script_kind(text):
-    """粗分脚本：cjk / latin / mixed；只用于识别“原文+译文”双行，不做语言检测。"""
+    """粗分脚本：cjk / foreign；用于识别“原文+译文”双行，不做语言检测。"""
     t = (text or "").strip()
     if not t:
         return ""
+    if _KANA_HANGUL_RE.search(t):
+        return "foreign"
     han = len(_HAN_RE.findall(t))
-    latin = len(_LATIN_RE.findall(t))
-    letters = han + latin
+    foreign = len(_LATIN_RE.findall(t)) + len(_OTHER_FOREIGN_RE.findall(t))
+    letters = han + foreign
     if letters < 2:
         return ""
     if han >= 2 and han / letters >= 0.25:
         return "cjk"
-    if latin >= 2 and han == 0:
-        return "latin"
+    if foreign >= 2 and han == 0:
+        return "foreign"
     return ""
 
 
@@ -439,8 +443,8 @@ def _pair_translation(a, b):
     """a 是原文、b 是紧随其后的译文行时返回 True。
 
     只在 tlyric 为空、后端拿到的是双语 LRC 时使用。要求：
-      · 相邻行、时间差 1~15 秒（译文常滞后几秒，甚至跨过一小段伴奏）；
-      · 脚本相反（拉丁↔汉字），且不是制作名单；
+      · 相邻行、时间差 0~15 秒（兼容 440ms 的蒙/日/韩双语行，以及滞后译文）；
+      · 脚本相反（外语↔中文），且不是制作名单；
       · 两行都还没有 trans 字段。
     """
     if not isinstance(a, dict) or not isinstance(b, dict):
@@ -451,10 +455,10 @@ def _pair_translation(a, b):
     if not isinstance(ta, int) or not isinstance(tb, int):
         return False
     gap = tb - ta
-    if gap < 1000 or gap > 15000:
+    if gap < 0 or gap > 15000:
         return False
     ka, kb = _script_kind(a.get("txt")), _script_kind(b.get("txt"))
-    if {ka, kb} != {"cjk", "latin"}:
+    if ka != "foreign" or kb != "cjk":
         return False
     if _CREDIT_HINT.match((a.get("txt") or "").strip()) or _CREDIT_HINT.match((b.get("txt") or "").strip()):
         return False

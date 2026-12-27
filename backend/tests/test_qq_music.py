@@ -199,6 +199,34 @@ class QQMusicTests(unittest.TestCase):
         self.assertEqual(data["lines"][0]["trans"], "译文")
         self.assertTrue(data["lines"][0]["wSynth"])
 
+    def test_qq_window_translation_merges_splits_and_filters_noise(self):
+        import cm_ncm
+        main = [(27760, "瞳映る　静かな世界　なにを見てたんだろう"), (39150, "優しい思い出")]
+        aux = [
+            (0, "TME享有本翻译作品的著作权"),
+            (19490, "//"),
+            (27990, "静谧的世界映入眸中"),
+            (34060, "依然在不懈地凝望着什么呢"),
+            (39200, "温柔的回忆"),
+        ]
+        merged = cm_ncm._merge_window_aux(main, aux)
+        self.assertEqual(merged[0], "静谧的世界映入眸中 依然在不懈地凝望着什么呢")
+        self.assertEqual(merged[1], "温柔的回忆")
+
+    def test_ncm_lyric_uses_ytlrc_when_tlyric_missing(self):
+        import cm_lddc, cm_ncm
+        fake = {
+            "yrc": {"lyric": "[1000,2000](1000,500,0)Hello (1500,500,0)world"},
+            "lrc": {"lyric": "[00:01.00]Hello world"},
+            "tlyric": {"lyric": ""},
+            "ytlrc": {"lyric": "[00:01.00]你好世界"},
+        }
+        with patch.object(cm_ncm, "call", return_value=fake), \
+                patch.object(cm_lddc, "enabled", return_value=False):
+            out = cm_ncm.lyric(123456)
+        self.assertEqual(out["lines"][0]["txt"], "Hello world")
+        self.assertEqual(out["lines"][0]["trans"], "你好世界")
+
     def test_qq_lyric_upgrades_to_verbatim_when_lddc_matches(self):
         import cm_lddc
         ext = {
