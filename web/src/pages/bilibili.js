@@ -1,3 +1,4 @@
+import { auth } from '../api.js';
 import { bilibiliRequest, bilibiliSong, originalVideoUrl } from '../bilibili.js';
 import { mountMvPlayer } from '../mv.js';
 import { player } from '../player.js';
@@ -30,7 +31,7 @@ export function renderSearch(root) {
       tracks = tracks.concat((response.items || []).map(bilibiliSong).filter(Boolean));
       const songs = tracks;
       if (songs.length) {
-        await renderSongList(results, songs, { from, readOnly: true,
+        await renderSongList(results, songs, { from, readOnly: !auth.token, likeSource: 'local',
           onPlay: i => player.playSong(songs[i]), onQueue: i => player.enqueue(songs[i]),
           onMv: i => { location.hash = '#/bilibili/mv/' + songs[i].bilibili_id; } });
       } else {

@@ -29,11 +29,16 @@ def change_preferences(uid, body):
     return preferences(uid)
 
 
-def _target(uid, query, real_ip=None):
+def _target(uid, query, real_ip=None, allow_aggregate_default=False):
     provider = query.get('platform')
+    source = query.get('source')
+    if allow_aggregate_default and (source == 'aggregate' or (not provider and source != 'native')):
+        return None
+    if allow_aggregate_default and provider not in aggregate.PROVIDERS and source != 'native':
+        return None
     if provider not in aggregate.PROVIDERS:
         aggregate.fail(400, 'invalid_input', '需要有效的音乐平台')
-    source = query.get('source') or preferences(uid)['providers'][provider]['source']
+    source = source or preferences(uid)['providers'][provider]['source']
     if source not in ('aggregate', 'native'):
         aggregate.fail(400, 'invalid_input', '无效的歌单来源')
     return NativeLibrary(uid, provider, real_ip=real_ip) if source == 'native' else None
@@ -71,18 +76,46 @@ def dispatch(uid, action, query, body=None, playlist=None, headers=None, real_ip
     if action == 'import':
         return cm_playlist_import.import_playlist(uid, body, headers)
     if action == 'shared':
-        return aggregate.detail(uid, aggregate.integer_id(playlist), *_paging(query), shared=True)
+        return aggregate.detail(uid, aggregate.integer_id(playlist), *_paging(query), shared=True,
+                                provider_filter=query.get('provider'))
+    if action == 'favorites.sync':
+        return aggregate.sync_favorites_batch(
+            uid,
+            query.get('provider') or body.get('provider'),
+            body.get('tracks', []),
+            origin=body.get('origin') or 'direct',
+            mode=body.get('mode') or 'merge',
+        )
     if playlist is not None:
         source, ident = _playlist_id(playlist)
         if source == 'aggregate':
-            return (aggregate.detail(uid, ident, *_paging(query)) if action == 'detail'
-                    else aggregate.modify(uid, ident, action, body))
+            return (aggregate.detail(uid, ident, *_paging(query), provider_filter=query.get('provider'))
+                    if action == 'detail' else aggregate.modify(uid, ident, action, body))
         native = NativeLibrary(uid, source, real_ip=real_ip)
         if action != 'detail':
             return native.edit(ident, action, body)
         row, resource, _ = native.locate(ident)
         tracks, next_offset, _, _ = native.tracks(ident, row, *_paging(query))
         return {'resource': resource, 'tracks': tracks, 'nextOffset': next_offset}
+    if action == 'favorites':
+        native = _target(uid, query, real_ip=real_ip, allow_aggregate_default=True)
+        return (native.favorites(*_paging(query)) if native
+                else aggregate.list_favorites(uid, *_paging(query), provider_filter=query.get('provider')))
+    if action == 'favorites.status':
+        native = _target(uid, query, real_ip=real_ip, allow_aggregate_default=True)
+        tracks = aggregate.track_refs(body.get('tracks'), maximum=100)
+        return {'selected': native.selected(tracks) if native else aggregate.selected_favorites(uid, tracks)}
+    if action == 'favorites.set':
+        raw_track = body.get('track')
+        track = aggregate.track_ref(raw_track)
+        selected = aggregate.flag(body, 'selected')
+        origin = body.get('origin') or 'server'
+        native = _target(uid, query, real_ip=real_ip, allow_aggregate_default=True)
+        if native and track[0] in aggregate.PROVIDERS:
+            result = native.set_favorite(track, selected)
+            aggregate.sync_favorite_track(uid, track[0], track[1], selected, origin=origin, track_meta=raw_track)
+            return result
+        return aggregate.set_favorite(uid, track, selected, origin=origin, track_meta=raw_track)
     native = _target(uid, query, real_ip=real_ip)
     if action == 'list':
         offset, limit = _paging(query)
@@ -96,11 +129,3 @@ def dispatch(uid, action, query, body=None, playlist=None, headers=None, real_ip
         if native:
             return native.create(name, description)
         return aggregate.create(uid, name, description, aggregate.track_refs(body.get('tracks', []), allow_empty=True))
-    if action == 'favorites':
-        return (native.favorites(*_paging(query)) if native else aggregate.list_favorites(uid, *_paging(query)))
-    if action == 'favorites.status':
-        tracks = aggregate.track_refs(body.get('tracks'), maximum=100)
-        return {'selected': native.selected(tracks) if native else aggregate.selected_favorites(uid, tracks)}
-    track = aggregate.track_ref(body.get('track'))
-    selected = aggregate.flag(body, 'selected')
-    return native.set_favorite(track, selected) if native else aggregate.set_favorite(uid, track, selected)

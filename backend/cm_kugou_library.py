@@ -132,6 +132,8 @@ def favorite_set(uid, ident, selected):
             conn.execute("INSERT OR IGNORE INTO kugou_favorites(user_id, track_id) VALUES(?, ?)", (uid, ident))
         else:
             conn.execute("DELETE FROM kugou_favorites WHERE user_id=? AND track_id=?", (uid, ident))
+    import cm_aggregate
+    cm_aggregate.sync_favorite_track(uid, 'kugou', ident, selected, origin='server')
     return {"selected": selected}
 
 

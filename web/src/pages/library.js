@@ -25,14 +25,14 @@ export async function render(el, [kind] = []) {
     const sourceName = selection.source === 'native' ? platformLabels[platform] + ' App' : '流声聚合歌单';
     const result = await allLibraryItems('playlists', { platform, source: selection.source }).catch(error => error);
     if (!current() || token !== auth.token || base !== settings.base) return;
-    const cards = Array.isArray(result) ? result.filter(playlist => !playlist.liked).map(playlist => `
-      <a class="cm-plcard" href="${libraryLink(esc(playlist.id))}">
-        <div class="cm-plcover">${playlist.artwork ? `<img src="${esc(playlist.artwork)}" loading="lazy" alt="" onerror="this.remove()">` : ''}<span class="material-icons-outlined">queue_music</span></div>
+    const cards = Array.isArray(result) ? result.filter(playlist => !playlist.liked || playlist.isFavorites).map(playlist => `
+      <a class="cm-plcard" href="${playlist.isFavorites ? '#/library/favorites' : libraryLink(esc(playlist.id))}">
+        <div class="cm-plcover">${playlist.artwork ? `<img src="${esc(playlist.artwork)}" loading="lazy" alt="" onerror="this.remove()">` : ''}<span class="material-icons-outlined">${playlist.isFavorites ? 'favorite' : 'queue_music'}</span>${playlist.isFavorites ? '<span class="cm-ncmbadge">全平台</span>' : ''}</div>
         <div class="cm-plname">${esc(playlist.name)}</div><div class="cm-plsub">${playlist.trackCount} 首</div>
       </a>`).join('') : `<div class="cm-empty small">${esc(result.message)} <a href="#/user">管理绑定</a></div>`;
     el.innerHTML = `
       ${aggregate ? '' : `<div class="cm-quickrow cm-library-quick">
-        <a class="cm-quick" href="#/library/favorites"><span class="material-icons-outlined">favorite</span><b>我喜欢</b><i>${esc(sourceName)}</i></a>
+        <a class="cm-quick" href="#/library/favorites"><span class="material-icons-outlined">favorite</span><b>流声聚合歌单</b><i>全平台我喜欢自动聚合</i></a>
         <a class="cm-quick" href="#/library/aggregate"><span class="material-icons-outlined">library_music</span><b>流声歌单</b><i>跨平台聚合歌单</i></a>
       </div>`}
       <div class="cm-sec-head">

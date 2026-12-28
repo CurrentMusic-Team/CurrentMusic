@@ -350,6 +350,8 @@ def favorite_set(_provider, data, uid, _ip):
     if selected:
         save_tracks([ident])
     cm_db.set_favorite(uid, ident, selected)
+    import cm_aggregate
+    cm_aggregate.sync_favorite_track(uid, "netease", str(ident), selected, origin="server")
     return {"selected": selected}
 
 

@@ -222,7 +222,8 @@ class PlaylistImportTests(unittest.TestCase):
                 'id': 71, 'privacy': 0, 'trackCount': count, 'trackIds': [],
             }}):
                 self.assertEqual(self.api('POST', IMPORT_PATH, token, body)[1]['code'], code)
-        self.assertEqual(self.api('GET', 'playlists?platform=netease', token)[1]['items'], [])
+        non_fav = [row for row in self.api('GET', 'playlists?platform=netease', token)[1]['items'] if not row.get('isFavorites')]
+        self.assertEqual(non_fav, [])
 
         wait = Barrier(2)
         ncm = self.netease()

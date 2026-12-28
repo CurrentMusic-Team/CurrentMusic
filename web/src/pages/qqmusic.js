@@ -1,4 +1,5 @@
 import { auth, settings } from '../api.js';
+import { libraryCall, syncAggregateFavorites, trackPayload } from '../library-v2.js';
 import { mdui } from '../md.js';
 import { esc, toast, confirmDialog, fmtDur, skelList } from '../ui.js';
 import { player } from '../player.js';
@@ -156,6 +157,12 @@ export function render(el, [kind, id] = []) {
           await qqRequest('/native/user/song/like', { ...authOptions, body: {
             confirm: 1, song: { id: Number(track.qq_id), mid: track.qq_mid, type: 0 }, liked: !favorites,
           } });
+          if (auth.token) {
+            libraryCall('PUT', 'favorites', {
+              source: 'aggregate',
+              body: { track: trackPayload(track), selected: !favorites, origin: 'server' },
+            }).catch(() => {});
+          }
           if (!active()) return;
           toast(favorites ? '已取消喜欢' : '已加入 QQ 音乐的我喜欢');
           if (favorites) loadLibrary('favorites');
@@ -216,6 +223,9 @@ export function render(el, [kind, id] = []) {
       list = append ? list.concat(items) : items;
       renderItems(liked ? 'QQ 音乐 · 我喜欢' : 'QQ 音乐 · 我的歌单', liked ? 'song' : 'playlist',
         list, !!data.more, () => loadLibrary(name, true), '', liked);
+      if (liked && auth.token && items.length) {
+        syncAggregateFavorites('qqmusic', qqSongs(items).map(trackPayload), { origin: 'server' }).catch(() => {});
+      }
     } catch (error) {
       if (!active() || key !== request) return;
       if (append && more) { more.disabled = false; toast(error.message); }

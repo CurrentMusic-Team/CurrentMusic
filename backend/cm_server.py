@@ -2620,6 +2620,7 @@ _LIBRARY_ENDPOINTS = {
     ('GET', '/library/v2/playlists/import/sources'): 'import.sources',
     ('GET', '/library/v2/favorites'): 'favorites',
     ('POST', '/library/v2/favorites/status'): 'favorites.status',
+    ('POST', '/library/v2/favorites/sync'): 'favorites.sync',
     ('PUT', '/library/v2/favorites'): 'favorites.set',
 }
 
@@ -2777,6 +2778,20 @@ def route(handler, method):
         if path == "/qqmusic/login/qr/key" and method == "POST" and auth_rate_limited(ip):
             raise ApiError(429, "登录尝试过于频繁，请稍后再试")
         status, result, headers = cm_qq.dispatch(handler, method, path, q, body, require_user)
+        if status == 200 and path == "/qqmusic/native/user/song/like" and isinstance(body, dict):
+            try:
+                user = require_user(handler)
+                song_obj = body.get("song") if isinstance(body.get("song"), dict) else {}
+                song_mid = str(song_obj.get("mid") or "").strip()
+                liked_flag = body.get("liked")
+                if song_mid and type(liked_flag) is bool and cm_qq_catalog.ID.fullmatch(song_mid):
+                    meta = {"qq_id": str(song_obj.get("id") or "")} if song_obj.get("id") else {}
+                    cm_aggregate.sync_favorite_track(
+                        user["id"], "qqmusic", song_mid, liked_flag,
+                        origin="server", track_meta={"meta": meta} if meta else None,
+                    )
+            except Exception:
+                log.warning("QQ 喜欢联动流声聚合歌单失败", exc_info=True)
         return jresp(handler, status, result, extra_headers=headers)
 
     # ---- 健康检查 ----
@@ -3889,6 +3904,9 @@ def route(handler, method):
             ("GET", "/spatial/av3a/capabilities", "公开", "Web 端 AV3A 空间音频解码模型资产可用性及校验清单。"),
             ("GET", "/spatial/av3a/assets/{name}", "公开", "Web 端 AV3A 运行时规范模型与查找表下载（白名单与 SHA-256 校验，不可变缓存）。"),
             ("POST", "/kugou/v1/{operation}", "按能力", "酷狗概念版曲库、发现、歌词、评论、音频和 MV 取址、私人漫游和个人音乐库。每日推荐、播放与个人操作使用 CurrentMusic Bearer，写入传 confirm=true。"),
+            ("GET", "/library/v2/favorites", "Bearer", "读取当前用户的系统内置流声聚合歌单（全平台「我喜欢」），支持 ?provider= 筛选，返回 providerCounts、enginePlatforms 与 directOnly。"),
+            ("PUT", "/library/v2/favorites", "Bearer", "收藏/取消收藏曲目（支持 netease/kugou/qqmusic/qishui/bilibili），同步写入或移出系统流声聚合歌单。"),
+            ("POST", "/library/v2/favorites/sync", "Bearer", "按平台批量补全同步客户端直连或绑定的「我喜欢」曲目至系统流声聚合歌单（单批最多 500 首）。"),
             ("GET", "/library/v2/playlists/import/sources", "Bearer", "列出当前账号绑定的网易云、酷狗概念版或 QQ 音乐的歌单，供导入流声歌单。"),
             ("POST", "/library/v2/playlists/import", "Bearer", "从绑定账号或公开链接导入独立的流声歌单副本。QQ 账号来源需 X-QQ-Session。"),
             ("GET", "/kugou/account", "Bearer", "查询当前站内账号的酷狗个人绑定状态。"),
@@ -4970,6 +4988,7 @@ def route(handler, method):
         ncm_id = int(m.group(1))
         cm_db.upsert_song(norm_meta({**(body or {}), "ncm_id": ncm_id}))
         liked = cm_db.toggle_like(u["id"], ncm_id)
+        cm_aggregate.sync_favorite_track(u["id"], "netease", str(ncm_id), liked, origin="server")
         return jresp(handler, 200, {"on": liked, "count": cm_db.like_counts([ncm_id])[ncm_id]})
 
     if path == "/likes/mine" and method == "GET":
@@ -5360,6 +5379,7 @@ def route(handler, method):
                     cm_db.playlist_add_tracks(pid, [ncm_id])
                 else:
                     cm_db.playlist_del_tracks(pid, [ncm_id])
+        cm_aggregate.sync_favorite_track(u["id"], "netease", str(ncm_id), like, origin="server")
         log.info("网易云红心 uid=%s song=%s like=%s", u["id"], ncm_id, like)
         return jresp(handler, 200, {"liked": like, "count": counts.get(ncm_id)})
 

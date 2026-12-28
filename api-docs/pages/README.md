@@ -47,6 +47,7 @@
 - 外接播放器：[外接音乐服务协议及流声引擎连接](guide-music-service-api.md)。
 - 落雪音乐：[导入流声引擎 JS 音源，了解搜索扩展和匹配降级](guide-lx-music-source.md)。
 - 账号接入：注册/登录 → Bearer 会话 → 资料与设备管理。
+- 流声聚合歌单：[5 平台「我喜欢」自动聚合、平台筛选、`directOnly` 平台直连标记与批量补全同步](guide-aggregate-library-api.md)。
 - 导入歌单：[把网易云、酷狗概念版和 QQ 音乐歌单复制到流声曲库](guide-aggregate-library-api.md#导入歌单)。
 - 同步网易云：CurrentMusic 登录 → 手机/二维码绑定 → 同步歌单或调用 T1/T2 接口。
 - 接入 QQ 音乐：[扫码、个人会话与能力对照](guide-qq-music-api.md) · [QQ 音乐接口清单](qqmusic.md)。

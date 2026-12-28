@@ -1096,9 +1096,15 @@ def create_user(username, password, nickname, email="", phone=""):
              nickname, int(time.time())),
         )
         conn.commit()
-        return cur.lastrowid
+        uid = cur.lastrowid
     finally:
         conn.close()
+    try:
+        import cm_aggregate
+        cm_aggregate.ensure_favorites_playlist_for_user(uid)
+    except Exception:
+        log.warning("创建用户 %s 默认流声聚合歌单失败", uid, exc_info=True)
+    return uid
 
 
 def get_user_by_name(username):

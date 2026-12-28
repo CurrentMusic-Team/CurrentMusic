@@ -2,7 +2,7 @@ import { musicPlatform } from './music-platform.js';
 // UI 工具：转义、toast、时长格式、歌曲行渲染（含点赞/收藏状态）、对话框封装。
 import { isKugouSong } from './kugou.js';
 import { isQqSong } from './qqmusic.js';
-import { favoriteKey, favoriteStates, libraryCall, libraryPreferences, trackProviderLabels, trackRef } from './library-v2.js';
+import { favoriteKey, favoriteStates, libraryCall, libraryPreferences, trackPayload, trackProviderLabels, trackRef } from './library-v2.js';
 import { mdui } from './md.js';
 import { api, auth, decorScale, settings } from './api.js';
 import { levelBadge } from './level-badges.js';
@@ -535,12 +535,20 @@ export async function toggleLikeDefault(song, onChange, sourceOverride) {
     if (_likeWrites.has(key)) return;
     _likeWrites.add(key); writing = true;
     const platform = track.provider;
+    const aggregateOnly = platform === 'qqmusic' || platform === 'qishui' || platform === 'bilibili';
     const mode = sourceOverride === 'local' ? 'aggregate' : sourceOverride === 'ncm' ? 'native' : undefined;
-    const { providers } = await libraryPreferences();
-    const source = mode || providers[platform].source;
+    let source = 'aggregate';
+    if (!aggregateOnly) {
+      const { providers } = await libraryPreferences();
+      source = mode || providers[platform].source;
+    }
     const selected = (await favoriteStates([song], { [platform]: source })).has(favoriteKey(song));
     if (token !== auth.token) return;
-    const result = await libraryCall('PUT', 'favorites', { platform, source, body: { track, selected: !selected } });
+    const result = await libraryCall('PUT', 'favorites', {
+      platform: aggregateOnly ? undefined : platform,
+      source,
+      body: { track: trackPayload(song), selected: !selected, origin: 'server' },
+    });
     if (token !== auth.token) return;
     if (platform === 'netease' && source === 'native') setNcmLiked(song.ncm_id, result.selected);
     setStatus(song.ncm_id, { liked: result.selected });
@@ -643,6 +651,7 @@ export async function songListHTML(songs, { removable = false, enqueue = false, 
         <div class="cm-song-sub">
           <span>${esc(s.artists || '未知歌手')}${s.album ? ' · ' + esc(s.album) : ''}</span>
           ${showProvider ? `<span class="cm-song-provider">${esc(trackProviderLabels[s.provider] || trackProviderLabels.netease)}</span>` : ''}
+          ${showProvider && (s.directOnly || s.playbackMode === 'direct') ? `<span class="cm-song-direct">平台直连</span>` : ''}
           ${s.pop ? `<span class="cm-pop" title="网易云热度"><span class="mi">local_fire_department</span>${s.pop}</span>` : ''}
           ${st[i]?.count ? `<span class="cm-like-n" title="网易云红心数"><span class="mi">favorite</span>${fmtCount(st[i].count)}</span>` : ''}
         </div>
@@ -653,7 +662,8 @@ export async function songListHTML(songs, { removable = false, enqueue = false, 
       ${s.mv || (musicPlatform() === 'bilibili' && !isQqSong(s)) ? `<button type="button" class="cm-song-mv" data-act="mv" data-i="${offset + i}" title="播放 MV" aria-label="播放 MV"><span class="material-icons-outlined" aria-hidden="true">smart_display</span></button>` : ''}
       <span class="cm-song-dur">${fmtDur(s.duration)}</span>
       ${enqueue ? `<button type="button" class="cm-song-mv" data-act="queue" title="加入播放队列" aria-label="加入播放队列"><span class="material-icons-outlined" aria-hidden="true">queue</span></button>` : ''}
-      ${readOnly ? '' : isQqSong(s) ? (addQq ? '<button type="button" class="cm-song-mv" data-act="add" title="加入流声歌单" aria-label="加入流声歌单"><span class="material-icons-outlined" aria-hidden="true">playlist_add</span></button>' : '') : `
+      ${readOnly ? '' : `
+        ${isQqSong(s) && addQq ? '<button type="button" class="cm-song-mv" data-act="add" title="加入流声歌单" aria-label="加入流声歌单"><span class="material-icons-outlined" aria-hidden="true">playlist_add</span></button>' : ''}
         <span class="cm-song-like ${liked ? 'on' : ''}" data-act="like" data-i="${offset + i}" title="加入我喜欢">
           <span class="material-icons-outlined">${liked ? 'favorite' : 'favorite_border'}</span>
         </span>`}
