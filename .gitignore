@@ -64,3 +64,6 @@ venv/
 # AV3A WASM upstream checkout & build cache (prepared in CI)
 /wasm/av3a-wasm/vendor-avs3a/
 /wasm/av3a-wasm/target/
+
+# X 侧独立仓库本地工作副本（单独提交并向 X 侧提 PR，禁止纳入主仓库）
+/currentmusicx/
