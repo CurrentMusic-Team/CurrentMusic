@@ -774,7 +774,7 @@ def _qqmusic_personal(operation, data, uid):
     error(404, "unsupported_operation", "该服务未开放此 QQ 音乐能力")
 
 
-def qqmusic_operation(operation, data, uid, origin):
+def qqmusic_operation(operation, data, uid, origin, *, allow_direct=False):
     entry = OPERATIONS.get(operation)
     if not entry or "qqmusic" not in entry.providers or not operation_enabled("qqmusic", entry):
         error(404, "unsupported_operation", "该服务未开放此 QQ 音乐能力")
@@ -856,7 +856,15 @@ def qqmusic_operation(operation, data, uid, origin):
     if operation == "playback.qualities":
         return cm_qq_playback.qualities(ident)
     if operation == "playback.resolve":
-        return cm_qq_playback.resolve(ident, string(data, "quality", 16, default="auto"), uid, origin)
+        force_proxy = bool(data.get("proxy") or data.get("refresh"))
+        return cm_qq_playback.resolve(
+            ident,
+            string(data, "quality", 16, default="auto"),
+            uid,
+            origin,
+            allow_direct=allow_direct,
+            force_proxy=force_proxy,
+        )
     if operation == "playback.mv":
         return cm_qq_playback.resolve_video(ident, uid, origin)
     error(404, "unsupported_operation", "该服务未开放此 QQ 音乐能力")

@@ -10,7 +10,7 @@ import subprocess
 import threading
 import time
 from urllib.error import HTTPError
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 import cm_qq
@@ -94,6 +94,15 @@ _probe_budget = 512 * 1024
 _probe_slots = threading.BoundedSemaphore(3)
 _ticket_lock = threading.Lock()
 _tickets = {}
+_direct_rate_lock = threading.Lock()
+_direct_rate_buckets = {}
+_default_direct_hosts = (
+    "aqqmusic.tc.qq.com",
+    "ws.stream.qqmusic.qq.com",
+    "isure.stream.qqmusic.qq.com",
+)
+_direct_host_re = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
+_direct_window_sec = 60.0
 
 
 @dataclass
@@ -130,6 +139,86 @@ def playback_enabled():
     return bool(base() and os.environ.get("CM_QQ_PLAYBACK") == "1")
 
 
+def direct_enabled():
+    return bool(playback_enabled() and os.environ.get("CM_QQ_PLAYBACK_DIRECT") == "1")
+
+
+def _direct_cdn_hosts():
+    raw = os.environ.get("CM_QQ_PLAYBACK_DIRECT_HOSTS", "").strip()
+    if raw:
+        items = []
+        for part in raw.split(","):
+            host = part.strip().lower().rstrip(".")
+            if not host or not _direct_host_re.fullmatch(host):
+                continue
+            try:
+                ipaddress.ip_address(host)
+                continue
+            except ValueError:
+                pass
+            if host not in items:
+                items.append(host)
+        if items:
+            return tuple(items)
+    return _default_direct_hosts
+
+
+def _direct_allowed_tiers():
+    raw = os.environ.get("CM_QQ_PLAYBACK_DIRECT_TIERS", "").strip()
+    if raw:
+        items = {part.strip().lower() for part in raw.split(",") if part.strip()}
+        valid = frozenset(t for t in QUALITIES if t in items)
+        return valid
+    return frozenset(QUALITIES)
+
+
+def _direct_rpm_limit():
+    raw = os.environ.get("CM_QQ_PLAYBACK_DIRECT_RPM", "").strip()
+    if not raw:
+        return 40
+    try:
+        return int(raw)
+    except ValueError:
+        return 40
+
+
+def _direct_rate_limited(uid):
+    if not uid or uid <= 0:
+        return False
+    limit = _direct_rpm_limit()
+    if limit <= 0:
+        return False
+    now = time.monotonic()
+    cutoff = now - _direct_window_sec
+    with _direct_rate_lock:
+        if len(_direct_rate_buckets) > 256:
+            stale = [k for k, v in _direct_rate_buckets.items() if not v or v[-1] <= cutoff]
+            for k in stale:
+                _direct_rate_buckets.pop(k, None)
+        bucket = _direct_rate_buckets.get(uid)
+        if not bucket:
+            return False
+        bucket = [ts for ts in bucket if ts > cutoff]
+        if bucket:
+            _direct_rate_buckets[uid] = bucket
+        else:
+            _direct_rate_buckets.pop(uid, None)
+        return len(bucket) >= limit
+
+
+def _record_direct_grant(uid):
+    if not uid or uid <= 0:
+        return
+    if _direct_rpm_limit() <= 0:
+        return
+    now = time.monotonic()
+    cutoff = now - _direct_window_sec
+    with _direct_rate_lock:
+        bucket = [ts for ts in _direct_rate_buckets.get(uid, ()) if ts > cutoff]
+        bucket.append(now)
+        _direct_rate_buckets[uid] = bucket
+
+
 def authorized_user(user, capability="access.playback"):
     if not user or user.get("disabled"):
         return False
@@ -147,6 +236,7 @@ def capabilities():
     return {
         "catalog": bool(cm_qq.BASE),
         "playback": enabled,
+        "direct": direct_enabled(),
         "serverCookie": enabled,
         "qualities": ["auto", *QUALITIES],
     }
@@ -272,11 +362,11 @@ def _magic_format(chunk):
     return "", ""
 
 
-def _range_peek(url):
+def _range_peek(url, timeout=6):
     req = Request(url, headers={"Range": "bytes=0-15", "User-Agent": "Mozilla/5.0"})
     try:
         try:
-            response = _opener.open(req, timeout=6)
+            response = _opener.open(req, timeout=timeout)
         except HTTPError as exc:
             response = exc
         with response:
@@ -290,6 +380,36 @@ def _range_peek(url):
             return file_type, mime, total
     except (OSError, ValueError):
         return "", "", 0
+
+
+def _resolve_direct_https(candidate, expected_format):
+    if not _cdn_url(candidate):
+        return "", ""
+    try:
+        parsed = urlsplit(candidate)
+    except ValueError:
+        return "", ""
+    orig_host = (parsed.hostname or "").lower()
+    if not orig_host or not parsed.path:
+        return "", ""
+    allowed_hosts = _direct_cdn_hosts()
+    if not allowed_hosts:
+        return "", ""
+    if orig_host in allowed_hosts:
+        ordered = [orig_host, *[h for h in allowed_hosts if h != orig_host][:2]]
+    else:
+        ordered = list(allowed_hosts[:3])
+    expected_types = ("m4a", "mp4") if expected_format == "mp4" else (expected_format,)
+    for host in ordered:
+        https_url = urlunsplit(("https", host, parsed.path, parsed.query, ""))
+        if not _cdn_url(https_url):
+            continue
+        if https_url == candidate:
+            return https_url, host
+        peek_type, _peek_mime, _peek_size = _range_peek(https_url, timeout=4)
+        if peek_type and peek_type in expected_types:
+            return https_url, host
+    return "", ""
 
 
 def _probe(url):
@@ -425,7 +545,17 @@ def _fetch_upstream_url(songmid, upstream_type):
     return url if isinstance(url, str) else ""
 
 
-def resolve(songmid, quality, uid, origin, *, expected_duration_ms=0, supports_dtsx=False):
+def resolve(
+    songmid,
+    quality,
+    uid,
+    origin,
+    *,
+    expected_duration_ms=0,
+    supports_dtsx=False,
+    allow_direct=False,
+    force_proxy=False,
+):
     if not isinstance(songmid, str) or not cm_qq_catalog.ID.fullmatch(songmid):
         raise Error(400, "invalid_input", "QQ 歌曲 ID 格式错误")
     if quality not in ("auto", *QUALITIES):
@@ -449,8 +579,35 @@ def resolve(songmid, quality, uid, origin, *, expected_duration_ms=0, supports_d
         if not verified:
             continue
         ticket = _issue(candidate, uid, verified["mime"], size=verified["size"])
+        proxy_url = f"{origin}/cm/qqmusic/media/{ticket}"
+        can_direct = bool(
+            allow_direct
+            and not force_proxy
+            and direct_enabled()
+            and tier in _direct_allowed_tiers()
+            and not _direct_rate_limited(uid)
+        )
+        if can_direct:
+            direct_url, direct_host = _resolve_direct_https(candidate, verified["format"])
+            if direct_url:
+                _record_direct_grant(uid)
+                return {
+                    "url": direct_url,
+                    "proxyUrl": proxy_url,
+                    "delivery": "direct",
+                    "host": direct_host,
+                    "id": songmid,
+                    "quality": tier,
+                    "format": verified["format"],
+                    "bitrate": verified["bitrate"],
+                    "size": verified["size"],
+                    "durationMs": verified["durationMs"],
+                    "expiresIn": _ticket_ttl,
+                }
         return {
-            "url": f"{origin}/cm/qqmusic/media/{ticket}",
+            "url": proxy_url,
+            "delivery": "proxy",
+            "host": "",
             "id": songmid,
             "quality": tier,
             "format": verified["format"],
@@ -462,7 +619,19 @@ def resolve(songmid, quality, uid, origin, *, expected_duration_ms=0, supports_d
     raise Error(403, "playback_unavailable", "QQ 音乐未返回可验证的完整音频")
 
 
-def resolve_match(title, artist="", duration_ms=0, quality="auto", *, uid=0, origin="", max_attempts=2, supports_dtsx=False):
+def resolve_match(
+    title,
+    artist="",
+    duration_ms=0,
+    quality="auto",
+    *,
+    uid=0,
+    origin="",
+    max_attempts=2,
+    supports_dtsx=False,
+    allow_direct=False,
+    force_proxy=False,
+):
     if not isinstance(title, str) or not 1 <= len(title.strip()) <= 200 or any(ord(c) < 32 for c in title):
         raise Error(400, "invalid_input", "需要有效的歌曲标题")
     if artist is not None and (not isinstance(artist, str) or len(artist) > 200 or any(ord(c) < 32 for c in artist)):
@@ -519,6 +688,8 @@ def resolve_match(title, artist="", duration_ms=0, quality="auto", *, uid=0, ori
                 origin,
                 expected_duration_ms=duration_ms or cand["durationMs"],
                 supports_dtsx=supports_dtsx,
+                allow_direct=allow_direct,
+                force_proxy=force_proxy,
             )
         except Error as exc:
             if exc.code in ("playback_unavailable", "not_found"):

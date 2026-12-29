@@ -190,7 +190,7 @@ async function resolveCrossPlatformFallback(meta, opts, { ncmId = 0, level = 'au
   // 顺位 1：QQ 音乐（服务端注入 Cookie）
   if (!opts?.skipQqmusic && !skipQqmusic) {
     try { opts?.onFallback?.('qqmusic'); } catch { /* 忽略 */ }
-    const qq = await resolveQqFallback(meta, { level, timeoutMs: 9000, signal: opts?.signal });
+    const qq = await resolveQqFallback(meta, { level, timeoutMs: 9000, signal: opts?.signal, refresh: !!opts?.refresh });
     if (qq?.url) return qq;
     if (opts?.signal?.aborted) return null;
   }
@@ -350,6 +350,7 @@ async function resolveProviderUrl(meta, level, immerse, opts, provider = network
             title: meta.name,
             artist: meta.artists || '',
             durationMs: Number(meta.duration) || 0,
+            refresh: !!opts?.refresh,
           });
           if (fallback?.url) return { ...fallback, provider: 'qqmusic', level: 'qqmusic', fallback: true };
         } catch { /* fall through to KuGou */ }

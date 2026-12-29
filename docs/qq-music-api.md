@@ -58,9 +58,9 @@ curl 'https://music.20110208.xyz/cm/music-service/v1/playback.resolve' \
 
 | 入口 | 鉴权 | 用途 |
 | --- | --- | --- |
-| `GET /cm/qqmusic/capabilities` | 公开 | 探测 `catalog`、`playback`、`serverCookie` 及支持的 `qualities` 列表 |
-| `POST /cm/qqmusic/v1/{operation}` | 按能力 | 公开曲库/发现/歌词/资料/评论可匿名调用；推荐、播放、MV、个人曲库、听歌足迹与漫游需 CurrentMusic Bearer；写入操作在请求体传 `confirm: true` |
-| `GET` / `HEAD /cm/qqmusic/media/{ticket}` | 短期票据 | 绑定 `uid` 的 480 秒不透明音频或 MP4 MV 代理地址，支持单段 `Range` 与 `HEAD`（若 QQ CDN 拒绝 `HEAD` 自动通过 `Range: bytes=0-0` 探测总长），绝不暴露原始 CDN 链接、`vkey`、`uin` 或 Cookie |
+| `GET /cm/qqmusic/capabilities` | 公开 | 探测 `catalog`、`playback`、`direct`、`serverCookie` 及支持的 `qualities` 列表 |
+| `POST /cm/qqmusic/v1/{operation}` | 按能力 | 公开曲库/发现/歌词/资料/评论可匿名调用；推荐、播放、MV、个人曲库、听歌足迹与漫游需 CurrentMusic Bearer；写入操作在请求体传 `confirm: true`。启用直连后，站内 `playback.resolve` 优先返回 QQ HTTPS CDN 直链与备用 `proxyUrl`（`delivery: "direct"`），传 `refresh: true` 或 `proxy: true` 强制走代理；外接 Passport 接口 `/cm/music-service/v1/playback.resolve` 与 MV 始终保持代理 |
+| `GET` / `HEAD /cm/qqmusic/media/{ticket}` | 短期票据 | 绑定 `uid` 的 480 秒不透明音频或 MP4 MV 代理地址，支持单段 `Range` 与 `HEAD`（若 QQ CDN 拒绝 `HEAD` 自动通过 `Range: bytes=0-0` 探测总长），用于直连失败回退、外接代理与 MV 播放，绝不暴露原始 CDN 链接、`vkey`、`uin` 或 Cookie |
 
 所有 `/cm/qqmusic/` 响应均为 `Cache-Control: no-store`。
 

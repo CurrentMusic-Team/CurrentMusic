@@ -1001,12 +1001,15 @@ def _fallback_stream_payload(result, provider, duration_ms, started, level):
         "sourceId": result["id"],
         "sourceTitle": result.get("sourceTitle", ""),
         "fallback": True,
-        "host": "", "hosts": [], "switched": False,
+        "delivery": result.get("delivery", "proxy"),
+        "host": result.get("host", ""), "hosts": [], "switched": False,
         "fromCache": False,
         "resolvedMs": int((time.monotonic() - started) * 1000),
         "requestedLevel": level,
         "expireAt": int((time.time() + ttl) * 1000),
     }
+    if result.get("proxyUrl"):
+        payload["proxyUrl"] = result["proxyUrl"]
     if provider == "ytmusic":
         payload["codec"] = result.get("codec", "")
     return payload
@@ -1048,7 +1051,9 @@ def resolve_play_url(ncm_id, level="auto", immerse=None, real_ip=None,
             try:
                 qq = cm_qq_playback.resolve_match(title, artist, duration_ms, quality=qq_quality,
                                                   uid=user["id"], origin=origin,
-                                                  supports_dtsx=supports_dtsx)
+                                                  supports_dtsx=supports_dtsx,
+                                                  allow_direct=not cn_ip,
+                                                  force_proxy=bool(refresh))
                 return _fallback_stream_payload(qq, "qqmusic", duration_ms, started, level)
             except cm_qq_playback.Error as exc:
                 log.warning("QQ 音乐回退失败 song=%s level=%s code=%s", ncm_id, level, exc.code)
@@ -2585,6 +2590,8 @@ def respond_play_url(handler, q, *, cn_ip=False, uid=0, user=None):
             else:
                 return jresp(handler, 200, dict(out, requestedLevel=level))
         return jresp(handler, 502, {"error": str(e), "code": "playback_match_failed"})
+    if isinstance(out, dict) and (out.get("delivery") == "direct" or out.get("proxyUrl")):
+        return jresp(handler, 200, out, cache_control="no-store")
     return jresp(handler, 200, out)
 
 
@@ -2767,12 +2774,12 @@ def route(handler, method):
                    if entry and "qqmusic" in entry.providers and entry.scope else 0)
             if entry and "qqmusic" in entry.providers and entry.write and (not isinstance(body, dict) or body.get("confirm") is not True):
                 raise cm_music_service.Error(400, "confirmation_required", "需要确认本次写入")
-            result = cm_music_service.qqmusic_operation(name, body, uid, base_url(handler))
+            result = cm_music_service.qqmusic_operation(name, body, uid, base_url(handler), allow_direct=True)
         except (cm_music_service.Error, cm_qq_playback.Error) as exc:
-            return jresp(handler, exc.status, {"code": exc.code, "error": str(exc)})
+            return jresp(handler, exc.status, {"code": exc.code, "error": str(exc)}, cache_control="no-store")
         except cm_qq.Error as exc:
-            return jresp(handler, exc.status, {"code": "upstream_error", "error": exc.body["error"]})
-        return jresp(handler, 200, result)
+            return jresp(handler, exc.status, {"code": "upstream_error", "error": exc.body["error"]}, cache_control="no-store")
+        return jresp(handler, 200, result, cache_control="no-store")
 
     if cm_qq.is_path(path):
         if path == "/qqmusic/login/qr/key" and method == "POST" and auth_rate_limited(ip):
@@ -2979,6 +2986,7 @@ def route(handler, method):
                     return jresp(handler, 400, {"code": "invalid_input", "error": "durationMs 必须是整数"})
             quality = (q.get("level") or q.get("quality") or "auto").strip().lower()
             supports_dtsx = _truthy(q.get("supportsDtsX", "0"))
+            force_proxy = _truthy(q.get("refresh", "0")) or _truthy(q.get("proxy", "0"))
             if not ident and not title:
                 return jresp(handler, 400, {"code": "invalid_input", "error": "需要提供 QQ 音乐曲目 id 或曲目 title"})
             try:
@@ -2986,6 +2994,8 @@ def route(handler, method):
                     result = cm_qq_playback.resolve(
                         ident, quality, user["id"], base_url(handler),
                         supports_dtsx=supports_dtsx,
+                        allow_direct=True,
+                        force_proxy=force_proxy,
                     )
                     matched = False
                 else:
@@ -2993,12 +3003,16 @@ def route(handler, method):
                         title, artist, duration_ms, quality,
                         uid=user["id"], origin=base_url(handler),
                         supports_dtsx=supports_dtsx,
+                        allow_direct=True,
+                        force_proxy=force_proxy,
                     )
                     matched = True
             except cm_qq_playback.Error as exc:
-                return jresp(handler, exc.status, {"code": exc.code, "error": str(exc)})
+                return jresp(handler, exc.status, {"code": exc.code, "error": str(exc)}, cache_control="no-store")
             payload = {
                 "url": result["url"],
+                "delivery": result.get("delivery", "proxy"),
+                "host": result.get("host", ""),
                 "level": "matched" if matched else result["quality"],
                 "quality": result["quality"],
                 "requestedLevel": quality,
@@ -3014,11 +3028,13 @@ def route(handler, method):
                 "source": "currentmusic-engine:qqmusic",
                 "sourceId": result["id"],
             }
+            if result.get("proxyUrl"):
+                payload["proxyUrl"] = result["proxyUrl"]
             if matched:
                 payload["matchSource"] = "qqmusic"
                 payload["sourceTitle"] = result.get("sourceTitle", "")
                 payload["expectedDurationMs"] = result.get("expectedDurationMs", 0)
-            return jresp(handler, 200, payload)
+            return jresp(handler, 200, payload, cache_control="no-store")
         if platform == "kugou":
             if not cm_kugou.authorized_user(user):
                 return jresp(handler, 403, {"code": "account_access_restricted", "error": "当前账号没有酷狗播放权限"})
@@ -3916,9 +3932,9 @@ def route(handler, method):
             ("GET", "/kugou/media/{ticket}", "播放票据", "短时有效的 HTTPS 媒体地址，支持 HEAD 和单段 Range。"),
             ("GET", "/qqmusic/capabilities", "公开", "探测 QQ 音乐曲库、服务端 Cookie 取流能力与支持音质列表。"),
             ("POST", "/qqmusic/v1/{operation}", "按能力", "QQ 音乐曲库、发现、歌词、资料、评论、音频和 MV 取址、私人漫游与个人音乐库。每日推荐、播放与个人操作使用 CurrentMusic Bearer，写入传 confirm=true。"),
-            ("GET|HEAD", "/qqmusic/media/{ticket}", "播放票据", "QQ 音乐服务端取流的短时 HTTPS 代理地址，支持 HEAD 和单段 Range，隐藏上游 vkey 与 Cookie。"),
+            ("GET|HEAD", "/qqmusic/media/{ticket}", "播放票据", "QQ 音乐服务端取流的短时 HTTPS 代理地址，支持 HEAD 和单段 Range，用于直连失败回退与外接代理，隐藏上游 vkey 与 Cookie。"),
             ("GET", "/audio-sources", "Bearer", "自研音源 v1 导入目录，返回音源名称和当前服务端已启用的平台（netease、qqmusic、kugou、ytmusic）。详见 /api-docs/reference/guide-audio-sources-api/"),
-            ("GET", "/audio-sources/currentmusic-engine/resolve", "Bearer", "已导入的流声引擎音源取链，按 platform（默认 netease，可选 qqmusic、kugou、ytmusic）分发；网易云接受 id/level/refresh/supportsDolby/supportsVivid/supportsDtsX/match/format，QQ 音乐、酷狗和 YT Music 均支持 id 直传或 title/artist/durationMs 跨平台匹配，QQ 音乐 auto 默认从 master 开始，客户端检测到设备支持 DTS:X 解码后传 supportsDtsX=1 可优先 DTS:X。详见 /api-docs/reference/guide-audio-sources-api/"),
+            ("GET", "/audio-sources/currentmusic-engine/resolve", "Bearer", "已导入的流声引擎音源取链，按 platform（默认 netease，可选 qqmusic、kugou、ytmusic）分发；网易云接受 id/level/refresh/supportsDolby/supportsVivid/supportsDtsX/match/format，QQ 音乐、酷狗和 YT Music 均支持 id 直传或 title/artist/durationMs 跨平台匹配，QQ 音乐 auto 默认从 master 开始，客户端检测到设备支持 DTS:X 解码后传 supportsDtsX=1 可优先 DTS:X；启用直连时 QQ 音乐优先返回 HTTPS CDN 直链与备用 proxyUrl，传 refresh=1 或 proxy=1 强制走代理。详见 /api-docs/reference/guide-audio-sources-api/"),
             ("GET", "/badges/powered-by.svg", "公开", "流声引擎署名徽章，返回 SVG；lang 可选 zh-CN（默认）或 en。嵌入示例 /api-docs/reference/guide-engine-badge-api/"),
             ("GET", "/status/email/unsubscribe", "邮件链接", "打开服务状态邮件退订确认页，需退订链接中的 token"),
             ("POST", "/status/email/unsubscribe", "邮件链接", "确认退订服务状态邮件，表单字段 token，可重复提交"),

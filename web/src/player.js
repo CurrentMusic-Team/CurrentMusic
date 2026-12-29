@@ -363,6 +363,7 @@ function loadUrl(url, pos, preparedAudio) {
   clearDashAudio();
   corsPending = null;
   const info = player.urlInfo;
+  if (info) info._loadPos = pos || 0;
   const isDash = info?.provider === 'bilibili' && info.format === 'dash';
   if (preparedAudio || info?.nativeAtmos || audio instanceof AndroidAtmosAudio || isSpatialAudio(audio)) {
     const previous = audio;
@@ -1644,7 +1645,7 @@ async function recoverStalled() {
   // 先把「这条 CDN 线卡了」报给服务端：它据此在换线时避开这条线
   // （fire-and-forget，失败也绝不影响自愈本身）。
   const stalledHost = (player.urlInfo && player.urlInfo.host) || '';
-  if (stalledHost && !isQqSong(player.meta)) {
+  if (stalledHost && !isQqSong(player.meta) && player.urlInfo?.provider !== 'qqmusic') {
     try {
       api.songFeedback({
         id: player.meta.ncm_id, host: stalledHost, event: 'stall',
@@ -1834,6 +1835,17 @@ function bindAudio(el) {
       } else {
         player.next(true);
       }
+      return;
+    }
+    if (player.urlInfo.proxyUrl && !player.urlInfo._proxyFallbackUsed) {
+      const fallbackPos = el.currentTime > 0 ? el.currentTime : (player.urlInfo._loadPos || 0);
+      player.urlInfo._proxyFallbackUsed = true;
+      player.urlInfo.url = player.urlInfo.proxyUrl;
+      player.urlInfo.delivery = 'proxy';
+      player.urlInfo.host = '';
+      el._corsProbeHost = '';
+      loadUrl(player.urlInfo.url, fallbackPos);
+      if (player.wantPlaying) audio.play().catch(() => scheduleResume());
       return;
     }
     if (player.starting) {

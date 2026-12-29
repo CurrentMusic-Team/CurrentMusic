@@ -108,8 +108,10 @@ export async function resolveServerAudio(
   {
     platform = 'netease',
     refresh = false,
+    proxy = false,
     supportsDolby = false,
     supportsVivid = true,
+    supportsDtsX = false,
     title = '',
     artist = '',
     durationMs = 0,
@@ -141,6 +143,9 @@ export async function resolveServerAudio(
       'ogg320', 'exhigh', 'ogg192', 'standard', 'm4a',
     ].includes(level) ? level : 'auto';
     query.set('level', validQq);
+    if (refresh) query.set('refresh', '1');
+    if (proxy) query.set('proxy', '1');
+    if (validQq === 'auto' && supportsDtsX) query.set('supportsDtsX', '1');
   } else if (platform === 'kugou') {
     if (!id && title) {
       query.set('title', String(title));
@@ -157,11 +162,31 @@ export async function resolveServerAudio(
     if (match !== undefined && match !== '') query.set('match', String(match));
     if (format && format !== 'auto') query.set('format', format);
   }
-  const result = await sourceRequest(identifyServer(), '/audio-sources/' + source.id + '/resolve?' + query);
+  const server = identifyServer();
+  const result = await sourceRequest(server, '/audio-sources/' + source.id + '/resolve?' + query);
   if (typeof result?.url !== 'string') throw new Error('服务器音源未提供可用地址');
   const url = new URL(result.url);
   if (url.protocol !== 'https:' || url.username || url.password) throw new Error('服务器音源未提供安全 HTTPS 地址');
+  let safeProxyUrl = '';
+  if (typeof result.proxyUrl === 'string' && result.proxyUrl) {
+    try {
+      const base = new URL(server.base);
+      const purl = new URL(result.proxyUrl);
+      if (purl.protocol === 'https:' && !purl.username && !purl.password
+          && purl.origin === base.origin
+          && purl.pathname.startsWith(base.pathname.replace(/\/$/, '') + '/qqmusic/media/')) {
+        safeProxyUrl = purl.href;
+      }
+    } catch { /* ignore invalid proxyUrl */ }
+  }
   const autoSpatial = platform === 'netease' && level === 'auto' && ((result.level === 'dolby' && supportsDolby) ||
     (result.level === 'vivid' && supportsVivid)) ? result.level : '';
-  return { ...result, url: url.href, provider: result.provider || 'server', autoSpatial };
+  const { proxyUrl: _rawProxyUrl, ...rest } = result;
+  return {
+    ...rest,
+    url: url.href,
+    ...(safeProxyUrl ? { proxyUrl: safeProxyUrl } : {}),
+    provider: result.provider || 'server',
+    autoSpatial,
+  };
 }

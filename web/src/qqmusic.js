@@ -93,7 +93,9 @@ export function resetQqCapabilityCache() {
   qqCapabilityCache = { base: '', at: 0, ok: false, data: null };
 }
 
-export function qqMediaUrl(value) {
+const IP_HOST = /^(?:\d{1,3}(?:\.\d{1,3}){3}|\[.*\])$/;
+
+export function qqProxyMediaUrl(value) {
   const base = new URL(settings.base);
   const url = new URL(value);
   if (url.protocol !== 'https:' || url.origin !== base.origin || url.username || url.password
@@ -101,6 +103,23 @@ export function qqMediaUrl(value) {
     throw new Error('QQ 音乐未返回有效的流声引擎播放地址');
   }
   return url.href;
+}
+
+function isTrustedQqCdnUrl(url) {
+  const host = (url.hostname || '').toLowerCase();
+  if (url.protocol !== 'https:' || !host || url.username || url.password || IP_HOST.test(host)) return false;
+  return host.endsWith('.tc.qq.com') || host.endsWith('.qqmusic.qq.com');
+}
+
+export function qqMediaUrl(value) {
+  const url = new URL(value);
+  if (isTrustedQqCdnUrl(url)) return url.href;
+  return qqProxyMediaUrl(value);
+}
+
+function safeQqProxyUrl(value) {
+  if (typeof value !== 'string' || !value) return '';
+  try { return qqProxyMediaUrl(value); } catch { return ''; }
 }
 
 export function supportsDtsX() {
@@ -158,12 +177,14 @@ function createQqLinkedController(parentSignal, ms) {
   return { signal: ctl?.signal, timeout, cleanup };
 }
 
-export async function resolveQqServerSong(song, level, { signal } = {}) {
+export async function resolveQqServerSong(song, level, { signal, refresh = false, proxy = false } = {}) {
   const site = connection();
   if (!site.token) throw Object.assign(new Error('请先登录 CurrentMusic'), { status: 401, noAutoNext: true });
   const selected = ALL_QQ_QUALITY_KEYS.has(level) ? level : qqQuality();
   const query = new URLSearchParams({ platform: 'qqmusic', id: song.qq_mid, level: selected });
   if (selected === 'auto' && supportsDtsX()) query.set('supportsDtsX', '1');
+  if (refresh) query.set('refresh', '1');
+  if (proxy) query.set('proxy', '1');
   const response = await fetch(site.base + '/audio-sources/currentmusic-engine/resolve?' + query, {
     method: 'GET',
     headers: { Accept: 'application/json', Authorization: 'Bearer ' + site.token },
@@ -183,9 +204,13 @@ export async function resolveQqServerSong(song, level, { signal } = {}) {
       { status: response.status, code: result?.code || '' },
     );
   }
+  const proxyUrl = safeQqProxyUrl(result.proxyUrl);
   return {
     ...result,
     url: qqMediaUrl(result.url),
+    ...(proxyUrl ? { proxyUrl } : {}),
+    delivery: result.delivery || (proxyUrl ? 'direct' : 'proxy'),
+    host: result.host || '',
     provider: 'qqmusic',
     level: result.quality || result.level || selected,
     quality: result.quality || selected,
@@ -193,7 +218,7 @@ export async function resolveQqServerSong(song, level, { signal } = {}) {
   };
 }
 
-export async function resolveQqFallback(meta, { level = 'auto', timeoutMs = 9000, signal } = {}) {
+export async function resolveQqFallback(meta, { level = 'auto', timeoutMs = 9000, signal, refresh = false, proxy = false } = {}) {
   if (signal?.aborted) return null;
   const base = settings.base, token = auth.token;
   if (!base || !token || !meta?.name) return null;
@@ -206,6 +231,8 @@ export async function resolveQqFallback(meta, { level = 'auto', timeoutMs = 9000
     level: mappedLevel,
   });
   if (mappedLevel === 'auto' && supportsDtsX()) query.set('supportsDtsX', '1');
+  if (refresh) query.set('refresh', '1');
+  if (proxy) query.set('proxy', '1');
   if (meta.artists) query.set('artist', String(meta.artists));
   if (Number(meta.duration) > 0) query.set('durationMs', String(Math.round(Number(meta.duration))));
   const linked = createQqLinkedController(signal, timeoutMs);
@@ -232,8 +259,12 @@ export async function resolveQqFallback(meta, { level = 'auto', timeoutMs = 9000
       return null;
     }
     if (!result?.url) return null;
+    const proxyUrl = safeQqProxyUrl(result.proxyUrl);
     return {
       url: qqMediaUrl(result.url),
+      ...(proxyUrl ? { proxyUrl } : {}),
+      delivery: result.delivery || (proxyUrl ? 'direct' : 'proxy'),
+      host: result.host || '',
       provider: 'qqmusic',
       level: 'qqmusic',
       quality: result.quality || 'auto',

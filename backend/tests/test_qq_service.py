@@ -286,11 +286,23 @@ class QqMusicServiceTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertIn("master", qdata["levels"])
 
-            status, pdata, _ = self.call("POST", "/qqmusic/v1/playback.resolve",
-                                         {"id": "001TESTMID", "quality": "lossless"}, session1)
+            status, pdata, phdr = self.call("POST", "/qqmusic/v1/playback.resolve",
+                                            {"id": "001TESTMID", "quality": "lossless"}, session1)
             self.assertEqual(status, 200)
+            self.assertEqual(phdr.get("Cache-Control"), "no-store")
             self.assertTrue(pdata["url"].startswith("https://provider.example.test/cm/qqmusic/media/"))
             self.assertNotIn("vkey", pdata["url"])
+
+            # Even with CM_QQ_PLAYBACK_DIRECT=1, external Passport playback stays strictly proxy.
+            with patch.dict("os.environ", {"CM_QQ_PLAYBACK_DIRECT": "1"}), \
+                 patch.object(cm_qq_playback, "_range_peek", return_value=("flac", "audio/flac", 32000000)):
+                status, ext_data, _ = self.call("POST", "/music-service/v1/playback.resolve",
+                                                {"provider": "qqmusic", "input": {"id": "001TESTMID", "quality": "lossless"}}, tok1)
+                self.assertEqual(status, 200)
+                self.assertEqual(ext_data["delivery"], "proxy")
+                self.assertTrue(ext_data["url"].startswith("https://provider.example.test/cm/qqmusic/media/"))
+                self.assertNotIn("proxyUrl", ext_data)
+                self.assertNotIn("vkey", ext_data["url"])
 
             status, mvdata, _ = self.call("POST", "/music-service/v1/playback.mv",
                                           {"provider": "qqmusic", "input": {"id": "v0012345"}}, tok1)

@@ -106,6 +106,8 @@ class QqPlaybackTests(unittest.TestCase):
         self.server.calls.clear()
         with cm_qq_playback._ticket_lock:
             cm_qq_playback._tickets.clear()
+        with cm_qq_playback._direct_rate_lock:
+            cm_qq_playback._direct_rate_buckets.clear()
 
     def test_base_and_flags(self):
         with mock.patch.dict(os.environ, {"CM_QQ_PLAYBACK_BASE": f"http://127.0.0.1:{self.port}", "CM_QQ_PLAYBACK": "1"}):
@@ -281,6 +283,103 @@ class QqPlaybackTests(unittest.TestCase):
         with mock.patch.object(cm_qq_playback, "_range_peek", return_value=("m4a", "audio/mp4", 1278989)), \
                 mock.patch.object(cm_qq_playback, "_probe", return_value=("aac", 107207, 93815, 1278989)):
             self.assertIsNone(cm_qq_playback._verify_stream("http://aqqmusic.tc.qq.com/C400abc.m4a", level="dtsx"))
+
+    def test_direct_first_fallback_controls_and_security(self):
+        verified = {"format": "flac", "mime": "audio/flac", "size": 64719323, "durationMs": 269000, "bitrate": 1920000}
+        env = {
+            "CM_QQ_PLAYBACK_BASE": f"http://127.0.0.1:{self.port}",
+            "CM_QQ_PLAYBACK": "1",
+            "CM_QQ_PLAYBACK_DIRECT": "1",
+        }
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(cm_qq_playback, "_verify_stream", return_value=verified):
+            self.assertTrue(cm_qq_playback.capabilities()["direct"])
+
+            # allow_direct=False stays strictly proxy even when global toggle is on.
+            proxied = cm_qq_playback.resolve("004UgE7o1Gvsui", "lossless", 42, "https://music.example.test")
+            self.assertEqual(proxied["delivery"], "proxy")
+            self.assertTrue(proxied["url"].startswith("https://music.example.test/cm/qqmusic/media/"))
+            self.assertNotIn("proxyUrl", proxied)
+
+            # allow_direct=True with HTTPS probe success returns direct URL + backup proxyUrl.
+            with mock.patch.object(cm_qq_playback, "_range_peek", return_value=("flac", "audio/flac", 64719323)) as peek:
+                direct = cm_qq_playback.resolve(
+                    "004UgE7o1Gvsui", "lossless", 42, "https://music.example.test", allow_direct=True
+                )
+                self.assertEqual(direct["delivery"], "direct")
+                self.assertEqual(direct["host"], "aqqmusic.tc.qq.com")
+                self.assertTrue(direct["url"].startswith("https://aqqmusic.tc.qq.com/"))
+                self.assertTrue(direct["proxyUrl"].startswith("https://music.example.test/cm/qqmusic/media/"))
+                peek.assert_called_once()
+                self.assertTrue(peek.call_args.args[0].startswith("https://aqqmusic.tc.qq.com/"))
+
+            # Primary host HTTPS probe fails -> falls over to alternate whitelist host.
+            with mock.patch.object(
+                cm_qq_playback, "_range_peek",
+                side_effect=[("", "", 0), ("flac", "audio/flac", 64719323)],
+            ) as peek:
+                alt = cm_qq_playback.resolve(
+                    "004UgE7o1Gvsui", "lossless", 42, "https://music.example.test", allow_direct=True
+                )
+                self.assertEqual(alt["delivery"], "direct")
+                self.assertEqual(alt["host"], "ws.stream.qqmusic.qq.com")
+                self.assertTrue(alt["url"].startswith("https://ws.stream.qqmusic.qq.com/"))
+                self.assertEqual(peek.call_count, 2)
+
+            # All HTTPS probes fail -> silently returns proxy.
+            with mock.patch.object(cm_qq_playback, "_range_peek", return_value=("", "", 0)):
+                fb = cm_qq_playback.resolve(
+                    "004UgE7o1Gvsui", "lossless", 42, "https://music.example.test", allow_direct=True
+                )
+                self.assertEqual(fb["delivery"], "proxy")
+                self.assertTrue(fb["url"].startswith("https://music.example.test/cm/qqmusic/media/"))
+                self.assertNotIn("proxyUrl", fb)
+
+            # force_proxy=True skips direct probe and returns proxy.
+            with mock.patch.object(cm_qq_playback, "_range_peek") as peek:
+                forced = cm_qq_playback.resolve(
+                    "004UgE7o1Gvsui", "lossless", 42, "https://music.example.test",
+                    allow_direct=True, force_proxy=True,
+                )
+                self.assertEqual(forced["delivery"], "proxy")
+                peek.assert_not_called()
+
+            # DTS:X mp4 container matches _range_peek's "m4a" magic result.
+            dtsx_verified = {"format": "mp4", "mime": "audio/mp4", "size": 3019066, "durationMs": 107136, "bitrate": 223847}
+            with mock.patch.object(cm_qq_playback, "_verify_stream", return_value=dtsx_verified), \
+                    mock.patch.object(cm_qq_playback, "_range_peek", return_value=("m4a", "audio/mp4", 3019066)):
+                dtsx = cm_qq_playback.resolve(
+                    "004UgE7o1Gvsui", "dtsx", 42, "https://music.example.test", allow_direct=True
+                )
+                self.assertEqual(dtsx["delivery"], "direct")
+                self.assertEqual(dtsx["format"], "mp4")
+
+            # CM_QQ_PLAYBACK_DIRECT_TIERS restricts direct grants to allowed tiers.
+            with mock.patch.dict(os.environ, {**env, "CM_QQ_PLAYBACK_DIRECT_TIERS": "lossless,exhigh"}), \
+                    mock.patch.object(cm_qq_playback, "_range_peek", return_value=("flac", "audio/flac", 64719323)):
+                m_out = cm_qq_playback.resolve(
+                    "004UgE7o1Gvsui", "master", 42, "https://music.example.test", allow_direct=True
+                )
+                self.assertEqual(m_out["delivery"], "proxy")
+                l_out = cm_qq_playback.resolve(
+                    "004UgE7o1Gvsui", "lossless", 42, "https://music.example.test", allow_direct=True
+                )
+                self.assertEqual(l_out["delivery"], "direct")
+
+            # Per-user direct rate limit degrades gracefully to proxy.
+            with mock.patch.dict(os.environ, {**env, "CM_QQ_PLAYBACK_DIRECT_RPM": "2"}), \
+                    mock.patch.object(cm_qq_playback, "_range_peek", return_value=("flac", "audio/flac", 64719323)):
+                with cm_qq_playback._direct_rate_lock:
+                    cm_qq_playback._direct_rate_buckets.clear()
+                self.assertEqual(cm_qq_playback.resolve("004UgE7o1Gvsui", "lossless", 77, "https://music.example.test", allow_direct=True)["delivery"], "direct")
+                self.assertEqual(cm_qq_playback.resolve("004UgE7o1Gvsui", "lossless", 77, "https://music.example.test", allow_direct=True)["delivery"], "direct")
+                self.assertEqual(cm_qq_playback.resolve("004UgE7o1Gvsui", "lossless", 77, "https://music.example.test", allow_direct=True)["delivery"], "proxy")
+
+            # MV stays strictly proxy even when direct playback is enabled.
+            with mock.patch.object(cm_qq_playback, "_fetch_mv_url_from_playback", return_value="http://aqqmusic.tc.qq.com/mv.mp4?vkey=secret"):
+                mv = cm_qq_playback.resolve_video("v0012345", 42, "https://music.example.test")
+                self.assertTrue(mv["url"].startswith("https://music.example.test/cm/qqmusic/media/"))
+                self.assertNotIn("vkey", mv["url"])
 
 
 if __name__ == "__main__":

@@ -69,6 +69,7 @@ Cookie **完全由服务端注入**（客户端只需携带 CurrentMusic Bearer�
 | `durationMs` | 匹配模式可选：期望时长（毫秒整数），用于剔除试听与时长偏差过大的版本 |
 | `level` / `quality` | 默认 `auto`；支持全部 11 档 SVIP/常规音质：`dtsx`、`master`、`atmos2`、`atmos`、`hires`、`lossless`、`ogg320`、`exhigh`、`ogg192`、`standard`、`m4a` |
 | `supportsDtsX` | 仅 `level=auto` 生效，默认 `0`；客户端检测到设备支持 DTS:X 解码后传 `1`，`auto` 将优先尝试 `dtsx` 并在不支持时回落 `master`（臻品母带 4.0） |
+| `refresh` / `proxy` | 可选，传 `1` 时跳过直连、强制返回同源 `/cm/qqmusic/media/<ticket>` 代理地址（用于直连失败或卡顿回退） |
 
 音质档位说明：
 
@@ -100,7 +101,7 @@ curl -G -H "Authorization: Bearer ${CURRENTMUSIC_TOKEN}" \
   'https://music.20110208.xyz/cm/audio-sources/currentmusic-engine/resolve'
 ```
 
-成功返回短期 HTTPS 代理媒体地址（`/cm/qqmusic/media/<ticket>`，支持 `HEAD` 与单段 `Range`），响应包含 `url`、`level`（直连为实际档位，匹配模式为 `matched`）、`quality`、`requestedLevel`、`type`/`format`、`br`/`bitrate`、`size`、`durationMs`、`expi`/`expiresIn`、`provider: "qqmusic"`、`source: "currentmusic-engine:qqmusic"`、`sourceId`；匹配模式额外附带 `matchSource: "qqmusic"`、`sourceTitle` 与 `expectedDurationMs`。
+启用服务端直连开关（`CM_QQ_PLAYBACK_DIRECT=1`）时，站内接口会先对白名单 QQ HTTPS CDN 域执行 `Range` 探活：成功则返回 `delivery: "direct"`、`host`、主直连 `url` 及备用短期代理地址 `proxyUrl`（`/cm/qqmusic/media/<ticket>`），客户端播放出错可零往返切回 `proxyUrl` 或携带 `refresh=1` 强制走代理；探活失败、超出单用户直连频控、音质不在 `CM_QQ_PLAYBACK_DIRECT_TIERS` 白名单或关闭直连开关时，自动返回 `delivery: "proxy"` 与同源代理地址。外接 Passport 接口 `/cm/music-service/v1/playback.resolve` 与 MV 始终保持纯代理，所有响应均为 `Cache-Control: no-store`。响应包含 `url`、`delivery`、`host`、`proxyUrl`（仅直连命中时）、`level`（直连为实际档位，匹配模式为 `matched`）、`quality`、`requestedLevel`、`type`/`format`、`br`/`bitrate`、`size`、`durationMs`、`expi`/`expiresIn`、`provider: "qqmusic"`、`source: "currentmusic-engine:qqmusic"`、`sourceId`；匹配模式额外附带 `matchSource: "qqmusic"`、`sourceTitle` 与 `expectedDurationMs`。
 
 ### 酷狗概念版（`platform=kugou`）
 

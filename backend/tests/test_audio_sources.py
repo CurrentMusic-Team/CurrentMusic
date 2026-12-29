@@ -275,10 +275,35 @@ class AudioSourceTests(unittest.TestCase):
             self.assertNotIn("matchSource", body)
             self.assertEqual(qq_resolve.call_args.args[:2], ("004UgE7o1Gvsui", "master"))
             self.assertFalse(qq_resolve.call_args.kwargs["supports_dtsx"])
+            self.assertTrue(qq_resolve.call_args.kwargs["allow_direct"])
+            self.assertFalse(qq_resolve.call_args.kwargs["force_proxy"])
 
             status, _ = self.get(f"{RESOLVE}?platform=qqmusic&id=004UgE7o1Gvsui&level=auto&supportsDtsX=1", token)
             self.assertEqual(status, 200)
             self.assertTrue(qq_resolve.call_args.kwargs["supports_dtsx"])
+
+            status, _ = self.get(f"{RESOLVE}?platform=qqmusic&id=004UgE7o1Gvsui&level=lossless&refresh=1", token)
+            self.assertEqual(status, 200)
+            self.assertTrue(qq_resolve.call_args.kwargs["force_proxy"])
+
+            status, _ = self.get(f"{RESOLVE}?platform=qqmusic&id=004UgE7o1Gvsui&level=lossless&proxy=1", token)
+            self.assertEqual(status, 200)
+            self.assertTrue(qq_resolve.call_args.kwargs["force_proxy"])
+
+        direct_resolved = {
+            **resolved,
+            "url": "https://aqqmusic.tc.qq.com/F000004UgE7o1Gvsui.flac?vkey=abc&uin=123",
+            "proxyUrl": resolved["url"],
+            "delivery": "direct",
+            "host": "aqqmusic.tc.qq.com",
+        }
+        with mock.patch.object(cm_qq_playback, "playback_enabled", return_value=True), \
+                mock.patch.object(cm_qq_playback, "resolve", return_value=direct_resolved):
+            status, body = self.get(f"{RESOLVE}?platform=qqmusic&id=004UgE7o1Gvsui&level=lossless", token)
+            self.assertEqual(status, 200)
+            self.assertEqual(body["delivery"], "direct")
+            self.assertEqual(body["host"], "aqqmusic.tc.qq.com")
+            self.assertEqual(body["proxyUrl"], resolved["url"])
 
         qq_matched = {
             **resolved,
@@ -298,3 +323,5 @@ class AudioSourceTests(unittest.TestCase):
             self.assertEqual(body["expectedDurationMs"], 269000)
             qq_match.assert_called_once()
             self.assertFalse(qq_match.call_args.kwargs["supports_dtsx"])
+            self.assertTrue(qq_match.call_args.kwargs["allow_direct"])
+            self.assertFalse(qq_match.call_args.kwargs["force_proxy"])
