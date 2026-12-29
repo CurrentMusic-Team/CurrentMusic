@@ -281,6 +281,13 @@ class AudioSourceTests(unittest.TestCase):
             status, _ = self.get(f"{RESOLVE}?platform=qqmusic&id=004UgE7o1Gvsui&level=auto&supportsDtsX=1", token)
             self.assertEqual(status, 200)
             self.assertTrue(qq_resolve.call_args.kwargs["supports_dtsx"])
+            self.assertFalse(qq_resolve.call_args.kwargs["supports_dolby"])
+
+            status, _ = self.get(f"{RESOLVE}?platform=qqmusic&id=004UgE7o1Gvsui&level=auto&supportsDolby=1&supports360ra=1&strict=1", token)
+            self.assertEqual(status, 200)
+            self.assertTrue(qq_resolve.call_args.kwargs["supports_dolby"])
+            self.assertTrue(qq_resolve.call_args.kwargs["supports_360ra"])
+            self.assertTrue(qq_resolve.call_args.kwargs["strict"])
 
             status, _ = self.get(f"{RESOLVE}?platform=qqmusic&id=004UgE7o1Gvsui&level=lossless&refresh=1", token)
             self.assertEqual(status, 200)

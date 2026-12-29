@@ -766,17 +766,22 @@ def _file_qualities(file_info):
     if not isinstance(file_info, dict):
         return []
     size_new = file_info.get("size_new") if isinstance(file_info.get("size_new"), list) else []
+    size_360ra = file_info.get("size_360ra") if isinstance(file_info.get("size_360ra"), list) else []
     specs = [
-        ("master", "臻品母带", _number(size_new[0]) if len(size_new) > 0 else 0),
+        ("dolby", "杜比全景声", _number(file_info.get("size_dolby")) or (_number(size_new[10]) if len(size_new) > 10 else 0)),
+        ("360ra", "360 Reality Audio", max((_number(x) for x in size_360ra), default=0)),
+        ("dtsx", "DTS:X", _number(size_new[9]) if len(size_new) > 9 else 0),
+        ("master", "臻品母带 4.0", _number(size_new[0]) if len(size_new) > 0 else 0),
+        ("atmos", "臻品全景声 4.0", (_number(size_new[2]) if len(size_new) > 2 else 0) or (_number(size_new[6]) if len(size_new) > 6 else 0)),
         ("atmos2", "臻品音质 2.0", _number(size_new[1]) if len(size_new) > 1 else 0),
-        ("atmos", "臻品全景声", _number(size_new[2]) if len(size_new) > 2 else 0),
-        ("hires", "Hi-Res", _number(file_info.get("size_hires"))),
-        ("lossless", "无损 FLAC", _number(file_info.get("size_flac"))),
-        ("ogg320", "OGG 320k", _number(file_info.get("size_320ogg"))),
-        ("exhigh", "高品质 320k", _number(file_info.get("size_320mp3"))),
+        ("hires", "Hi-Res 无损", _number(file_info.get("size_hires"))),
+        ("lossless", "SQ 无损 FLAC", _number(file_info.get("size_flac"))),
+        ("ogg320", "HQ OGG 320k", _number(file_info.get("size_320ogg")) or (_number(size_new[3]) if len(size_new) > 3 else 0)),
+        ("exhigh", "HQ MP3 320k", _number(file_info.get("size_320mp3"))),
         ("ogg192", "OGG 192k", _number(file_info.get("size_192ogg"))),
+        ("nac", "NAC 品质", _number(size_new[7]) if len(size_new) > 7 else 0),
         ("standard", "标准 128k", _number(file_info.get("size_128mp3"))),
-        ("m4a", "M4A 96k", _number(file_info.get("size_96aac"))),
+        ("m4a", "标准 M4A 96k", _number(file_info.get("size_96aac"))),
     ]
     return [{"level": level, "label": label, "br": 0, "size": size} for level, label, size in specs if size > 0]
 

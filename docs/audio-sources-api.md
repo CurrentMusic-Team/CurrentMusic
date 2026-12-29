@@ -67,26 +67,30 @@ Cookie **完全由服务端注入**（客户端只需携带 CurrentMusic Bearer�
 | `title` | 匹配模式必填：歌曲名称（1–200 字符） |
 | `artist` | 匹配模式可选：歌手名称（最多 200 字符） |
 | `durationMs` | 匹配模式可选：期望时长（毫秒整数），用于剔除试听与时长偏差过大的版本 |
-| `level` / `quality` | 默认 `auto`；支持全部 11 档 SVIP/常规音质：`dtsx`、`master`、`atmos2`、`atmos`、`hires`、`lossless`、`ogg320`、`exhigh`、`ogg192`、`standard`、`m4a` |
-| `supportsDtsX` | 仅 `level=auto` 生效，默认 `0`；客户端检测到设备支持 DTS:X 解码后传 `1`，`auto` 将优先尝试 `dtsx` 并在不支持时回落 `master`（臻品母带 4.0） |
+| `level` / `quality` | 默认 `auto`；完整对齐 QQ 音乐 11 大类音质（14 个细分档位）：`dolby`、`360ra`、`dtsx`、`master`、`atmos`、`atmos2`、`hires`、`lossless`、`ogg320`、`exhigh`、`ogg192`、`nac`、`standard`、`m4a` |
+| `supportsDolby` / `supports360ra` / `supportsDtsX` | 仅 `level=auto`（及空间音质向下顺位回退）生效，默认 `0`；分别声明设备支持杜比全景声（E-AC-3/AC-4）、360 Reality Audio（MPEG-H `mhm1`）、DTS:X 解码 |
+| `strict` | 默认 `0`（缺失时按官方顺序自动顺位降级，保证可播放）；传 `1` 时仅探测指定档位，缺失返回 `403 playback_unavailable` |
 | `refresh` / `proxy` | 可选，传 `1` 时跳过直连、强制返回同源 `/cm/qqmusic/media/<ticket>` 代理地址（用于直连失败或卡顿回退） |
 
 音质档位说明：
 
 | `level` / `quality` | 上游 `jsososo` `type` | 封装与编码 | 说明 |
 | --- | --- | --- | --- |
-| `auto` | 按序降级 | 自适应 | 默认依次尝试 `master → atmos2 → atmos → hires → lossless → ogg320 → exhigh → ogg192 → standard → m4a`；传 `supportsDtsX=1` 时优先尝试 `dtsx` |
+| `auto` | 按序降级 | 自适应 | 默认依次尝试 `master → atmos → atmos2 → hires → lossless → ogg320 → exhigh → ogg192 → standard → m4a`（不含 `nac`）；按设备能力依次前置 `dolby`、`360ra`、`dtsx` |
+| `dolby` | `dolby` | MP4 (`D003`→`D002`→`D001` E-AC-3；`D008`→`D004` AC-4) | 杜比全景声（SVIP，需设备或软解支持） |
+| `360ra` | `360ra` | MP4 (`RA04`→`RA03`→`RA02`→`RA01` / `mhm1`) | 360 Reality Audio（SVIP，MPEG-H 3D Audio） |
 | `dtsx` | `dtsx` | MP4 (`DT03` / `dtsx`) | DTS:X 5.1（SVIP，需设备支持 DTS:X 解码） |
-| `master` | `master` | FLAC (`AI00`) | 臻品母带（SVIP） |
-| `atmos2` | `atmos2` | FLAC (`Q001`) | 臻品音质 2.0（SVIP） |
-| `atmos` | `atmos` | FLAC (`Q000`) | 臻品全景声（SVIP） |
-| `hires` | `hires` | FLAC (`RS01`) | Hi-Res（SVIP） |
-| `lossless` | `flac` | FLAC (`F000`) | 无损 SQ FLAC |
-| `ogg320` | `ogg320` | OGG (`O800`) | OGG 320k |
-| `exhigh` | `320` | MP3 (`M800`) | 极高 320k MP3 |
+| `master` | `master` | FLAC (`AI00`) | 臻品母带 4.0（SVIP，最高 24-bit/192 kHz） |
+| `atmos` | `atmos` | FLAC/OGG (`Q001` 5.1 / `Q003` 7.1.4 / `Q005` 9.1.6) | 臻品全景声 4.0（SVIP） |
+| `atmos2` | `atmos2` | FLAC (`Q000`) | 臻品音质 2.0（SVIP） |
+| `hires` | `hires` | FLAC (`RS01`) | Hi-Res 无损（SVIP，最高 24-bit/192 kHz） |
+| `lossless` | `flac` | FLAC (`F000`) | SQ 无损 FLAC |
+| `ogg320` | `ogg320` | OGG (`O800`) | HQ 高品质 OGG 320k |
+| `exhigh` | `320` | MP3 (`M800`) | HQ 高品质 MP3 320k |
 | `ogg192` | `ogg192` | OGG (`O600`) | OGG 192k |
+| `nac` | `nac` | NAC (`TL01` / `NAC_`) | NAC 品质（腾讯自研 AICodec，仅显式请求时返回） |
 | `standard` | `128` | MP3 (`M500`) | 标准 128k MP3（缺失时回退 `m4a`） |
-| `m4a` | `m4a` | M4A (`C400`) | 96k AAC |
+| `m4a` | `m4a` | M4A (`C400`) | 标准 96k AAC |
 
 ```sh
 # 1) 直传 QQ song MID（请求臻品母带）

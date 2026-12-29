@@ -111,7 +111,9 @@ export async function resolveServerAudio(
     proxy = false,
     supportsDolby = false,
     supportsVivid = true,
+    supports360ra = false,
     supportsDtsX = false,
+    strict = false,
     title = '',
     artist = '',
     durationMs = 0,
@@ -139,12 +141,15 @@ export async function resolveServerAudio(
       if (Number(durationMs) > 0) query.set('durationMs', String(Math.round(Number(durationMs))));
     }
     const validQq = [
-      'auto', 'dtsx', 'master', 'atmos2', 'atmos', 'hires', 'lossless',
-      'ogg320', 'exhigh', 'ogg192', 'standard', 'm4a',
+      'auto', 'dolby', '360ra', 'dtsx', 'master', 'atmos', 'atmos2', 'hires', 'lossless',
+      'ogg320', 'exhigh', 'ogg192', 'nac', 'standard', 'm4a',
     ].includes(level) ? level : 'auto';
     query.set('level', validQq);
     if (refresh) query.set('refresh', '1');
     if (proxy) query.set('proxy', '1');
+    if (strict) query.set('strict', '1');
+    if (validQq === 'auto' && supportsDolby) query.set('supportsDolby', '1');
+    if (validQq === 'auto' && supports360ra) query.set('supports360ra', '1');
     if (validQq === 'auto' && supportsDtsX) query.set('supportsDtsX', '1');
   } else if (platform === 'kugou') {
     if (!id && title) {

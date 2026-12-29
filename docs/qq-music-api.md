@@ -66,7 +66,7 @@ curl 'https://music.20110208.xyz/cm/music-service/v1/playback.resolve' \
 
 ### 音质档位与自研音源回退
 
-服务端注入 Cookie 的取流模式支持全部 11 档 SVIP/常规音质及 `auto` 自动降级：`dtsx`、`master`、`atmos2`、`atmos`、`hires`、`lossless`、`ogg320`、`exhigh`、`ogg192`、`standard`、`m4a`。`auto` 默认从 `master`（臻品母带 4.0）开始降级；客户端检测到设备支持 DTS:X 解码后传 `supportsDtsX=1` 时优先尝试 `dtsx`（DTS:X 5.1），歌曲不支持时回落 `master`。指定档位不可用时返回 `403 playback_unavailable`，未启用服务端取流时返回 `503 qq_unavailable`。
+服务端注入 Cookie 的取流模式已完整对齐 QQ 音乐全部 11 大类音质（14 个细分档位）及 `auto` 自动降级：`dolby`（杜比全景声）、`360ra`（360 Reality Audio）、`dtsx`（DTS:X）、`master`（臻品母带 4.0）、`atmos`（臻品全景声 4.0：`Q001` 5.1 / `Q003` 7.1.4 / `Q005` 9.1.6）、`atmos2`（臻品音质 2.0：`Q000`）、`hires`（Hi-Res 无损）、`lossless`（SQ 无损 FLAC）、`ogg320`（HQ OGG 320k）、`exhigh`（HQ MP3 320k）、`ogg192`（OGG 192k）、`nac`（NAC 品质 / AICodec）、`standard`（标准 128k）、`m4a`（标准 M4A 96k）。`auto` 默认按 `master → atmos → atmos2 → hires → lossless → ogg320 → exhigh → ogg192 → standard → m4a` 降级（不含 `nac`）；客户端声明 `supportsDolby=1`、`supports360ra=1`、`supportsDtsX=1` 时按 `dolby → 360ra → dtsx` 依次前置。默认 `strict=0` 在指定档位缺失时按官方顺序自动顺位降级；传 `strict=1` 时严格探测单档，不可用返回 `403 playback_unavailable`。未启用服务端取流时返回 `503 qq_unavailable`。
 
 流声引擎的跨平台直连与匹配取链同样可通过 `GET /cm/audio-sources/currentmusic-engine/resolve?platform=qqmusic&...` 调用，支持 `id`（QQ `songmid`）直连和 `title`/`artist`/`durationMs` 跨平台匹配。详见[自研音源导入与取链](audio-sources-api.md#qq-音乐platformqqmusic)。
 

@@ -9,18 +9,21 @@ export const QQ_QUALITIES = [
   { key: 'lossless', label: '无损 FLAC' },
 ];
 export const QQ_SERVER_QUALITIES = [
-  { key: 'auto', label: '自动·最高', spec: 'DTS:X / SVIP 优先' },
+  { key: 'auto', label: '自动·最高', spec: '杜比 / 空间 / SVIP 优先' },
+  { key: 'dolby', label: '杜比全景声', spec: 'SVIP · E-AC-3 / AC-4' },
+  { key: '360ra', label: '360 Reality Audio', spec: 'SVIP · MPEG-H' },
   { key: 'dtsx', label: 'DTS:X', spec: 'SVIP · 5.1' },
-  { key: 'master', label: '臻品母带', spec: 'SVIP · FLAC' },
+  { key: 'master', label: '臻品母带 4.0', spec: 'SVIP · 24bit/192k' },
+  { key: 'atmos', label: '臻品全景声 4.0', spec: 'SVIP · 5.1 / 7.1.4' },
   { key: 'atmos2', label: '臻品音质 2.0', spec: 'SVIP · FLAC' },
-  { key: 'atmos', label: '臻品全景声', spec: 'SVIP · FLAC' },
-  { key: 'hires', label: 'Hi-Res', spec: 'SVIP · FLAC' },
-  { key: 'lossless', label: '无损 FLAC', spec: 'SQ · FLAC' },
-  { key: 'ogg320', label: 'OGG 320k', spec: 'OGG' },
-  { key: 'exhigh', label: '极高 320k', spec: 'MP3' },
+  { key: 'hires', label: 'Hi-Res 无损', spec: 'SVIP · FLAC' },
+  { key: 'lossless', label: 'SQ 无损 FLAC', spec: 'SQ · FLAC' },
+  { key: 'ogg320', label: 'HQ OGG 320k', spec: 'OGG' },
+  { key: 'exhigh', label: 'HQ MP3 320k', spec: 'MP3' },
   { key: 'ogg192', label: 'OGG 192k', spec: 'OGG' },
+  { key: 'nac', label: 'NAC 品质', spec: 'AICodec' },
   { key: 'standard', label: '标准 128k', spec: 'MP3' },
-  { key: 'm4a', label: 'M4A 96k', spec: 'AAC' },
+  { key: 'm4a', label: '标准 M4A 96k', spec: 'AAC' },
 ];
 const ALL_QQ_QUALITY_KEYS = new Set(QQ_SERVER_QUALITIES.map(item => item.key));
 const CLASSIC_QQ_QUALITY_KEYS = new Set(QQ_QUALITIES.map(item => item.key));
@@ -137,17 +140,24 @@ export function supportsDtsX() {
 
 export function mapNeteaseToQqQuality(level) {
   const map = {
+    dolby: 'dolby',
+    '360ra': '360ra',
+    qq_360ra: '360ra',
     dtsx: 'dtsx',
     qq_dts_x: 'dtsx',
     jymaster: 'master',
-    jyeffect: 'atmos2',
+    qq_master: 'master',
     sky: 'atmos',
     vivid: 'atmos',
-    dolby: 'atmos',
+    qq_surround: 'atmos',
+    jyeffect: 'atmos2',
+    qq_studio: 'atmos2',
     hires: 'hires',
     lossless: 'lossless',
     exhigh: 'exhigh',
     higher: 'ogg192',
+    nac: 'nac',
+    qq_nac: 'nac',
     standard: 'standard',
   };
   return map[String(level || '').toLowerCase()] || 'auto';
@@ -177,12 +187,15 @@ function createQqLinkedController(parentSignal, ms) {
   return { signal: ctl?.signal, timeout, cleanup };
 }
 
-export async function resolveQqServerSong(song, level, { signal, refresh = false, proxy = false } = {}) {
+export async function resolveQqServerSong(song, level, { signal, refresh = false, proxy = false, supportsDolby = false, supports360ra = false, strict = false } = {}) {
   const site = connection();
   if (!site.token) throw Object.assign(new Error('请先登录 CurrentMusic'), { status: 401, noAutoNext: true });
   const selected = ALL_QQ_QUALITY_KEYS.has(level) ? level : qqQuality();
   const query = new URLSearchParams({ platform: 'qqmusic', id: song.qq_mid, level: selected });
+  if (selected === 'auto' && supportsDolby) query.set('supportsDolby', '1');
+  if (selected === 'auto' && supports360ra) query.set('supports360ra', '1');
   if (selected === 'auto' && supportsDtsX()) query.set('supportsDtsX', '1');
+  if (strict) query.set('strict', '1');
   if (refresh) query.set('refresh', '1');
   if (proxy) query.set('proxy', '1');
   const response = await fetch(site.base + '/audio-sources/currentmusic-engine/resolve?' + query, {
@@ -218,7 +231,7 @@ export async function resolveQqServerSong(song, level, { signal, refresh = false
   };
 }
 
-export async function resolveQqFallback(meta, { level = 'auto', timeoutMs = 9000, signal, refresh = false, proxy = false } = {}) {
+export async function resolveQqFallback(meta, { level = 'auto', timeoutMs = 9000, signal, refresh = false, proxy = false, supportsDolby = false, supports360ra = false } = {}) {
   if (signal?.aborted) return null;
   const base = settings.base, token = auth.token;
   if (!base || !token || !meta?.name) return null;
@@ -230,6 +243,8 @@ export async function resolveQqFallback(meta, { level = 'auto', timeoutMs = 9000
     title: String(meta.name),
     level: mappedLevel,
   });
+  if (mappedLevel === 'auto' && supportsDolby) query.set('supportsDolby', '1');
+  if (mappedLevel === 'auto' && supports360ra) query.set('supports360ra', '1');
   if (mappedLevel === 'auto' && supportsDtsX()) query.set('supportsDtsX', '1');
   if (refresh) query.set('refresh', '1');
   if (proxy) query.set('proxy', '1');

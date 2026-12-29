@@ -862,6 +862,10 @@ def qqmusic_operation(operation, data, uid, origin, *, allow_direct=False):
             string(data, "quality", 16, default="auto"),
             uid,
             origin,
+            supports_dolby=bool(data.get("supportsDolby")),
+            supports_360ra=bool(data.get("supports360ra")),
+            supports_dtsx=bool(data.get("supportsDtsX")),
+            strict=bool(data.get("strict")),
             allow_direct=allow_direct,
             force_proxy=force_proxy,
         )

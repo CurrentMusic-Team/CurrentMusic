@@ -190,7 +190,13 @@ async function resolveCrossPlatformFallback(meta, opts, { ncmId = 0, level = 'au
   // 顺位 1：QQ 音乐（服务端注入 Cookie）
   if (!opts?.skipQqmusic && !skipQqmusic) {
     try { opts?.onFallback?.('qqmusic'); } catch { /* 忽略 */ }
-    const qq = await resolveQqFallback(meta, { level, timeoutMs: 9000, signal: opts?.signal, refresh: !!opts?.refresh });
+    const qq = await resolveQqFallback(meta, {
+      level,
+      timeoutMs: 9000,
+      signal: opts?.signal,
+      refresh: !!opts?.refresh,
+      supportsDolby: opts?.supportsDolby ?? supportsDolby(),
+    });
     if (qq?.url) return qq;
     if (opts?.signal?.aborted) return null;
   }
@@ -256,16 +262,18 @@ export async function resolveSongUrl(meta, level, immerse, opts) {
     }
   }
   if (isQqSong(meta)) {
+    const qqDolby = opts?.supportsDolby ?? supportsDolby();
     try {
       const serverSource = network.provider === 'server' ? importedServerAudio() : null;
       if (serverSource?.selected && serverSource.platforms?.includes('qqmusic')) {
         const raw = await resolveServerAudio(meta.qq_mid, level, {
           platform: 'qqmusic',
           refresh: !!opts?.refresh,
+          supportsDolby: qqDolby,
         });
-        return formatSongUrl(raw, level) || raw;
+        return formatSongUrl(raw, level, { supportsDolby: qqDolby }) || raw;
       }
-      return await resolveQqSong(meta, level, opts);
+      return await resolveQqSong(meta, level, { ...opts, supportsDolby: qqDolby });
     } catch (e) {
       const caps = await qqCapabilities().catch(() => null);
       if ((!hasQqSession() && !caps?.playback) || e.status === 401 || e.code === 'account_access_restricted' || opts?.noFallback) throw e;
@@ -351,6 +359,7 @@ async function resolveProviderUrl(meta, level, immerse, opts, provider = network
             artist: meta.artists || '',
             durationMs: Number(meta.duration) || 0,
             refresh: !!opts?.refresh,
+            supportsDolby: serverOpts.supportsDolby,
           });
           if (fallback?.url) return { ...fallback, provider: 'qqmusic', level: 'qqmusic', fallback: true };
         } catch { /* fall through to KuGou */ }

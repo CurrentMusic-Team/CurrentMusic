@@ -34,10 +34,25 @@ _range = re.compile(r"bytes=(?:[0-9]{1,12}-[0-9]{0,12}|-[0-9]{1,12})")
 _content_range = re.compile(r"bytes (?:[0-9]{1,12}-[0-9]{1,12}/[0-9]{1,12}|\*/[0-9]{1,12})")
 
 QUALITIES = (
+    "dolby",
+    "360ra",
     "dtsx",
     "master",
-    "atmos2",
     "atmos",
+    "atmos2",
+    "hires",
+    "lossless",
+    "ogg320",
+    "exhigh",
+    "ogg192",
+    "nac",
+    "standard",
+    "m4a",
+)
+_BASE_LADDER = (
+    "master",
+    "atmos",
+    "atmos2",
     "hires",
     "lossless",
     "ogg320",
@@ -47,33 +62,52 @@ QUALITIES = (
     "m4a",
 )
 UPSTREAM_TYPES = {
+    "dolby": "dolby",
+    "360ra": "360ra",
     "dtsx": "dtsx",
     "master": "master",
-    "atmos2": "atmos2",
     "atmos": "atmos",
+    "atmos2": "atmos2",
     "hires": "hires",
     "lossless": "flac",
     "ogg320": "ogg320",
     "exhigh": "320",
     "ogg192": "ogg192",
+    "nac": "nac",
     "standard": "128",
     "m4a": "m4a",
 }
 _NETEASE_LEVEL_MAP = {
+    "dolby": "dolby",
+    "360ra": "360ra",
+    "qq_360ra": "360ra",
     "dtsx": "dtsx",
     "qq_dts_x": "dtsx",
     "jymaster": "master",
-    "jyeffect": "atmos2",
+    "qq_master": "master",
     "sky": "atmos",
     "vivid": "atmos",
-    "dolby": "atmos",
+    "qq_surround": "atmos",
+    "jyeffect": "atmos2",
+    "qq_studio": "atmos2",
     "hires": "hires",
     "lossless": "lossless",
     "exhigh": "exhigh",
     "higher": "ogg192",
+    "nac": "nac",
+    "qq_nac": "nac",
     "standard": "standard",
 }
 _formats = {
+    "eac3": ("mp4", "audio/mp4"),
+    "ec-3": ("mp4", "audio/mp4"),
+    "ac3": ("mp4", "audio/mp4"),
+    "ac-3": ("mp4", "audio/mp4"),
+    "ac4": ("mp4", "audio/mp4"),
+    "ac-4": ("mp4", "audio/mp4"),
+    "mpegh_3d_audio": ("mp4", "audio/mp4"),
+    "mhm1": ("mp4", "audio/mp4"),
+    "mha1": ("mp4", "audio/mp4"),
     "dtsx": ("mp4", "audio/mp4"),
     "dts": ("mp4", "audio/mp4"),
     "dtse": ("mp4", "audio/mp4"),
@@ -84,9 +118,16 @@ _formats = {
     "aac": ("m4a", "audio/mp4"),
     "vorbis": ("ogg", "audio/ogg"),
     "opus": ("ogg", "audio/ogg"),
+    "nac": ("nac", "application/octet-stream"),
 }
+_DOLBY_CODECS = frozenset({"eac3", "ec-3", "ac3", "ac-3", "ac4", "ac-4"})
+_RA360_CODECS = frozenset({"mpegh_3d_audio", "mhm1", "mha1"})
 _DTS_CODECS = frozenset({"dtsx", "dts", "dtse", "dtsh", "dtsl"})
-_FLAC_TIERS = frozenset({"master", "atmos2", "atmos", "hires", "lossless"})
+_MP4_SPATIAL_TIERS = frozenset({"dolby", "360ra", "dtsx"})
+_SPATIAL_CODECS = _DOLBY_CODECS | _RA360_CODECS | _DTS_CODECS
+_FLAC_TIERS = frozenset({"master", "atmos2", "hires", "lossless"})
+_ATMOS_MAGIC = frozenset({"flac", "ogg"})
+_ATMOS_CODECS = frozenset({"flac", "vorbis", "opus"})
 _OGG_TIERS = frozenset({"ogg320", "ogg192"})
 _ticket_ttl = 480
 _max_size = 512 * 1024 * 1024
@@ -353,6 +394,8 @@ def _magic_format(chunk):
         return "flac", "audio/flac"
     if len(chunk) >= 4 and chunk[:4] == b"OggS":
         return "ogg", "audio/ogg"
+    if len(chunk) >= 4 and chunk[:4] == b"NAC_":
+        return "nac", "application/octet-stream"
     if len(chunk) >= 8 and chunk[4:8] == b"ftyp":
         return "m4a", "audio/mp4"
     if len(chunk) >= 3 and chunk[:3] == b"ID3":
@@ -462,13 +505,25 @@ def _verify_stream(url, expected_duration_ms=0, level=""):
     peek_type, peek_mime, peek_size = _range_peek(url)
     if not peek_type:
         return None
+    if level == "nac":
+        if peek_type != "nac":
+            return None
+        return {
+            "format": "nac",
+            "mime": "application/octet-stream",
+            "size": peek_size,
+            "durationMs": expected_duration_ms or 0,
+            "bitrate": 0,
+        }
     if level in _FLAC_TIERS and peek_type != "flac":
+        return None
+    if level == "atmos" and peek_type not in _ATMOS_MAGIC:
         return None
     if level in _OGG_TIERS and peek_type != "ogg":
         return None
     if level == "exhigh" and peek_type != "mp3":
         return None
-    if level == "dtsx" and peek_type != "m4a":
+    if level in _MP4_SPATIAL_TIERS and peek_type != "m4a":
         return None
     if level == "m4a" and peek_type != "m4a":
         return None
@@ -476,7 +531,7 @@ def _verify_stream(url, expected_duration_ms=0, level=""):
     probed = _probe(url)
     if probed is None:
         return {
-            "format": "mp4" if level == "dtsx" else peek_type,
+            "format": "mp4" if level in _MP4_SPATIAL_TIERS else peek_type,
             "mime": peek_mime,
             "size": peek_size,
             "durationMs": 0,
@@ -487,7 +542,7 @@ def _verify_stream(url, expected_duration_ms=0, level=""):
         # Could not parse via loopback ffprobe (e.g. unit test / non-standard container):
         # rely on verified Range magic bytes.
         return {
-            "format": "mp4" if level == "dtsx" else peek_type,
+            "format": "mp4" if level in _MP4_SPATIAL_TIERS else peek_type,
             "mime": peek_mime,
             "size": peek_size,
             "durationMs": 0,
@@ -495,11 +550,17 @@ def _verify_stream(url, expected_duration_ms=0, level=""):
         }
     if codec not in _formats:
         return None
+    if level == "dolby" and codec not in _DOLBY_CODECS:
+        return None
+    if level == "360ra" and codec not in _RA360_CODECS:
+        return None
     if level == "dtsx" and codec not in _DTS_CODECS:
         return None
-    if level == "m4a" and codec in _DTS_CODECS:
+    if level == "m4a" and codec in _SPATIAL_CODECS:
         return None
     if level in _FLAC_TIERS and codec != "flac":
+        return None
+    if level == "atmos" and codec not in _ATMOS_CODECS:
         return None
     if level in _OGG_TIERS and codec not in ("vorbis", "opus"):
         return None
@@ -545,6 +606,34 @@ def _fetch_upstream_url(songmid, upstream_type):
     return url if isinstance(url, str) else ""
 
 
+def _build_ladder(quality, *, supports_dolby=False, supports_360ra=False, supports_dtsx=False, strict=False):
+    if quality == "auto":
+        spatial = []
+        if supports_dolby:
+            spatial.append("dolby")
+        if supports_360ra:
+            spatial.append("360ra")
+        if supports_dtsx:
+            spatial.append("dtsx")
+        return (*spatial, *_BASE_LADDER)
+    if strict:
+        return (quality,)
+    if quality == "nac":
+        return ("nac", "standard", "m4a")
+    if quality in _MP4_SPATIAL_TIERS:
+        ordered = [quality]
+        spatial_order = ("dolby", "360ra", "dtsx")
+        start = spatial_order.index(quality) + 1
+        flags = {"dolby": supports_dolby, "360ra": supports_360ra, "dtsx": supports_dtsx}
+        for sp in spatial_order[start:]:
+            if flags[sp]:
+                ordered.append(sp)
+        return (*ordered, *_BASE_LADDER)
+    if quality in _BASE_LADDER:
+        return _BASE_LADDER[_BASE_LADDER.index(quality):]
+    return (quality,)
+
+
 def resolve(
     songmid,
     quality,
@@ -552,7 +641,10 @@ def resolve(
     origin,
     *,
     expected_duration_ms=0,
+    supports_dolby=False,
+    supports_360ra=False,
     supports_dtsx=False,
+    strict=False,
     allow_direct=False,
     force_proxy=False,
 ):
@@ -564,12 +656,13 @@ def resolve(
     if not playback_enabled():
         raise Error(503, "qq_unavailable", "QQ 音乐服务端取流未启用")
 
-    if quality == "auto":
-        ladder = QUALITIES if supports_dtsx else tuple(q for q in QUALITIES if q != "dtsx")
-    elif quality == "standard":
-        ladder = ("standard", "m4a")
-    else:
-        ladder = (quality,)
+    ladder = _build_ladder(
+        quality,
+        supports_dolby=supports_dolby,
+        supports_360ra=supports_360ra,
+        supports_dtsx=supports_dtsx,
+        strict=strict,
+    )
 
     for tier in ladder:
         candidate = _fetch_upstream_url(songmid, UPSTREAM_TYPES[tier])
@@ -628,7 +721,10 @@ def resolve_match(
     uid=0,
     origin="",
     max_attempts=2,
+    supports_dolby=False,
+    supports_360ra=False,
     supports_dtsx=False,
+    strict=False,
     allow_direct=False,
     force_proxy=False,
 ):
@@ -687,7 +783,10 @@ def resolve_match(
                 uid,
                 origin,
                 expected_duration_ms=duration_ms or cand["durationMs"],
+                supports_dolby=supports_dolby,
+                supports_360ra=supports_360ra,
                 supports_dtsx=supports_dtsx,
+                strict=strict,
                 allow_direct=allow_direct,
                 force_proxy=force_proxy,
             )

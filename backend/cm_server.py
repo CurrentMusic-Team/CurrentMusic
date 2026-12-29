@@ -1051,6 +1051,7 @@ def resolve_play_url(ncm_id, level="auto", immerse=None, real_ip=None,
             try:
                 qq = cm_qq_playback.resolve_match(title, artist, duration_ms, quality=qq_quality,
                                                   uid=user["id"], origin=origin,
+                                                  supports_dolby=supports_dolby,
                                                   supports_dtsx=supports_dtsx,
                                                   allow_direct=not cn_ip,
                                                   force_proxy=bool(refresh))
@@ -2985,7 +2986,10 @@ def route(handler, method):
                 except ValueError:
                     return jresp(handler, 400, {"code": "invalid_input", "error": "durationMs 必须是整数"})
             quality = (q.get("level") or q.get("quality") or "auto").strip().lower()
+            supports_dolby = _truthy(q.get("supportsDolby", "0"))
+            supports_360ra = _truthy(q.get("supports360ra", "0"))
             supports_dtsx = _truthy(q.get("supportsDtsX", "0"))
+            strict = _truthy(q.get("strict", "0"))
             force_proxy = _truthy(q.get("refresh", "0")) or _truthy(q.get("proxy", "0"))
             if not ident and not title:
                 return jresp(handler, 400, {"code": "invalid_input", "error": "需要提供 QQ 音乐曲目 id 或曲目 title"})
@@ -2993,7 +2997,10 @@ def route(handler, method):
                 if ident:
                     result = cm_qq_playback.resolve(
                         ident, quality, user["id"], base_url(handler),
+                        supports_dolby=supports_dolby,
+                        supports_360ra=supports_360ra,
                         supports_dtsx=supports_dtsx,
+                        strict=strict,
                         allow_direct=True,
                         force_proxy=force_proxy,
                     )
@@ -3002,7 +3009,10 @@ def route(handler, method):
                     result = cm_qq_playback.resolve_match(
                         title, artist, duration_ms, quality,
                         uid=user["id"], origin=base_url(handler),
+                        supports_dolby=supports_dolby,
+                        supports_360ra=supports_360ra,
                         supports_dtsx=supports_dtsx,
+                        strict=strict,
                         allow_direct=True,
                         force_proxy=force_proxy,
                     )
