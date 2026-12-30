@@ -129,3 +129,12 @@
 .cm-poll-versions h4 { margin: 0 0 6px; font-size: 13px; }
 .cm-poll-version-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .cm-poll-subtabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 8px; }
+.cm-usage-platforms { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+.cm-usage-plat-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+  border: 1px solid var(--hairline, #dedde4); font-size: 12px; font-variant-numeric: tabular-nums;
+  background: var(--mdui-color-surface-container-low, rgba(127,130,150,.06));
+}
+.cm-usage-plat-chip > i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.cm-usage-plat-chip > b { font-weight: 650; }
+.cm-usage-plat-chip > small { color: var(--label-2, #666273); }

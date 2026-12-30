@@ -16,6 +16,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 import cm_db
 import cm_kugou
+import cm_usage
 
 
 OPERATIONS = ('catalog.sources', 'catalog.search', 'catalog.video', 'playback.video', 'playback.resolve')
@@ -436,9 +437,9 @@ def _stream(handler, token, index):
             return
         try:
             if payload is not None:
-                handler.wfile.write(payload)
+                cm_usage.write_audio(handler, payload, platform="currenttv")
             else:
                 while chunk := response.read(64 * 1024):
-                    handler.wfile.write(chunk)
+                    cm_usage.write_audio(handler, chunk, platform="currenttv")
         except (OSError, HTTPException):
             handler.close_connection = True

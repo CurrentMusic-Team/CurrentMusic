@@ -18,6 +18,7 @@ from xml.etree import ElementTree as XML
 
 import cm_db
 import cm_kugou
+import cm_usage
 
 
 SCHEMA = '''
@@ -826,7 +827,7 @@ def stream(handler, token):
     if ticket.manifest:
         _media_response(handler, 200, ticket.mime, len(ticket.manifest))
         if not head:
-            handler.wfile.write(ticket.manifest)
+            cm_usage.write_audio(handler, ticket.manifest, platform="bilibili")
         return
     if not _media_slots.acquire(blocking=False):
         raise Error(503, 'bilibili_busy', '哔哩哔哩播放暂时繁忙')
@@ -842,7 +843,7 @@ def stream(handler, token):
                     if not chunk:
                         handler.close_connection = True
                         break
-                    handler.wfile.write(chunk)
+                    cm_usage.write_audio(handler, chunk, platform="bilibili")
                     remaining -= len(chunk)
             except OSError:
                 handler.close_connection = True

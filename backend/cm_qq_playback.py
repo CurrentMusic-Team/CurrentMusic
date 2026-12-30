@@ -16,6 +16,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 import cm_qq
 import cm_qq_catalog
 import cm_track_match
+import cm_usage
 
 
 class Error(Exception):
@@ -904,7 +905,7 @@ def stream(handler, token, authorized):
                     chunk = response.read(size) if size else b""
                     if not chunk:
                         break
-                    handler.wfile.write(chunk)
+                    cm_usage.write_audio(handler, chunk, platform="qqmusic")
                     remaining -= len(chunk)
             except OSError:
                 handler.close_connection = True

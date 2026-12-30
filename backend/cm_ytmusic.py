@@ -19,6 +19,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 import cm_db
 import cm_kugou
 import cm_track_match
+import cm_usage
 
 
 OPERATIONS = (
@@ -911,7 +912,7 @@ def stream(handler, token):
                     if not chunk:
                         handler.close_connection = True
                         break
-                    handler.wfile.write(chunk)
+                    cm_usage.write_audio(handler, chunk, platform="ytmusic")
                     remaining -= len(chunk)
             except OSError:
                 handler.close_connection = True

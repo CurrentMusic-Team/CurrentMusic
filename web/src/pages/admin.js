@@ -134,6 +134,15 @@ const sk = (style = '') => `<div class="sk" style="${style}"></div>`;
 const cardSkeleton = () => Array.from({ length: 8 }, () => `
   <div class="cm-acard cm-askel-card">${sk('height:26px;width:52%')}${sk('height:11px;width:70%;margin-top:10px')}${sk('height:10px;width:45%;margin-top:7px')}</div>`).join('');
 const USAGE_PERIODS = { year: '年', month: '月', week: '周', day: '日' };
+const USAGE_PLATFORM_META = [
+  ['netease', '网易云音乐', '#e5484d'],
+  ['qqmusic', 'QQ 音乐', '#18a058'],
+  ['kugou', '酷狗概念版', '#2b6ef2'],
+  ['bilibili', '哔哩哔哩', '#f06292'],
+  ['ytmusic', 'YouTube Music', '#f59e0b'],
+  ['currenttv', 'CurrentTV 影视', '#8b5cf6'],
+  ['other', '历史 / 未归类', '#64748b'],
+];
 const usageCount = new Intl.NumberFormat('zh-CN');
 const usageDate = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric' });
 const usageHour = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: 'numeric', hourCycle: 'h23' });
@@ -580,6 +589,7 @@ export async function render(el, params) {
             </div>
           </div>
           <div class="cm-agrid" id="usageTotals"></div>
+          <div class="cm-usage-platforms" id="usagePlatforms" hidden></div>
           <div class="cm-achart-head cm-achart-head-sub">
             <div class="cm-legend">
               <span class="cm-legend-item"><i class="cm-legend-dot" style="background:var(--cm-primary)"></i>API 调用</span>
@@ -733,10 +743,32 @@ export async function render(el, params) {
     const metrics = [
       ['API 调用', usageCount.format(apiCalls) + ' 次', '到达 CurrentMusic 后端的请求'],
       ['歌曲流量', fmtBytes(servedBytes + directEstimatedBytes), '实测与估算合计'],
-      ['服务端歌曲流量', fmtBytes(servedBytes), '音频中转实测'],
-      ['直连歌曲流量', fmtBytes(directEstimatedBytes), '客户端缓冲估算'],
+      ['服务端兜底中转', fmtBytes(servedBytes), '服务端中转实测'],
+      ['服务端Cookie注入直连', fmtBytes(directEstimatedBytes), '客户端缓冲估算'],
     ];
     panel.querySelector('#usageTotals').innerHTML = metrics.map(([label, value, hint]) => card(label, value, hint)).join('');
+    const platWrap = panel.querySelector('#usagePlatforms');
+    if (platWrap) {
+      const totalMedia = servedBytes + directEstimatedBytes;
+      const items = USAGE_PLATFORM_META
+        .map(([id, label, color]) => {
+          const entry = period.platforms?.[id];
+          const bytes = entry ? (entry.servedBytes || 0) + (entry.directEstimatedBytes || 0) : 0;
+          return { id, label, color, bytes };
+        })
+        .filter(item => item.bytes > 0)
+        .sort((a, b) => b.bytes - a.bytes);
+      if (items.length && totalMedia > 0) {
+        platWrap.hidden = false;
+        platWrap.innerHTML = items.map(item => {
+          const pct = ((item.bytes / totalMedia) * 100).toFixed(item.bytes / totalMedia < 0.1 ? 1 : 0);
+          return `<span class="cm-usage-plat-chip"><i style="background:${item.color}"></i>${esc(item.label)}<b>${fmtBytes(item.bytes)}</b><small>${pct}%</small></span>`;
+        }).join('');
+      } else {
+        platWrap.hidden = true;
+        platWrap.innerHTML = '';
+      }
+    }
     if (S.tab === 'overview') requestAnimationFrame(drawUsageChart);
   }
 

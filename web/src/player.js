@@ -33,6 +33,17 @@ function discardQualityProbe() {
   probe?.dispose();
 }
 
+const TRAFFIC_PLATFORMS = new Set(['netease', 'qqmusic', 'kugou', 'bilibili', 'ytmusic', 'currenttv']);
+function trafficPlatformHint(meta, info) {
+  if (TRAFFIC_PLATFORMS.has(info?.provider)) return info.provider;
+  if (TRAFFIC_PLATFORMS.has(info?.matchSource)) return info.matchSource;
+  if (isQqSong(meta)) return 'qqmusic';
+  if (isKugouSong(meta)) return 'kugou';
+  if (isBilibiliSong(meta)) return 'bilibili';
+  if (info?.provider === 'leiz' || info?.level === 'matched' || info?.level === 'unblock') return 'other';
+  return 'netease';
+}
+
 const songTraffic = createSongTraffic(api.reportSongTraffic);
 window.addEventListener('pagehide', () => {
   songTraffic.sample(audio);
@@ -330,7 +341,7 @@ function fallbackNoViz() {
   fresh.defaultPlaybackRate = rate; fresh.playbackRate = rate;
   fresh.crossOrigin = cors;                 // 下次真实手势仍可恢复安全音源的频谱
   if (url) {
-    songTraffic.attach(fresh, player.urlInfo, url);
+    songTraffic.attach(fresh, player.urlInfo, url, trafficPlatformHint(player.meta, player.urlInfo));
     fresh.src = url;                       // 新元素直出，不再经过图
     try { if (pos > 0) fresh.currentTime = pos; } catch (e) { /* 元数据未就绪时忽略 */ }
     // 新元素上不会触发 pause，scheduleResume 不会自己跑 → 显式兜底重试
@@ -409,7 +420,7 @@ function loadUrl(url, pos, preparedAudio) {
   } else {
     audio.crossOrigin = null;              // 普通播放（该源无可视化）
   }
-  songTraffic.attach(audio, info, url);
+  songTraffic.attach(audio, info, url, trafficPlatformHint(player.meta, info));
   bufPct = 0;
   if (isDash) {
     const target = audio;
@@ -678,7 +689,7 @@ export const player = {
       const el = new Audio();
       el.preload = 'auto';
       el.muted = true;                       // 不发声（也不接 Web Audio 图）
-      songTraffic.attach(el, info, info.url);
+      songTraffic.attach(el, info, info.url, trafficPlatformHint(nx, info));
       try { el.src = info.url; el.load(); } catch { /* 忽略 */ }
       // 限量按实测速率：快线（dlRate≥2.5）给 90s/45s，其余 45s/25s。
       // 已缓冲的字节留在浏览器媒体缓存里，主元素播同一 URL 仍可复用。
@@ -1817,7 +1828,7 @@ function bindAudio(el) {
       fresh.defaultPlaybackRate = rate; fresh.playbackRate = rate;
       fresh.crossOrigin = null;
       fresh._corsProbeHost = pend.host;
-      songTraffic.attach(fresh, player.urlInfo, pend.url);
+      songTraffic.attach(fresh, player.urlInfo, pend.url, trafficPlatformHint(player.meta, player.urlInfo));
       fresh.src = pend.url;
       if (pend.pos > 0) { try { fresh.currentTime = pend.pos; } catch (e) { /* 忽略 */ } }
       if (player.wantPlaying) fresh.play().catch(() => scheduleResume());

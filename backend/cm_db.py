@@ -678,6 +678,9 @@ def init():
                        + cm_status_events.SCHEMA + cm_status_notifications.SCHEMA + cm_x_polls.SCHEMA
                        + cm_kugou_library.SCHEMA + cm_qq_library.SCHEMA + cm_bilibili.SCHEMA)
     conn.execute("INSERT OR IGNORE INTO usage_started VALUES (1, ?)", (int(time.time()),))
+    usage_receipt_cols = {r[1] for r in conn.execute("PRAGMA table_info(usage_audio_receipts)")}
+    if "platform" not in usage_receipt_cols:
+        conn.execute("ALTER TABLE usage_audio_receipts ADD COLUMN platform TEXT NOT NULL DEFAULT 'other'")
     receipt_columns = {r[1] for r in conn.execute("PRAGMA table_info(feedback_receipts)")}
     for column in ("diagnostics_id", "media_group", "content_sha256", "media_manifest"):
         if column not in receipt_columns:

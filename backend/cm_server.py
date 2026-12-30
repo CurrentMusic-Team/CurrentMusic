@@ -1342,7 +1342,7 @@ def _serve_job(handler, job, chunk_size=64 * 1024):
                     break
                 time.sleep(0.05)
                 continue
-            cm_usage.write_audio(handler, data)
+            cm_usage.write_audio(handler, data, platform="netease")
             pos += len(data)
     finally:
         f.close()
@@ -7357,7 +7357,7 @@ def route(handler, method):
                 chunk = f.read(min(256 * 1024, left))
                 if not chunk:
                     break
-                cm_usage.write_audio(handler, chunk)
+                cm_usage.write_audio(handler, chunk, platform="netease")
                 left -= len(chunk)
         return
 

@@ -1,5 +1,27 @@
 // Third-party media bodies are opaque on many CDNs. Estimate their size from the
 // union of buffered audio ranges, without issuing any additional media requests.
+const KNOWN_PLATFORMS = new Set(['netease', 'qqmusic', 'kugou', 'bilibili', 'ytmusic', 'currenttv']);
+const RELAY_PATH = /(?:^|\/cm)\/(?:cast\/\d+|(?:qqmusic|kugou|bilibili|ytmusic|currenttv)\/media\/[^/]+(?:\/\d+)?)\/?$/;
+const HOST_PLATFORMS = [
+  [/(?:^|\.)(?:126\.net|163\.com)$/, 'netease'],
+  [/(?:^|\.)(?:qqmusic\.qq\.com|gtimg\.cn)$/, 'qqmusic'],
+  [/(?:^|\.)kugou\.com$/, 'kugou'],
+  [/(?:^|\.)(?:bilivideo\.com|bilivideo\.cn)$/, 'bilibili'],
+  [/(?:^|\.)googlevideo\.com$/, 'ytmusic'],
+];
+
+function detectPlatform(info, address, hint) {
+  if (KNOWN_PLATFORMS.has(info?.provider)) return info.provider;
+  if (KNOWN_PLATFORMS.has(info?.matchSource)) return info.matchSource;
+  const host = (address?.hostname || '').toLowerCase();
+  for (const [pattern, platform] of HOST_PLATFORMS) {
+    if (pattern.test(host)) return platform;
+  }
+  if (info?.provider === 'leiz') return 'other';
+  if (KNOWN_PLATFORMS.has(hint)) return hint;
+  return 'other';
+}
+
 export function createSongTraffic(send) {
   const media = new WeakMap();
   const sources = new WeakMap();
@@ -18,7 +40,7 @@ export function createSongTraffic(send) {
       if (track.sending && !unloading) continue;
       const bytes = track.bytes;
       track.sending = true;
-      send({ session: track.id, bytes }, unloading).then(() => {
+      send({ session: track.id, bytes, platform: track.platform }, unloading).then(() => {
         if (track.bytes === bytes) pending.delete(track);
       }).catch(() => {}).then(() => {
         track.sending = false;
@@ -68,18 +90,21 @@ export function createSongTraffic(send) {
 
   function onProgress(event) { sample(event.currentTarget); }
 
-  function attach(audio, info, url) {
+  function attach(audio, info, url, platformHint) {
     detach(audio);
     if (!info || !url) return;
     let address;
     try { address = new URL(url, location.href); } catch { return; }
-    if (!/^https?:$/.test(address.protocol) || /\/cm\/cast\/\d+\/?$/.test(address.pathname)) return;
+    if (!/^https?:$/.test(address.protocol) || RELAY_PATH.test(address.pathname)) return;
+    const platform = detectPlatform(info, address, platformHint);
     let track = sources.get(info);
     if (!track || track.url !== address.href) {
       const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
         value => ('0' + value.toString(16)).slice(-2)).join('');
-      track = { id, info, url: address.href, ranges: [], bytes: 0, sending: false };
+      track = { id, info, url: address.href, platform, ranges: [], bytes: 0, sending: false };
       sources.set(info, track);
+    } else if (track.platform === 'other' && platform !== 'other') {
+      track.platform = platform;
     }
     media.set(audio, track);
     audio.addEventListener('progress', onProgress);

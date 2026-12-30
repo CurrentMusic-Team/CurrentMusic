@@ -15,6 +15,7 @@ from urllib.parse import urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 import cm_track_match
+import cm_usage
 
 
 class Error(Exception):
@@ -573,7 +574,7 @@ def stream(handler, token, authorized, room_authorized=None):
                     chunk = response.read(size) if size else b""
                     if not chunk:
                         break
-                    handler.wfile.write(chunk)
+                    cm_usage.write_audio(handler, chunk, platform="kugou")
                     remaining -= len(chunk)
             except OSError:
                 handler.close_connection = True

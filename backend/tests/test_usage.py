@@ -18,8 +18,10 @@ class UsageTest(unittest.TestCase):
         tmp = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.object(cm_db, "DB_PATH", os.path.join(tmp, "usage.db")))
         self.enterContext(patch.object(cm_usage, "_pending", cm_usage._pending.copy()))
+        self.enterContext(patch.object(cm_usage, "_pending_platform", cm_usage._pending_platform.copy()))
         self.enterContext(patch.object(cm_usage, "_next_cleanup", 0))
         cm_usage._pending.clear()
+        cm_usage._pending_platform.clear()
         cm_db.init()
 
     def epoch(self, date):
@@ -82,3 +84,69 @@ class UsageTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             cm_usage.write_audio(SimpleNamespace(wfile=stream), b"audio")
         self.assertEqual(cm_usage.snapshot()["periods"]["day"]["total"]["servedBytes"], 0)
+
+    def test_platform_breakdown_and_legacy_fallback(self):
+        now = self.epoch("2026-12-31T10:30:00")
+        hour = cm_usage._hour(now)
+        with cm_db.connect() as conn:
+            conn.execute(
+                "INSERT INTO usage_hourly(hour, api_calls, served_bytes, direct_bytes) VALUES(?, ?, ?, ?)",
+                (hour, 2, 100, 50),
+            )
+            conn.commit()
+        with patch.object(cm_usage.time, "time", return_value=now):
+            cm_usage.write_audio(SimpleNamespace(wfile=io.BytesIO()), b"q" * 40, platform="qqmusic")
+            cm_usage.write_audio(SimpleNamespace(wfile=io.BytesIO()), b"k" * 20, platform="kugou")
+        cm_usage.report_audio({"session": "c" * 32, "bytes": 300, "platform": "netease"}, now)
+        cm_usage.report_audio({"session": "d" * 32, "bytes": 70}, now)
+        with self.assertRaises(ValueError):
+            cm_usage.report_audio({"session": "e" * 32, "bytes": 10, "platform": "unknown"}, now)
+
+        pre = cm_usage.snapshot(now)
+        self.assertEqual([item["id"] for item in pre["platforms"]], list(cm_usage.PLATFORM_IDS))
+        day = pre["periods"]["day"]
+        self.assertEqual(day["platforms"]["qqmusic"], {"servedBytes": 40, "directEstimatedBytes": 0})
+        self.assertEqual(day["platforms"]["kugou"], {"servedBytes": 20, "directEstimatedBytes": 0})
+        self.assertEqual(day["platforms"]["netease"], {"servedBytes": 0, "directEstimatedBytes": 300})
+        self.assertEqual(day["platforms"]["other"], {"servedBytes": 100, "directEstimatedBytes": 120})
+        self.assertEqual(
+            sum(v["servedBytes"] for v in day["platforms"].values()),
+            day["total"]["servedBytes"],
+        )
+        self.assertEqual(
+            sum(v["directEstimatedBytes"] for v in day["platforms"].values()),
+            day["total"]["directEstimatedBytes"],
+        )
+        cm_usage.flush()
+        post = cm_usage.snapshot(now)
+        self.assertEqual(post["periods"]["day"], day)
+        bucket = [point for point in post["periods"]["day"]["series"] if point["t"] == hour][0]
+        self.assertEqual(bucket["platforms"]["qqmusic"]["servedBytes"], 40)
+        self.assertEqual(bucket["platforms"]["netease"]["directEstimatedBytes"], 300)
+        self.assertNotIn("currenttv", bucket["platforms"])
+
+    def test_concurrent_platform_receipts_and_db_migration(self):
+        now = self.epoch("2026-12-31T12:00:00")
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            list(executor.map(
+                lambda size: cm_usage.report_audio({"session": "2" * 32, "bytes": size, "platform": "qqmusic"}, now),
+                [50, 120, 80, 200],
+            ))
+        cm_usage.report_audio({"session": "2" * 32, "bytes": 260, "platform": "netease"}, now)
+        day = cm_usage.snapshot(now)["periods"]["day"]
+        self.assertEqual(day["platforms"]["qqmusic"]["directEstimatedBytes"], 260)
+        self.assertEqual(day["platforms"]["netease"]["directEstimatedBytes"], 0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            legacy_db = os.path.join(tmp, "legacy.db")
+            with patch.object(cm_db, "DB_PATH", legacy_db):
+                with cm_db.connect() as conn:
+                    conn.execute(
+                        "CREATE TABLE usage_audio_receipts "
+                        "(session TEXT PRIMARY KEY, bytes INTEGER NOT NULL, updated_at INTEGER NOT NULL)"
+                    )
+                    conn.commit()
+                cm_db.init()
+                with cm_db.connect() as conn:
+                    cols = {r[1] for r in conn.execute("PRAGMA table_info(usage_audio_receipts)")}
+                self.assertIn("platform", cols)
