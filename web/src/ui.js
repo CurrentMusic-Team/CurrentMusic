@@ -362,23 +362,31 @@ export const skelRoom = () => `<div class="cm-skeleton cm-skel-room" role="statu
 const statusCache = new Map(); // ncm_id -> {liked, faved, count}
 
 const hasKugouId = id => typeof id === 'string' && id.startsWith('kg:');
+const hasQqId = id => typeof id === 'string' && id.startsWith('qq:');
 
-async function fetchKugouStatus(ids) {
-  if (!auth.token || !ids.length) return;
+async function fetchExternalStatus(kgIds, qqIds) {
+  if (!auth.token || (!kgIds.length && !qqIds.length)) return;
   const token = auth.token, base = settings.base;
   try {
-    const selected = await favoriteStates(ids.map(id => ({ provider: 'kugou', kugou_id: id.slice(3) })));
+    const tracks = [
+      ...kgIds.map(id => ({ provider: 'kugou', kugou_id: id.slice(3) })),
+      ...qqIds.map(id => ({ provider: 'qqmusic', qq_mid: id.slice(3) })),
+    ];
+    const selected = await favoriteStates(tracks);
     if (auth.token !== token || settings.base !== base) return;
-    ids.forEach(id => {
+    kgIds.forEach(id => {
       if (!statusCache.has(id)) setStatus(id, { liked: selected.has('kugou:' + id.slice(3)), faved: selected.has('kugou:' + id.slice(3)) });
+    });
+    qqIds.forEach(id => {
+      if (!statusCache.has(id)) setStatus(id, { liked: selected.has('qqmusic:' + id.slice(3)), faved: selected.has('qqmusic:' + id.slice(3)) });
     });
   } catch { /* Keep rows playable when personal status is unavailable. */ }
 }
 
 async function fetchStatus(ids) {
   const missing = ids.filter(i => !statusCache.has(i));
-  const need = missing.filter(i => !hasKugouId(i) && !String(i).startsWith('qq:'));
-  const kgStatus = fetchKugouStatus(missing.filter(hasKugouId));
+  const need = missing.filter(i => !hasKugouId(i) && !hasQqId(i));
+  const extStatus = fetchExternalStatus(missing.filter(hasKugouId), missing.filter(hasQqId));
   const token = auth.token;
   if (need.length) {
     try {
@@ -395,7 +403,7 @@ async function fetchStatus(ids) {
       });
     } catch { /* 未登录等情况：保持默认 */ }
   }
-  await kgStatus;
+  await extStatus;
   return ids.map(i => statusCache.get(i) || { liked: false, faved: false, count: 0 });
 }
 
@@ -514,11 +522,15 @@ export async function ensureLikeState(song) {
   const { provider } = trackRef(song);
   const state = getStatus(song.ncm_id);
   if (!auth.token) return { ...state, liked: false, bound: false, source: 'local' };
-  const { providers } = await libraryPreferences();
-  const target = providers[provider];
+  const aggregateOnly = provider === 'qqmusic' || provider === 'qishui' || provider === 'bilibili';
+  let target = { source: 'aggregate', binding: 'unbound' };
+  if (!aggregateOnly) {
+    const { providers } = await libraryPreferences();
+    target = providers[provider];
+  }
   const selected = await favoriteStates([song], { [provider]: target.source });
   const liked = selected.has(favoriteKey(song));
-  const source = provider === 'kugou' ? 'kugou' : target.source === 'native' ? 'ncm' : 'local';
+  const source = aggregateOnly ? 'local' : provider === 'kugou' ? 'kugou' : target.source === 'native' ? 'ncm' : 'local';
   if (source === 'ncm') setNcmLiked(song.ncm_id, liked);
   setStatus(song.ncm_id, { liked });
   return { ...state, liked, bound: target.binding === 'bound', source, target: target.source };

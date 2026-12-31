@@ -173,7 +173,11 @@ const ROUTES = [
   { re: /^#\/song\/(\d+)$/, page: songPage, title: '歌曲', fixed: m => [m[1]] },
   { re: /^#\/announce\/new$/, page: announceEditPage, title: '发布公告' },
   { re: /^#\/announce\/(\d+)$/, page: announceEditPage, title: '编辑公告', fixed: m => [m[1]] },
-  { re: /^#\/qqmusic(?:\/(album|artist|playlist)\/([a-zA-Z0-9]{1,64}))?$/, page: qqMusic, title: 'QQ 音乐' },
+  { re: /^#\/qqmusic\/(album|artist|playlist)\/([a-zA-Z0-9_]{1,80})$/, page: playlist, title: 'QQ 音乐',
+    fixed: m => ['qqmusic-' + m[1], m[2]] },
+  { re: /^#\/qqmusic\/charts$/, page: playlist, title: '排行榜', fixed: ['qqmusic-charts'] },
+  { re: /^#\/qqmusic\/mv\/([a-zA-Z0-9]{2,32})$/, page: mvPage, title: 'MV', fixed: m => ['qqmusic', m[1]] },
+  { re: /^#\/qqmusic(?:\/([a-zA-Z0-9]{1,64}))?$/, page: qqMusic, title: 'QQ 音乐' },
   { re: /^#\/rooms$/, page: roomsPage, title: '一起听' },
   { re: /^#\/room\/(\d+)$/, page: roomPage, title: '听歌房', fixed: m => [m[1]] },
   { re: /^#\/pl\/likes$/, page: libraryPlaylist, title: '我喜欢', fixed: ['favorites'] },
@@ -223,8 +227,9 @@ async function router({ refresh = false } = {}) {
   // 查询参数解析成 params.query 交给页面（不解析的话 ?xxx 会让所有路由都匹配不上）
   const qIdx = hash.indexOf('?');
   const routePath = qIdx < 0 ? hash : hash.slice(0, qIdx);
-  const kugouMode = musicPlatform() === 'kugou';
-  if (kugouMode && KUGOU_PAGE_LINKS.has(routePath)) {
+  const activePlatform = musicPlatform();
+  const externalCatalog = activePlatform === 'kugou' || activePlatform === 'qqmusic';
+  if (externalCatalog && KUGOU_PAGE_LINKS.has(routePath)) {
     location.replace(KUGOU_PAGE_LINKS.get(routePath));
     return;
   }

@@ -11,7 +11,7 @@ import { updateBrowserMediaSession, updateBrowserMediaState } from './media-sess
 import { createSongTraffic } from './song-traffic.js';
 import { readCheckpoint, saveCheckpoint } from './playback-checkpoint.js';
 import { createSleepTimer } from './sleep-timer.js';
-import { isQqSong, qqQuality } from './qqmusic.js';
+import { hasQqSession, isQqSong, qqQuality, qqSongs, qqV1Request, qqV1Write } from './qqmusic.js';
 import { isKugouSong, kugouQuality, kugouRequest } from './kugou.js';
 
 import { AndroidAtmosAudio, hasAndroidAtmos } from './android-atmos.js';
@@ -21,7 +21,7 @@ import { attachBilibiliDashAudio, BILI_BINAURAL, bilibiliQuality, isBilibiliSong
 
 const isExternalSong = song => isQqSong(song) || isKugouSong(song) || isBilibiliSong(song);
 const HEART_BATCH = 20;
-const heartEligible = song => { const id = String(song?.ncm_id || ''); return id.startsWith('kg:') || /^[1-9]\d*$/.test(id); };
+const heartEligible = song => { const id = String(song?.ncm_id || ''); return id.startsWith('kg:') || id.startsWith('qq:') || /^[1-9]\d*$/.test(id); };
 const isSpatialAudio = el => el instanceof BinauralAudio || el instanceof Av3aAudio;
 const isSpatialDecoderInfo = info => info?.decoder === 'openjoc' || info?.decoder === 'av3a' || !!info?.binaural || !!info?.av3a;
 const createSpatialAudio = info => (info?.decoder === 'av3a' || info?.av3a ? new Av3aAudio(info) : new BinauralAudio());
@@ -813,6 +813,11 @@ export const player = {
       const result = await kugouRequest('roaming.songs', { seedId: seedId.slice(3), excludeIds, limit: count });
       return kugouSongs(result.items);
     }
+    if (String(seedId).startsWith('qq:')) {
+      const excludeIds = this.queue.filter(isQqSong).slice(-100).map(track => track.qq_mid);
+      const result = await qqV1Request('roaming.songs', { excludeIds, limit: count });
+      return qqSongs(result.items);
+    }
     const token = auth.token;
     const pid = await this._heartPid();
     if (token !== auth.token) return [];
@@ -1079,7 +1084,7 @@ export const player = {
       if (this._playRequest !== request) return;
       this.fallbackNotice = '';
       this.loading = false;
-      if (e && e.status === 401 && !isQqSong(meta)) { // 站内会话失效
+      if (e && e.status === 401 && !(isQqSong(meta) && hasQqSession())) { // 站内会话失效
         this.wantPlaying = false;
         emit('song');
         emit('state');
@@ -1181,16 +1186,19 @@ export const player = {
   report() {
     if (!auth.token || !this.meta) return;
     reportListeningPresence(true);
-    if (!isKugouSong(this.meta) && isExternalSong(this.meta)) return;
+    if (!isKugouSong(this.meta) && !isQqSong(this.meta) && isExternalSong(this.meta)) return;
     lastTickT = -1;
     lastCastAt = 0;
     lastFlushAt = 0;
     const duration = Number(this.meta.duration);
     const firstSyncAt = duration > 0 ? Math.min(30000, Math.max(1000, Math.floor(duration / 2))) : 30000;
     const kugouId = isKugouSong(this.meta) ? this.meta.kugou_id : null;
-    const start = kugouId ? kugouWrite('history.record', { id: kugouId }) : api.recordPlay(this.meta);
+    const qqMid = isQqSong(this.meta) ? this.meta.qq_mid : null;
+    const start = kugouId ? kugouWrite('history.record', { id: kugouId })
+      : qqMid ? qqV1Write('history.record', { id: qqMid })
+      : api.recordPlay(this.meta);
     listenSession = {
-      id: this.meta.ncm_id, kugouId, base: settings.base, token: auth.token, totalMs: 0, sentMs: 0, firstSyncAt, relaySent: false,
+      id: this.meta.ncm_id, kugouId, qqMid, base: settings.base, token: auth.token, totalMs: 0, sentMs: 0, firstSyncAt, relaySent: false,
       start: start.catch(() => null),
     };
   },
@@ -1199,7 +1207,7 @@ export const player = {
   async reportNcmState() {
     const session = listenSession;
     const threshold = Math.min(30000, this.durMs() / 2 || 30000);
-    if (!session || session.kugouId || session.token !== auth.token || session.relaySent || session.totalMs < threshold) return;
+    if (!session || session.kugouId || session.qqMid || session.token !== auth.token || session.relaySent || session.totalMs < threshold) return;
     session.relaySent = true;
     try {
       if (!this._relaySession) {
@@ -1576,6 +1584,7 @@ async function flushListen(finished = false) {
   if (!playId && body.ms <= 0) return;
   try {
     if (session.kugouId) await kugouWrite('history.record', { id: session.kugouId, playId, elapsedMs: totalMs });
+    else if (session.qqMid) await qqV1Write('history.record', { id: session.qqMid, playId, elapsedMs: totalMs });
     else await api.reportListen(session.id, body);
   }
   catch { if (session.sentMs === totalMs) session.sentMs = previousMs; }

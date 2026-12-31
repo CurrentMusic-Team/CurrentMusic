@@ -37,8 +37,15 @@ const KIND_UI = {
            brand: 'ALBUM SHARE', cta: '在 CurrentMusic 打开专辑', verb: '打开' },
 };
 function kindOf(meta) { return (meta && meta.type) || 'song'; }
+function isNeteaseCover(value) {
+  try {
+    const host = new URL(value, location.href).hostname.toLowerCase();
+    return host === 'music.126.net' || host.endsWith('.music.126.net');
+  } catch { return false; }
+}
 function entityId(meta) {
   if (meta?.provider === 'kugou') return meta.kugou_id || meta.id;
+  if (meta?.provider === 'qqmusic') return meta.qq_mid || meta.id;
   return Number(meta && (meta.id || meta.ncm_id) || 0);
 }
 function uiOf(meta) { return KIND_UI[kindOf(meta)] || KIND_UI.song; }
@@ -47,6 +54,7 @@ function uiOf(meta) { return KIND_UI[kindOf(meta)] || KIND_UI.song; }
 export function entityUrl(meta) {
   const kind = kindOf(meta), id = entityId(meta);
   if (meta.provider === 'kugou') return `${appBase()}#/kugou/${kind === 'song' ? '' : kind + '/'}${id}`;
+  if (meta.provider === 'qqmusic') return `${appBase()}#/qqmusic/${kind === 'song' ? '' : kind + '/'}${id}`;
   const path = kind === 'song' ? 'song'
     : kind === 'playlist' ? 'ncmpl'
       : kind === 'local-playlist' ? 'pl'
@@ -301,7 +309,7 @@ async function drawCard(meta, withCover, style) {
   if (withCover && coverUrl) {
     try {
       const url = new URL(coverUrl, location.href);
-      if (/^https?:$/.test(url.protocol)) {
+      if (/^https?:$/.test(url.protocol) && isNeteaseCover(url.href)) {
         url.searchParams.set('param', '1200y1200');
         coverUrl = url.href;
       }
@@ -463,7 +471,7 @@ export function openShare(meta) {
   if (!meta || !entityId(meta)) return toast('暂时无法分享');
   const kind = kindOf(meta), ui = uiOf(meta);
   const cover = meta.pic
-    ? `<img class="cm-share-cover" src="${esc(meta.pic)}?param=120y120" alt="">`
+    ? `<img class="cm-share-cover" src="${esc(isNeteaseCover(meta.pic) ? meta.pic + '?param=120y120' : meta.pic)}" alt="">`
     : `<span class="cm-share-cover ph material-icons-outlined">${ui.icon}</span>`;
   const sub = meta.sub || meta.artists || '';
   const sub2 = meta.sub2 || meta.album || '';

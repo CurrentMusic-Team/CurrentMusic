@@ -9,6 +9,7 @@
 //      /aidj/content/rcmd、/playmode/intelligence/list、/radio/sport/get
 import { kugouRequest } from '../kugou.js';
 import { kugouWrite } from '../kugou-library.js';
+import { qqSongs, qqV1Request, qqV1Write } from '../qqmusic.js';
 import { kugouSongs, musicPlatform } from '../music-platform.js';
 import { api, auth, ncmSongs } from '../api.js';
 import { esc, toast, fmtCount, skelGrid, confirmDialog, promptDialog } from '../ui.js';
@@ -24,26 +25,31 @@ function needBind(el, text = '播客与私人 FM 跟你的网易云账号绑定�
 }
 
 export async function render(el, params = {}) {
-  const kugou = musicPlatform() === 'kugou';
+  const platform = musicPlatform();
+  const kugou = platform === 'kugou';
+  const qq = platform === 'qqmusic';
+  const alt = kugou || qq;
   if (!auth.token) { needBind(el, '登录后可查看私人 FM', '去登录'); return; }
-  if (!kugou) {
+  if (!alt) {
     let bind = { bound: false };
     try { bind = await api.bindStatus(); } catch { /* 未绑定 */ }
     if (!bind.bound) { needBind(el); return; }
   }
 
-  const tabKey = kugou ? KEY + '.kugou' : KEY;
+  const tabKey = qq ? KEY + '.qqmusic' : kugou ? KEY + '.kugou' : KEY;
   const requested = params.tab || params.query?.tab || sessionStorage.getItem(tabKey) || 'fm';
-  const tab = kugou && requested !== 'find' ? 'fm' : requested;
+  const tab = qq ? 'fm' : kugou && requested !== 'find' ? 'fm' : requested;
   const TABS = [
     { k: 'fm', l: '私人 FM' },
     { k: 'podcast', l: '我的播客' },
     { k: 'find', l: '发现播客' },
     { k: 'broadcast', l: '广播电台' },
   ];
+  const visibleTabs = qq ? TABS.filter(item => item.k === 'fm')
+    : kugou ? TABS.filter(item => ['fm', 'find'].includes(item.k)) : TABS;
   el.innerHTML = `
     <div class="cm-sqtabs" id="podTabs">
-      ${(kugou ? TABS.filter(item => ['fm', 'find'].includes(item.k)) : TABS).map(t => `<button class="cm-sqtab${t.k === tab ? ' on' : ''}" data-k="${t.k}">${t.l}</button>`).join('')}
+      ${visibleTabs.map(t => `<button class="cm-sqtab${t.k === tab ? ' on' : ''}" data-k="${t.k}">${t.l}</button>`).join('')}
     </div>
     <div id="podBody">${skelGrid(4)}</div>`;
   el.querySelectorAll('#podTabs .cm-sqtab').forEach(b => {
@@ -80,25 +86,27 @@ export async function render(el, params = {}) {
       ],
     };
     let catalog = fallback;
-    if (kugou) {
-      const options = await kugouRequest('roaming.stations', {}).catch(() => null);
+    if (alt) {
+      const options = await (qq ? qqV1Request : kugouRequest)('roaming.stations', {}).catch(() => null);
       const stations = options?.items || [];
       const isScene = station => station.category === '场景';
       const asChoice = station => ({ code: station.id, title: station.name, subtitle: station.category });
+      const sceneItems = stations.filter(isScene);
+      const modeItems = stations.filter(station => !isScene(station));
       catalog = {
         modes: [{ code: 'DEFAULT', title: '默认模式', subtitle: '按最近播放推荐' },
-          ...stations.filter(station => !isScene(station)).slice(0, 4).map(asChoice)],
-        scenes: stations.filter(isScene).slice(0, 12).map(asChoice),
+          ...modeItems.slice(0, 4).map(asChoice)],
+        scenes: (sceneItems.length ? sceneItems : modeItems.slice(4)).slice(0, 12).map(asChoice),
       };
     } else {
       try { catalog = await api.roamingCatalog(); } catch { /* 使用内置目录兜底 */ }
     }
     const modes = (catalog.modes && catalog.modes.length ? catalog.modes : fallback.modes)
       .map(x => ({ ...x, key: `mode:${x.code}`, scene: false }));
-    const scenes = ((kugou || catalog.scenes?.length) ? catalog.scenes : fallback.scenes)
+    const scenes = ((alt || catalog.scenes?.length) ? catalog.scenes : fallback.scenes)
       .map(x => ({ ...x, key: `scene:${x.code}`, scene: true }));
     const choices = modes.concat(scenes);
-    const choiceKey = kugou ? 'cm.roamChoice.kugou' : 'cm.roamChoice';
+    const choiceKey = qq ? 'cm.roamChoice.qqmusic' : kugou ? 'cm.roamChoice.kugou' : 'cm.roamChoice';
     let choice = choices.find(x => x.key === sessionStorage.getItem(choiceKey)) || choices[0];
     let songs = [], seen = new Set(), loading = false, nextOffset = 0;
 
@@ -146,6 +154,7 @@ export async function render(el, params = {}) {
           onOk: async () => {
             try {
               if (kugou) await kugouWrite('roaming.skip', { id: el.dataset.trash.slice(3) });
+              else if (qq) await qqV1Write('roaming.skip', { id: el.dataset.trash.slice(3) });
               else await api.roamingTrash(el.dataset.trash);
               songs = songs.filter(x => String(x.ncm_id) !== String(el.dataset.trash));
               paintSongs();
@@ -161,14 +170,14 @@ export async function render(el, params = {}) {
       hint.textContent = '正在获取推荐…';
       try {
         let fresh;
-        if (kugou) {
+        if (alt) {
           if (!reset && nextOffset == null) { hint.textContent = '暂时没有新的推荐，可切换模式'; return; }
-          const reply = await kugouRequest('roaming.songs', {
+          const reply = await (qq ? qqV1Request : kugouRequest)('roaming.songs', {
             station: choice.code === 'DEFAULT' ? '' : choice.code, limit: 20,
             offset: reset ? 0 : nextOffset, excludeIds: reset ? [] : [...seen].slice(-100).map(id => id.slice(3)),
           });
           nextOffset = reply.nextOffset;
-          fresh = kugouSongs(reply.items).filter(song => reset || !seen.has(song.ncm_id));
+          fresh = (qq ? qqSongs : kugouSongs)(reply.items).filter(song => reset || !seen.has(song.ncm_id));
         } else {
           const d = await api.roamingSongs(choice.scene ? 'SCENE_RCMD' : choice.code,
             choice.scene ? choice.code : '', 20, reset ? [] : [...seen]);
@@ -182,7 +191,7 @@ export async function render(el, params = {}) {
         hint.textContent = fresh.length ? `已加载 ${fresh.length} 首` : '暂时没有新的推荐，可换一批或切换模式';
       } catch (e) {
         if (reset) { songs = []; paintSongs(); }
-        hint.textContent = !kugou && /绑定|401/.test(e.message || '') ? '请先绑定网易云账号' : `获取推荐失败：${e.message}`;
+        hint.textContent = !alt && /绑定|401/.test(e.message || '') ? '请先绑定网易云账号' : `获取推荐失败：${e.message}`;
       } finally { loading = false; }
     };
 

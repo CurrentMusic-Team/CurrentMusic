@@ -14,7 +14,8 @@ import { renderSearch as renderBilibiliSearch } from './bilibili.js';
 //   · prefers-reduced-motion 下全部跳过
 import { api, ncmSongs } from '../api.js';
 import { kugouRequest } from '../kugou.js';
-import { kugouDetailLink, kugouSongs, musicPlatform } from '../music-platform.js';
+import { qqSongs, qqV1Request } from '../qqmusic.js';
+import { kugouDetailLink, kugouSongs, musicPlatform, qqDetailLink } from '../music-platform.js';
 import { esc, fmtCount, renderSongList, toast } from '../ui.js';
 import { player } from '../player.js';
 import { addToPlaylist } from '../player-ui.js';
@@ -69,10 +70,17 @@ export async function render(el, params = []) {
   const platform = musicPlatform();
   if (platform === 'bilibili') { renderBilibiliSearch(el); return; }
   const kugou = platform === 'kugou';
+  const qq = platform === 'qqmusic';
+  const altCatalog = kugou || qq;
+  const visibleTabs = qq ? TABS.filter(t => t.k !== 'lyric') : TABS;
+  const sourceLabel = kugou ? '酷狗概念版' : qq ? 'QQ 音乐' : '网易云音乐';
+  const toAltSongs = items => qq ? qqSongs(items) : kugouSongs(items);
+  const coverUrl = (url, size) => !url ? '' : altCatalog ? url : `${url}?param=${size}`;
   const detailLink = (kind, id) => kugou ? kugouDetailLink(kind, id)
+    : qq ? qqDetailLink(kind, id)
     : `#/${kind === 'playlist' ? 'ncmpl' : kind}/${id}`;
   const catalog = (kind, text, offset = 0, limit = BATCH) =>
-    kugouRequest('catalog.search', { query: text.slice(0, 60), kind, offset, limit });
+    (qq ? qqV1Request : kugouRequest)('catalog.search', { query: text.slice(0, 60), kind, offset, limit });
   // 翱翔鸟Music：搜索框走 SwiftUI 样式（灰底圆角 + 放大镜），其余皮肤仍是 MD3 outlined
   const sbTheme = document.documentElement.getAttribute('data-ui-preset') === 'soaringbird';
   el.innerHTML = `<div class="cm-search-page">
@@ -83,7 +91,7 @@ export async function render(el, params = []) {
           <p>歌曲、歌手、专辑、歌单与歌词一站直达</p>
         </div>
         <span class="cm-search-source-badge">
-          <span class="material-icons-outlined" aria-hidden="true">graphic_eq</span>${kugou ? '酷狗概念版' : '网易云音乐'}
+          <span class="material-icons-outlined" aria-hidden="true">graphic_eq</span>${sourceLabel}
         </span>
       </div>
       <form class="cm-search-bar cm-search-submit">
@@ -114,7 +122,7 @@ export async function render(el, params = []) {
         <label>歌手<input name="artist"></label>
         <label>专辑<input name="album"></label>
         <label>时长（秒）<input name="duration" type="number" min="0.01" step="any" required></label>
-        <label>文件 MD5<input name="md5" pattern="[0-9a-fA-F]{32}" maxlength="32"${kugou ? '' : ' required'} placeholder="32 位十六进制"></label>
+        <label>文件 MD5<input name="md5" pattern="[0-9a-fA-F]{32}" maxlength="32"${altCatalog ? '' : ' required'} placeholder="32 位十六进制"></label>
         <button class="cm-search-go" type="submit">匹配</button>
       </form>
       <div id="matchBox"></div>
@@ -184,11 +192,11 @@ export async function render(el, params = []) {
     matchButton.disabled = true;
     matchBox.innerHTML = panelLoading();
     try {
-      const songs = kugou
-        ? kugouSongs((await catalog('song', [query.title, query.artist].filter(Boolean).join(' '))).items)
+      const songs = altCatalog
+        ? toAltSongs((await catalog('song', [query.title, query.artist].filter(Boolean).join(' '))).items)
             .filter(song => song.name.toLowerCase() === query.title.toLowerCase()
               && (!query.duration || Math.abs(song.duration - Number(query.duration) * 1000) <= 3000)
-              && (!query.md5 || song.kugou_id.startsWith(query.md5.toLowerCase() + '-')))
+              && (!kugou || !query.md5 || song.kugou_id.startsWith(query.md5.toLowerCase() + '-')))
         : ncmSongs((await api.ncm('/search/match', query)).result?.songs || []);
       if (songs.length) await renderSongList(matchBox, songs, { deferStatus: true, onPlay: i => playSong(songs, i) });
       else matchBox.innerHTML = '<div class="cm-empty">没有匹配到歌曲，请核对文件信息</div>';
@@ -198,7 +206,7 @@ export async function render(el, params = []) {
 
   // 默认搜索关键词（占位提示）：失败保持原 label，不影响使用
   let defaultKeyword = '';
-  if (!kugou) api.searchDefault().then(d => {
+  if (!altCatalog) api.searchDefault().then(d => {
     defaultKeyword = (d.data?.realkeyword || d.data?.showKeyword || '').trim();
     if (defaultKeyword) {
       const hint = `试试「${d.data?.showKeyword || defaultKeyword}」`;
@@ -209,7 +217,7 @@ export async function render(el, params = []) {
 
   let hotRequest;
   async function hotKeywords() {
-    if (kugou) return (await kugouRequest('discover.hot', {})).items.map(searchWord => ({ searchWord }));
+    if (altCatalog) return (await (qq ? qqV1Request : kugouRequest)('discover.hot', {})).items.map(searchWord => ({ searchWord }));
     const detail = await api.searchHotDetail().catch(() => null);
     const rows = Array.isArray(detail?.data) ? detail.data.filter(item => item?.searchWord) : [];
     if (rows.length) return rows;
@@ -226,7 +234,7 @@ export async function render(el, params = []) {
     hotBox.innerHTML = `
       <header class="cm-hot-head">
         <span class="material-icons-outlined cm-hot-icon" aria-hidden="true">trending_up</span>
-        <div><h2 id="searchHotTitle">搜索热榜</h2><p>${kugou ? '酷狗概念版' : '网易云音乐'}热门搜索</p></div>
+        <div><h2 id="searchHotTitle">搜索热榜</h2><p>${sourceLabel}热门搜索</p></div>
         <span class="cm-hot-count">TOP ${rows.length}</span>
       </header>
       <ol class="cm-hot-list" id="searchHotList" role="list">${rows.map(({ searchWord, content, score }, i) => `
@@ -281,11 +289,11 @@ export async function render(el, params = []) {
 
   /** 取某一类型的一页（offset 为 0 时覆盖，否则追加）。返回本次新增条数。 */
   async function load(t, offset, state = S) {
-    if (t === 'match' && kugou) {
+    if (t === 'match' && altCatalog) {
       const kinds = ['song', 'artist', 'album', 'playlist'];
       const [songs, ...groups] = await Promise.all(kinds.map(kind => catalog(kind, state.kw, 0, 5)));
       const labels = ['歌手', '专辑', '歌单'];
-      state.items.match = kugouSongs(songs.items).map(song => ({ song })).concat(
+      state.items.match = toAltSongs(songs.items).map(song => ({ song })).concat(
         groups.flatMap((group, i) => group.items.map(item => ({
           label: labels[i], name: item.name, href: detailLink(kinds[i + 1], item.id),
         }))));
@@ -311,9 +319,9 @@ export async function render(el, params = []) {
       state.loaded.match = true;
       return;
     }
-    if (kugou) {
+    if (altCatalog) {
       const result = await catalog(t, state.kw, offset);
-      const got = t === 'song' || t === 'lyric' ? kugouSongs(result.items)
+      const got = t === 'song' || t === 'lyric' ? toAltSongs(result.items)
         : result.items.map(item => ({ ...item, pic: item.artwork, artist: item.artists }));
       state.items[t] = (offset ? state.items[t] || [] : []).concat(got);
       state.total[t] = state.items[t].length;
@@ -354,8 +362,8 @@ export async function render(el, params = []) {
   function renderTabs() {
     const box = resultBox.querySelector('#srchTabs');
     if (!box) return;
-    if (box.children.length === TABS.length) {
-      TABS.forEach((t, i) => {
+    if (box.children.length === visibleTabs.length) {
+      visibleTabs.forEach((t, i) => {
         const btn = box.children[i];
         btn.classList.toggle('on', t.k === S.cur);
         btn.setAttribute('aria-pressed', String(t.k === S.cur));
@@ -367,7 +375,7 @@ export async function render(el, params = []) {
       });
       return;
     }
-    box.innerHTML = TABS.map(t => {
+    box.innerHTML = visibleTabs.map(t => {
       const n = tabCount(t.k);
       return `<button type="button" class="cm-srchtab${t.k === S.cur ? ' on' : ''}" data-k="${t.k}" aria-pressed="${t.k === S.cur}">${t.label}${n !== '' ? `<i>${n}</i>` : ''}</button>`;
     }).join('');
@@ -456,7 +464,7 @@ export async function render(el, params = []) {
     if (!added.length) return;
     box.insertAdjacentHTML('beforeend', added.map(a => `
       <div class="cm-card cm-album-card" data-id="${esc(a.id)}" title="播放专辑「${esc(a.name)}」">
-        <img src="${esc(a.pic)}?param=300y300" loading="lazy" onerror="this.classList.add('none')">
+        <img src="${esc(coverUrl(a.pic, '300y300'))}" loading="lazy" onerror="this.classList.add('none')">
         <div class="cm-card-name">${esc(a.name)}</div>
         <div class="cm-card-sub">${esc(a.artist)}</div>
       </div>`).join(''));
@@ -481,7 +489,7 @@ export async function render(el, params = []) {
     if (!added.length) return;
     box.insertAdjacentHTML('beforeend', added.map(a => `
       <div class="cm-artist-card" data-id="${esc(a.id)}">
-        <div class="cm-artist-ava">${a.pic ? `<img src="${esc(a.pic)}?param=120y120" loading="lazy">` : '<span class="material-icons-outlined">person</span>'}</div>
+        <div class="cm-artist-ava">${a.pic ? `<img src="${esc(coverUrl(a.pic, '120y120'))}" loading="lazy">` : '<span class="material-icons-outlined">person</span>'}</div>
         <div class="cm-artist-name">${esc(a.name)}</div>
         ${a.alias ? `<div class="cm-artist-sub">${esc(a.alias)}</div>` : ''}
       </div>`).join(''));
@@ -509,9 +517,9 @@ export async function render(el, params = []) {
     if (!added.length) return;
     box.insertAdjacentHTML('beforeend', added.map(pl => `
       <div class="cm-plcard" data-id="${esc(pl.id)}">
-        <div class="cm-plcover">${pl.pic ? `<img src="${esc(pl.pic)}?param=300y300" loading="lazy" onerror="this.remove()">` : ''}<span class="material-icons-outlined">queue_music</span></div>
+        <div class="cm-plcover">${pl.pic ? `<img src="${esc(coverUrl(pl.pic, '300y300'))}" loading="lazy" onerror="this.remove()">` : ''}<span class="material-icons-outlined">queue_music</span></div>
         <div class="cm-plname">${esc(pl.name)}</div>
-        <div class="cm-plsub">${pl.trackCount ?? 0} 首${kugou ? '' : ` · ${fmtPlay(pl.playCount)}播放`}</div>
+        <div class="cm-plsub">${pl.trackCount ?? 0} 首${altCatalog ? '' : ` · ${fmtPlay(pl.playCount)}播放`}</div>
       </div>`).join(''));
     const els = [...box.querySelectorAll('.cm-plcard')].slice(-added.length);
     els.forEach(c => {
@@ -538,7 +546,7 @@ export async function render(el, params = []) {
   function renderPanel(from = 0, { items = false } = {}) {
     const type = S.cur;
     if (!loadedCount(type)) {
-      panel().innerHTML = `<div class="cm-empty">没有找到「${esc(S.kw)}」的${type === 'match' ? '匹配结果' : TABS.find(tab => tab.k === type).label}</div>`;
+      panel().innerHTML = `<div class="cm-empty">没有找到「${esc(S.kw)}」的${type === 'match' ? '匹配结果' : visibleTabs.find(tab => tab.k === type)?.label || ''}</div>`;
       return;
     }
     RENDERERS[type](from, items, type);
@@ -556,7 +564,7 @@ export async function render(el, params = []) {
   let tabRun = 0;
   async function selectTab(k, retry = false) {
     if (!S || (S.cur === k && !retry)) return;
-    const order = TABS.map(t => t.k);
+    const order = visibleTabs.map(t => t.k);
     const dir = order.indexOf(k) > order.indexOf(S.cur) ? 1 : -1;
     S.cur = k;
     const run = ++tabRun;
@@ -688,8 +696,8 @@ export async function render(el, params = []) {
     sugTimer = setTimeout(async () => {
       try {
         let words;
-        if (kugou) {
-          words = (await kugouRequest('discover.suggest', { query: kw.slice(0, 60) })).items;
+        if (altCatalog) {
+          words = (await (qq ? qqV1Request : kugouRequest)('discover.suggest', { query: kw.slice(0, 60) })).items;
         } else {
           const mobile = await api.searchSuggest(kw).catch(() => null);
           if (!isCurrent()) return;

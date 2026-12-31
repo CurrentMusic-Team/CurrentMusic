@@ -33,7 +33,12 @@ function needBind(el, text = '云盘与电台跟你的网易云账号绑定，�
 
 export async function render(el, params = {}) {
   if (!auth.token) { needBind(el, '登录后可查看音乐云盘', '去登录'); return; }
-  if (musicPlatform() === 'kugou') return renderKugouCloud(el);
+  const plat = musicPlatform();
+  if (plat === 'kugou') return renderKugouCloud(el);
+  if (plat === 'qqmusic') {
+    el.innerHTML = '<div class="cm-empty">QQ 音乐暂不支持音乐云盘，可在首页切换至网易云音乐或酷狗概念版查看。</div>';
+    return;
+  }
   let bind = { bound: false };
   try { bind = await api.bindStatus(); } catch { /* 未绑定 */ }
   if (!bind.bound) { needBind(el); return; }

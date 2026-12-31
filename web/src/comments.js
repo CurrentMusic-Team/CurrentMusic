@@ -2,6 +2,7 @@
 import { api, auth } from './api.js';
 import { kugouAccountRequest, kugouRequest } from './kugou.js';
 import { kugouWrite } from './kugou-library.js';
+import { qqV1Request } from './qqmusic.js';
 import { esc, fmtCount, toast, skelComments } from './ui.js';
 import { renderEmoticons, fmtCmtTime } from './commentutil.js';
 
@@ -11,7 +12,9 @@ let dismissComments;
 
 export async function openComments({ type = 0, id, title = '', provider = 'netease' } = {}) {
   const kugou = provider === 'kugou';
-  const platform = kugou ? '酷狗' : '网易云';
+  const qq = provider === 'qqmusic';
+  const readOnlyExternal = kugou || qq;
+  const platform = kugou ? '酷狗' : qq ? 'QQ 音乐' : '网易云';
   if (!Object.values(COMMENT_TYPE).includes(type) || !id) return toast('缺少评论对象');
   dismissComments?.(true);
   const ov = document.createElement('div');
@@ -24,7 +27,7 @@ export async function openComments({ type = 0, id, title = '', provider = 'netea
         <span class="cmt-top-spacer" aria-hidden="true"></span>
       </header>
       <div class="cmt-modes" role="group" aria-label="评论排序">
-        ${Object.entries(kugou ? { hot: SORTS.hot } : SORTS).map(([key, label]) =>
+        ${Object.entries(kugou ? { hot: SORTS.hot } : qq ? { hot: SORTS.hot, latest: SORTS.latest } : SORTS).map(([key, label]) =>
           `<button type="button" class="cmt-mode cmt-action" data-sort="${key}" aria-pressed="false">${label}</button>`).join('')}
         <span class="cmt-total"></span>
       </div>
@@ -33,7 +36,7 @@ export async function openComments({ type = 0, id, title = '', provider = 'netea
         <div class="cmt-list-status" role="status"></div>
         <button type="button" class="cmt-page-more cmt-action" id="cmtMore" hidden></button>
       </div>
-      <div class="cmt-composer"${kugou ? ' hidden' : ''}>
+      <div class="cmt-composer"${readOnlyExternal ? ' hidden' : ''}>
         <div id="cmtReplyBar" hidden><span></span><button type="button" class="cmt-action" id="cmtReplyCancel" aria-label="取消回复"><span class="material-icons-outlined" aria-hidden="true">close</span></button></div>
         <input id="cmtInput" type="text" maxlength="140" aria-label="${platform}评论内容" placeholder="绑定${platform}账号后可发评" disabled>
         <mdui-button variant="filled" id="cmtSend" disabled>发送</mdui-button>
@@ -133,14 +136,14 @@ export async function openComments({ type = 0, id, title = '', provider = 'netea
         ${c.avatar ? `<img src="${esc(c.avatar)}" alt="" loading="lazy">` : `<div class="cmt-avaph">${icon('person')}</div>`}
         <div class="cmt-main">
           <div class="cmt-head">
-            <span class="cmt-nick">${esc(c.nickname || (kugou ? '酷狗用户' : '网易云用户'))}</span>
+            <span class="cmt-nick">${esc(c.nickname || (kugou ? '酷狗用户' : qq ? 'QQ 音乐用户' : '网易云用户'))}</span>
             ${mine ? '<span class="cmt-mine">我</span><button type="button" class="cmt-del cmt-action" data-action="delete">删除</button>' : ''}
           </div>
           ${c.beNickname ? `<div class="cmt-be">回复 <strong>@${esc(c.beNickname)}</strong>${c.beContent ? ` · ${renderEmoticons(esc(c.beContent))}` : ' · 原评论已删除'}</div>` : ''}
           <div class="cmt-content">${renderEmoticons(esc(c.content))}</div>
           <div class="cmt-foot">
             <span class="cmt-time">${fmtCmtTime(c.time)}</span>
-            ${kugou ? `<span class="cmt-like">${icon('thumb_up_off_alt')}${fmtCount(count)}</span>` : `
+            ${readOnlyExternal ? `<span class="cmt-like">${icon('thumb_up_off_alt')}${fmtCount(count)}</span>` : `
             <button type="button" class="cmt-action cmt-reply" data-action="reply">回复</button>
             ${!nested && type === COMMENT_TYPE.song ? `<button type="button" class="cmt-action cmt-hug" data-action="hug" data-uid="${esc(c.userId)}">抱一抱</button>` : ''}
             ${nested ? '' : '<button type="button" class="cmt-action cmt-report" data-action="report">举报</button>'}
@@ -149,7 +152,7 @@ export async function openComments({ type = 0, id, title = '', provider = 'netea
               ${icon(liked ? 'thumb_up' : 'thumb_up_off_alt')}<span class="cmt-like-count">${count ? fmtCount(count) : '赞'}</span>
             </button>`}
           </div>
-          ${nested || (kugou && !c.replyThread) ? '' : `
+          ${nested || qq || (kugou && !c.replyThread) ? '' : `
             <button type="button" class="cmt-action cmt-floor-btn" data-action="floor" data-count="${replies}"
               aria-expanded="false" aria-controls="floor-${esc(c.id)}" ${replies ? '' : 'hidden'}>${icon('expand_more')}<span class="cmt-floor-label">展开 ${fmtCount(replies)} 条回复</span></button>
             <div class="cmt-floor" id="floor-${esc(c.id)}" data-parent="${esc(c.id)}" data-thread="${esc(c.replyThread || '')}" hidden>
@@ -191,11 +194,12 @@ export async function openComments({ type = 0, id, title = '', provider = 'netea
     status.textContent = state.page > 1 ? '正在加载更多评论…' : '';
     try {
       const data = kugou ? await kugouRequest('track.comments', { id, sort: state.sort, page: state.page })
+        : qq ? await qqV1Request('track.comments', { id, sort: state.sort, page: state.page })
         : await api.commentPage({ ...resource, sort: state.sort, page: state.page,
         ...(state.cursor ? { cursor: state.cursor } : {}) });
       await entered;
       if (!active() || current !== state) return;
-      if (!kugou) updateComposer(data.meUid);
+      if (!readOnlyExternal) updateComposer(data.meUid);
       if (state.page === 1) items.innerHTML = '';
       appendRows(items, data.comments, state.seen);
       total.textContent = data.total ? `${fmtCount(data.total)} 条评论` : '';
@@ -424,5 +428,5 @@ export async function openComments({ type = 0, id, title = '', provider = 'netea
     };
     void loadKugouComposer();
   }
-  await switchSort(kugou ? 'hot' : 'recommended');
+  await switchSort(readOnlyExternal ? 'hot' : 'recommended');
 }

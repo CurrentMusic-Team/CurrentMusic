@@ -1,29 +1,26 @@
 import { auth, settings } from '../api.js';
+import { kugouScope } from '../kugou.js';
 import { libraryCall, syncAggregateFavorites, trackPayload } from '../library-v2.js';
-import { mdui } from '../md.js';
 import { esc, toast, confirmDialog, fmtDur, skelList } from '../ui.js';
 import { player } from '../player.js';
-import { hasQqSession, qqCapabilities, qqRequest, qqSongs, saveQqSession } from '../qqmusic.js';
+import { hasQqSession, qqCapabilities, qqRequest, qqSongs, qqV1Request } from '../qqmusic.js';
 import { openQqComments } from '../qq-comments.js';
+import { openQqLogin } from '../qq-login.js';
 
 const TYPES = { song: '单曲', artist: '歌手', album: '专辑', playlist: '歌单' };
 const KEYS = { song: 'songs', artist: 'artists', album: 'albums', playlist: 'playlists' };
-const CHANNELS = { qqmusic: 'QQ 音乐', qq: 'QQ', wechat: '微信' };
 const LIMIT = 20;
 const authOptions = { requireLogin: true };
 
 export function render(el, [kind, id] = []) {
-  if (window.NativeApi) {
-    el.innerHTML = '<p class="cm-empty">请在系统浏览器打开 CurrentMusic 流声音乐，进入 QQ 音乐。</p>';
-    return;
-  }
   const scope = auth.scope, base = settings.base;
   const savedKind = Object.prototype.hasOwnProperty.call(TYPES, kind);
+  const trackMid = !savedKind && /^[a-zA-Z0-9]{1,64}$/.test(kind || '') ? kind : '';
   let request = 0, page = 0, list = [];
   let suggestTimer = 0, suggestions = null, serverPlayback = false;
   const state = { type: 'song', query: '', library: '' };
   el.innerHTML = `<section class="cm-qq-page">
-    <div class="cm-sec-head"><h2>QQ 音乐</h2><a class="cm-sec-more" href="#/home">切换到网易云音乐</a></div>
+    <div class="cm-sec-head"><h2>QQ 音乐</h2><button type="button" class="cm-sec-more" id="qqUseGlobalHome">切换到全局 QQ 音乐首页</button></div>
     <div id="qqAccount" class="cm-detail-actions"></div>
     <form id="qqSearch" class="cm-qq-search">
       <label>搜索 QQ 音乐 <input id="qqKeyword" type="search" maxlength="60" placeholder="搜索单曲、歌手、专辑或歌单" required></label>
@@ -37,6 +34,10 @@ export function render(el, [kind, id] = []) {
   const $ = selector => host.querySelector(selector);
   const results = $('#qqResults');
   const active = () => host.isConnected && auth.scope === scope && settings.base === base;
+  $('#qqUseGlobalHome').onclick = () => {
+    localStorage.setItem('cm.music.platform:' + kugouScope(), 'qqmusic');
+    location.hash = '#/home';
+  };
 
   function showKeywords(words) {
     const box = $('#qqKeywords');
@@ -273,6 +274,17 @@ export function render(el, [kind, id] = []) {
       } catch { /* Search remains available when suggestions are unavailable. */ }
     }, 200);
   };
+  async function loadTrack() {
+    const key = ++request;
+    results.innerHTML = skelList(1);
+    try {
+      const data = await qqV1Request('catalog.track', { id: trackMid });
+      if (!active() || key !== request) return;
+      renderItems(data.resource?.name || 'QQ 音乐单曲', 'song', data.resource ? [data.resource] : [], false, null);
+    } catch (error) {
+      if (active() && key === request) renderFailure(error, loadTrack);
+    }
+  }
   renderAccount();
   syncAccount();
   qqCapabilities().then(caps => {
@@ -280,103 +292,9 @@ export function render(el, [kind, id] = []) {
     serverPlayback = !!caps?.playback;
     if (!hasQqSession()) renderAccount();
   }).catch(() => {});
-  if (savedKind && kind !== 'song' && id) loadDetails();
+  if (trackMid) loadTrack();
+  else if (savedKind && kind !== 'song' && id) loadDetails();
   else qqRequest('/native/search/hot', { withSession: false }).then(data => {
     if (active() && !$('#qqKeyword').value) showKeywords(data.hotkeys?.map(item => item.keyword));
   }).catch(() => {});
-}
-
-function openQqLogin(active, success) {
-  let qr, checkTimer = 0;
-  let version = 0;
-  const dialog = mdui.dialog({
-    headline: '扫码登录 QQ 音乐',
-    body: `<div class="cm-form"><label>扫码应用 <select id="qqLoginChannel" disabled></select></label>
-      <mdui-button id="qqMakeCode" variant="tonal" disabled>生成二维码</mdui-button>
-      <img id="qqLoginImage" width="220" height="220" alt="QQ 音乐登录二维码" hidden>
-      <p id="qqLoginStatus" role="status">正在查询可用的扫码方式…</p></div>`,
-    actions: [{ text: '取消' }],
-  });
-  const image = dialog.querySelector('#qqLoginImage');
-  const status = dialog.querySelector('#qqLoginStatus');
-  const channels = dialog.querySelector('#qqLoginChannel');
-  const start = dialog.querySelector('#qqMakeCode');
-  const working = generation => active() && dialog.open && generation === version;
-  const post = (path, body) => qqRequest('/login/qr/' + path, { ...authOptions, withSession: false, body });
-  const cancel = key => key && active() ? post('cancel', { key }).catch(() => {}) : Promise.resolve();
-
-  async function verify(generation, key) {
-    if (!working(generation)) return;
-    try {
-      const response = await post('check', { key });
-      if (!working(generation)) return;
-      if (response.code === 803) {
-        saveQqSession(response.data?.session);
-        qr = '';
-        dialog.open = false;
-        success();
-      } else if (response.code === 800) {
-        qr = '';
-        image.hidden = true;
-        status.textContent = '二维码已失效，请重新生成。';
-        start.disabled = false;
-      } else {
-        status.textContent = response.code === 802 ? '已扫码，请在手机上确认。' : '等待扫码…';
-        checkTimer = setTimeout(() => verify(generation, key), 1800);
-      }
-    } catch (error) {
-      if (!working(generation)) return;
-      status.textContent = error.message;
-      start.disabled = false;
-    }
-  }
-
-  start.onclick = async () => {
-    if (!active() || start.disabled) return;
-    const generation = ++version;
-    clearTimeout(checkTimer);
-    start.disabled = true;
-    image.hidden = true;
-    status.textContent = '正在获取二维码…';
-    await cancel(qr);
-    qr = '';
-    try {
-      if (!working(generation)) return;
-      const response = await post('key', { channel: channels.value });
-      const key = response.data?.unikey;
-      if (typeof key !== 'string' || !/^[a-f0-9]{48}$/.test(key)) throw new Error('未取得有效的扫码标识');
-      if (!working(generation)) { cancel(key); return; }
-      qr = key;
-      const code = await post('create', { key });
-      if (!working(generation)) return;
-      const url = code.data?.qrimg;
-      if (typeof url !== 'string' || url.length > 262144 || !/^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(url)) {
-        throw new Error('未取得有效的二维码图片');
-      }
-      image.src = url;
-      image.hidden = false;
-      status.textContent = '请使用所选应用扫码。';
-      checkTimer = setTimeout(() => verify(generation, key), 1500);
-    } catch (error) {
-      if (!working(generation)) return;
-      cancel(qr);
-      qr = '';
-      status.textContent = error.message;
-      start.disabled = false;
-    }
-  };
-
-  dialog.addEventListener('close', () => {
-    version++;
-    clearTimeout(checkTimer);
-    cancel(qr);
-  }, { once: true });
-  qqRequest('/login/channels', { withSession: false }).then(response => {
-    if (!working(0)) return;
-    const allowed = (response.data?.channels || []).filter(key => Object.prototype.hasOwnProperty.call(CHANNELS, key));
-    if (!allowed.length) { status.textContent = '服务器没有开放 QQ 音乐扫码通道。'; return; }
-    channels.innerHTML = allowed.map(key => `<option value="${key}">${CHANNELS[key]}</option>`).join('');
-    channels.disabled = start.disabled = false;
-    status.textContent = '';
-  }).catch(error => { if (working(0)) status.textContent = error.message; });
 }

@@ -1,9 +1,10 @@
 // 首页：每日推荐 + 排行榜 + 猜你喜欢（登录后） + 最近播放（登录后）
 import { kugouWrite } from '../kugou-library.js';
+import { qqV1Write } from '../qqmusic.js';
 import { api, auth, ncmSongs, settings } from '../api.js';
 import { esc, renderSongList, toast } from '../ui.js';
 import { player } from '../player.js';
-import { bindPlatformSelector, kugouDetailLink, kugouHome, musicPlatform, platformSelector } from '../music-platform.js';
+import { bindPlatformSelector, kugouDetailLink, kugouHome, musicPlatform, platformSelector, qqDetailLink, qqHome } from '../music-platform.js';
 import { renderSearch as renderBilibiliSearch } from './bilibili.js';
 import { levelBadge } from '../level-badges.js';
 import { bindDailyShelf, homeDaily, homeIntro, homeShortcuts } from './home-sections.js';
@@ -96,6 +97,7 @@ function renderHeroItems(items) {
 export async function render(el) {
   const platform = musicPlatform();
   const kugou = platform === 'kugou';
+  const qq = platform === 'qqmusic';
   const compact = localStorage.getItem('cm-home-style') === 'cmx-simple';
   const intro = homeIntro(platformSelector(platform));
   const bindSelector = () => bindPlatformSelector(el, () => render(el));
@@ -111,7 +113,7 @@ export async function render(el) {
   let charts = [
     { id: '3778678', name: '热歌榜' }, { id: '19723756', name: '飙升榜' }, { id: '3779629', name: '新歌榜' },
   ];
-  const chartHref = id => kugou ? kugouDetailLink('playlist', id) : `#/ncmpl/${id}`;
+  const chartHref = id => kugou ? kugouDetailLink('playlist', id) : qq ? qqDetailLink('playlist', id) : `#/ncmpl/${id}`;
 
   // 横幅不阻塞首屏：与每日推荐并行请求；结果先存起来，整页重渲染后再插入
   let bannerHTML = '';
@@ -126,6 +128,20 @@ export async function render(el) {
     recent = data.recent;
     const mainRanks = ['TOP500', '飙升榜', '新歌榜'];
     charts = mainRanks.map(name => data.charts.find(item => item.name === name)).filter(Boolean);
+    recPls = data.playlists.map(item => ({ ...item, picUrl: item.artwork }));
+    bannerHTML = banner;
+  } else if (qq) {
+    const [data, banner] = await Promise.all([qqHome(), accountBannersHTML()]);
+    daily = data.daily;
+    recent = data.recent;
+    const mainRanks = ['热歌榜', '飙升榜', '新歌榜'];
+    const picked = mainRanks.map(name => data.charts.find(item => item.name === name)).filter(Boolean);
+    const seen = new Set(picked.map(item => item.id));
+    for (const item of data.charts) {
+      if (picked.length >= 3) break;
+      if (!seen.has(item.id)) { picked.push(item); seen.add(item.id); }
+    }
+    charts = picked;
     recPls = data.playlists.map(item => ({ ...item, picUrl: item.artwork }));
     bannerHTML = banner;
   } else {
@@ -161,7 +177,7 @@ export async function render(el) {
 
   if (!el.isConnected || el.querySelector('.cm-platform-select') !== initialSelector) return;
   const keepFocus = document.activeElement === initialSelector;
-  const chartsUrl = kugou ? '#/kugou/charts' : '#/square';
+  const chartsUrl = kugou ? '#/kugou/charts' : qq ? '#/qqmusic/charts' : '#/square';
   const hero = !compact && document.documentElement.dataset.uiPreset === 'soaringbird' ? heroHTML(daily, recPls, chartHref) : '';
   const login = !auth.token ? `<section class="cm-sec">
     <div class="cm-login-tip"><div>登录后同步点赞、收藏与歌单</div>
@@ -208,7 +224,7 @@ export async function render(el) {
         <button type="button" class="cm-quick" id="quickCreateRoom"><span class="material-icons-outlined" aria-hidden="true">add_circle</span><b>创建房间</b></button>
       </div>
     </section>` : ''}
-    <div class="cm-home-footer">${bannerHTML}${cmxBannerHTML()}${!window.NativeApi ? '<a class="cm-sec-more" href="#/qqmusic">切换到 QQ 音乐</a>' : ''}</div>`;
+    <div class="cm-home-footer">${bannerHTML}${cmxBannerHTML()}</div>`;
   el.innerHTML = `<div class="cm-home-layout">${intro}${homeDaily(daily, { compact })}${sections}${login}</div>`;
   bindSelector();
   if (keepFocus) el.querySelector('.cm-platform-select')?.focus({ preventScroll: true });
@@ -241,7 +257,7 @@ export async function render(el) {
   });
   el.querySelector('#playRecent')?.addEventListener('click', () => player.playList(recent, 0));
 
-  if (kugou ? auth.token : ncmBound) {
+  if ((kugou || qq) ? auth.token : ncmBound) {
     el.querySelectorAll('#dailyRow .cm-card').forEach(card => {
       const song = daily[Number(card.dataset.i)];
       const button = document.createElement('button');
@@ -254,6 +270,7 @@ export async function render(el) {
         button.disabled = true;
         try {
           if (kugou) await kugouWrite('roaming.skip', { id: song.kugou_id });
+          else if (qq) await qqV1Write('roaming.skip', { id: song.qq_mid });
           else await api.ncm('/recommend/songs/dislike', { id: song.ncm_id, confirm: 1 });
           toast('已标记不感兴趣');
           card.remove();

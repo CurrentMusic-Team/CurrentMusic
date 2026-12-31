@@ -1,6 +1,7 @@
-import { auth, settings } from './api.js';
+import { auth, call, settings } from './api.js';
 
 const QQ_ID = /^[a-zA-Z0-9]{1,64}$/;
+const QQ_VID = /^[a-zA-Z0-9]{2,32}$/;
 const SESSION = /^[a-f0-9]{64}$/;
 export const QQ_QUALITIES = [
   { key: 'auto', label: '自动' },
@@ -337,6 +338,18 @@ export function saveQqSession(confirmed) {
 
 export function isQqSong(song) { return song?.provider === 'qqmusic'; }
 
+export async function qqV1Request(operation, body = {}, signal) {
+  const base = settings.base, token = auth.token;
+  const needsAuth = /^(playback|library|history|roaming)\./.test(operation) || operation === 'discover.recommendations';
+  const response = await call(operation === 'capabilities' ? 'GET' : 'POST',
+    operation === 'capabilities' ? '/qqmusic/capabilities' : '/qqmusic/v1/' + operation,
+    { base, body, signal, auth: needsAuth, keepalive: operation === 'history.record', redirect: 'error' });
+  if (base !== settings.base || token !== auth.token) throw new Error('账号或服务器已切换，请重试');
+  return response;
+}
+
+export const qqV1Write = (operation, body = {}) => qqV1Request(operation, { ...body, confirm: true });
+
 export function qqSongs(rows) {
   if (!Array.isArray(rows)) return [];
   return rows.flatMap(raw => {
@@ -345,18 +358,24 @@ export function qqSongs(rows) {
     if (!QQ_ID.test(mid)) return [];
     const source = Array.isArray(row.singer) ? row.singer : [];
     const albumMid = row.album?.mid;
-    const number = Number(row.qq_id || row.id);
+    const numericRaw = row.qq_id || row.songid || (/^\d+$/.test(String(row.id || '')) ? row.id : '');
+    const number = Number(numericRaw);
+    const rawMv = row.videoId || (typeof row.mv === 'string' ? row.mv : row.mv?.vid || '');
+    const mv = QQ_VID.test(String(rawMv || '')) ? String(rawMv) : '';
     return [{
       provider: 'qqmusic', ncm_id: 'qq:' + mid, qq_mid: mid,
       qq_id: Number.isSafeInteger(number) && number > 0 ? String(number) : '',
       name: row.name || row.title || row.songname || '未知单曲',
       artists: row.artists || source.map(artist => artist.name).filter(Boolean).join(' / '),
       album: typeof row.album === 'string' ? row.album : row.album?.name || '',
-      pic: row.pic || (QQ_ID.test(albumMid || '') ? 'https://y.gtimg.cn/music/photo_new/T002R300x300M000' + albumMid + '.jpg' : ''),
-      duration: Number(row.duration ?? row.interval * 1000) || 0,
+      pic: row.pic || row.artwork || (QQ_ID.test(albumMid || '') ? 'https://y.gtimg.cn/music/photo_new/T002R300x300M000' + albumMid + '.jpg' : ''),
+      duration: Number(row.duration ?? row.durationMs ?? (row.interval ? row.interval * 1000 : 0)) || 0,
+      ...(mv ? { mv } : {}),
     }];
   });
 }
+
+export const qqSong = row => qqSongs([row])[0] || null;
 
 export async function resolveQqSong(song, level, opts = {}) {
   const selected = ALL_QQ_QUALITY_KEYS.has(level) ? level : qqQuality();

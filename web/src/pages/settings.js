@@ -549,7 +549,7 @@ export async function render(el) {
       row.onclick = () => {
         const dialog = mdui.dialog({ headline: platformLabels[platform] + '歌单与收藏来源', body: `<div class="cm-qm">
           ${Object.entries(sourceLabels).map(([value, text]) => `<button type="button" class="cm-qm-item" data-mode="${value}">${text}${mode === value ? ' ✓' : ''}</button>`).join('')}
-          <p>自动模式在绑定后使用对应 App 歌单。所选来源也用于红心和「我喜欢」。</p></div>`, actions: [{ text: '关闭' }] });
+          <p>歌单页已同时展示平台 App 歌单与流声聚合歌单。此处的来源设置用于控制默认红心与「我喜欢」写入目标。</p></div>`, actions: [{ text: '关闭' }] });
         dialog.querySelectorAll('[data-mode]').forEach(button => button.onclick = async () => {
           try {
             const choice = button.dataset.mode;

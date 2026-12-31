@@ -1,4 +1,7 @@
 import { kugouAccountRequest } from '../kugou.js';
+import { hasQqSession, qqCapabilities, qqRequest, qqSongs } from '../qqmusic.js';
+import { openQqLogin } from '../qq-login.js';
+import { syncAggregateFavorites, trackPayload } from '../library-v2.js';
 import { musicPlatform } from '../music-platform.js';
 import { passkeyLogin } from '../passkeys.js';
 import { afterLogin, startWelcome, authArt } from '../auth-flow.js';
@@ -500,17 +503,25 @@ function renderAuth(el) {
 
 async function renderProfile(el, autoDecor) {
   const profileToken = auth.token;
-  const kugou = musicPlatform() === 'kugou';
+  const platform = musicPlatform();
+  const kugou = platform === 'kugou';
+  const qq = platform === 'qqmusic';
   el.innerHTML = skelProfile();
   let me = null, pls = [], bind = { bound: false }, kgAccount = { enabled: false, bound: false }, follows = [], followCount = 0;
+  let qqCaps = null, qqProfile = null;
   let decor = { decorations: [], unlocked: false, listenMs: 0, current: '', minListenMs: 7200000, failed: true };
   const jobs = [
     api.me().then(d => { me = d; }).catch(() => {}),
     api.myPlaylists().then(d => { pls = d.playlists || []; }).catch(() => {}),
     (kugou
       ? kugouAccountRequest().then(d => { kgAccount = d; })
+      : qq
+      ? Promise.allSettled([
+          qqCapabilities().then(d => { qqCaps = d; }),
+          hasQqSession() ? qqRequest('/login/status', { requireLogin: true }).then(r => { qqProfile = r.data?.profile || null; }) : Promise.resolve(),
+        ])
       : api.bindStatus().then(d => { bind = d; })).catch(() => {}),
-    ...(kugou ? [] : [api.followedArtists().then(d => { follows = d.artists || []; followCount = d.count || follows.length; }).catch(() => {})]),
+    ...(kugou || qq ? [] : [api.followedArtists().then(d => { follows = d.artists || []; followCount = d.count || follows.length; }).catch(() => {})]),
     // 失败时标记 failed：不能把「没取到」当成「未解锁」，否则限流/断网会误报成还差多少小时
     api.decorations()
       .then(d => {
@@ -561,7 +572,7 @@ async function renderProfile(el, autoDecor) {
               <div class="cm-setting" id="goMsg"><span class="material-icons-outlined">forum</span>消息与私信<i>私信 / 评论 / 通知</i></div>
               <div class="cm-setting" id="goFollow"><span class="material-icons-outlined">group</span>关注与状态<i>关注 / 粉丝 / 我的状态</i></div>
               <div class="cm-setting" id="goEvents"><span class="material-icons-outlined">dynamic_feed</span>动态与话题<i>广场 / 我的动态 / 评论历史</i></div>
-              <div class="cm-setting" id="goAccount"><span class="material-icons-outlined">manage_accounts</span>${kugou ? '酷狗概念版账号' : '网易云账号资料'}<i>${kugou ? '绑定 / 云盘 / 评论' : '资料 / 签到 / 设备'}</i></div>
+              <div class="cm-setting" id="goAccount"><span class="material-icons-outlined">manage_accounts</span>${kugou ? '酷狗概念版账号' : qq ? 'QQ 音乐账号' : '网易云账号资料'}<i>${kugou ? '绑定 / 云盘 / 评论' : qq ? '扫码登录 / 同步我喜欢' : '资料 / 签到 / 设备'}</i></div>
               <div class="cm-setting" id="goCloud"><span class="material-icons-outlined">cloud</span>音乐云盘<i>我的云盘 / 音频</i></div>
               <div class="cm-setting" id="goRadio"><span class="material-icons-outlined">radio</span>电台<i>推荐 / 分类 / 榜单 / 订阅</i></div>
               <div class="cm-setting" id="goPodcast"><span class="material-icons-outlined">podcasts</span>播客与私人 FM<i>我的播客 / 发现 / 广播 / FM</i></div>
@@ -588,7 +599,25 @@ async function renderProfile(el, autoDecor) {
                 <div class="cm-bindsub">${kgAccount.enabled ? '读取个人云盘和发表歌曲评论' : '此服务暂未开启酷狗个人账号'}</div>
               </div>
               ${kgAccount.enabled ? `<mdui-button variant="tonal" id="goKugouBind">${kgAccount.bound ? '管理绑定' : '立即绑定'}</mdui-button>` : ''}
-            </div>` : `
+            </div>` : qq ? `
+            <div class="cm-sec-head"><h2>QQ 音乐账号</h2></div>
+            <div class="cm-bindbox" id="bindBox">${
+              hasQqSession()
+                ? `<div class="cm-bindinfo">
+                     <div class="cm-bindname">${esc(qqProfile?.nickname || qqProfile?.name || 'QQ 音乐已连接')}</div>
+                     <div class="cm-bindsub">已扫码连接，可浏览 QQ App 歌单并同步我喜欢</div>
+                   </div>
+                   <div class="cm-bindbtns">
+                     <mdui-button variant="tonal" id="qqSyncLikes">同步我喜欢</mdui-button>
+                     <mdui-button variant="tonal" id="qqRefreshLogin">续期</mdui-button>
+                     <mdui-button variant="text" id="qqLogoutBtn">退出 QQ 音乐</mdui-button>
+                   </div>`
+                : `<div class="cm-bindinfo">
+                     <div class="cm-bindname">连接 QQ 音乐</div>
+                     <div class="cm-bindsub">${qqCaps?.playback ? '流声引擎 QQ 音源已就绪（可直接播放）；扫码后可查看 QQ App 歌单并同步我喜欢' : '扫码登录 QQ 音乐以查看 QQ App 歌单并同步我喜欢'}</div>
+                   </div>
+                   <mdui-button variant="filled" id="goQqBind">扫码登录</mdui-button>`
+            }</div>` : `
             <div class="cm-sec-head"><h2>网易云账号</h2></div>
             <div class="cm-bindbox" id="bindBox">${
               bind.bound
@@ -679,6 +708,45 @@ async function renderProfile(el, autoDecor) {
   el.querySelector('#goKugouBind')?.addEventListener('click', () => {
     import('../kugou-account.js').then(m => m.openKugouAccount(() => renderProfile(el)));
   });
+  const qqActive = () => el.isConnected && auth.token === profileToken;
+  el.querySelector('#goQqBind')?.addEventListener('click', () => {
+    openQqLogin(qqActive, () => renderProfile(el));
+  });
+  el.querySelector('#qqSyncLikes')?.addEventListener('click', async ev => {
+    const btn = ev.currentTarget;
+    btn.loading = true;
+    try {
+      const qqItems = [];
+      let offset = 0;
+      for (let i = 0; i < 10; i++) {
+        const res = await qqRequest('/native/user/liked-songs', { requireLogin: true, withSession: true, query: { limit: 50, offset } });
+        const data = res?.data || {};
+        const batch = qqSongs(data.songs || []);
+        qqItems.push(...batch.map(trackPayload));
+        if (!data.more || !batch.length) break;
+        offset += batch.length;
+      }
+      const added = qqItems.length ? await syncAggregateFavorites('qqmusic', qqItems, { origin: 'server', force: true }) : 0;
+      if (qqActive()) toast(added > 0 ? `已同步 ${added} 首新喜欢的 QQ 音乐歌曲` : `已核对 ${qqItems.length} 首 QQ 音乐我喜欢`);
+    } catch (e) { if (qqActive()) toast(e.message); }
+    finally { btn.loading = false; }
+  });
+  el.querySelector('#qqRefreshLogin')?.addEventListener('click', async ev => {
+    const btn = ev.currentTarget;
+    btn.loading = true;
+    try {
+      await qqRequest('/login/refresh', { requireLogin: true, body: {} });
+      if (qqActive()) { toast('QQ 音乐登录态已续期'); renderProfile(el); }
+    } catch (e) { if (qqActive()) toast(e.message); }
+    finally { btn.loading = false; }
+  });
+  el.querySelector('#qqLogoutBtn')?.addEventListener('click', () => confirmDialog({
+    title: '退出 QQ 音乐？',
+    onOk: async () => {
+      await qqRequest('/logout', { requireLogin: true, body: { confirm: 1 } });
+      if (qqActive()) renderProfile(el);
+    },
+  }));
 
   // 网易云绑定交互
   el.querySelector('#goBind')?.addEventListener('click', () => {
@@ -732,6 +800,9 @@ async function renderProfile(el, autoDecor) {
   el.querySelector('#goAccount').onclick = () => {
     if (kugou) {
       import('../kugou-account.js').then(m => m.openKugouAccount(() => renderProfile(el)));
+    } else if (qq) {
+      if (hasQqSession()) el.querySelector('#bindBox')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      else openQqLogin(qqActive, () => renderProfile(el));
     } else {
       location.hash = '#/account';
     }

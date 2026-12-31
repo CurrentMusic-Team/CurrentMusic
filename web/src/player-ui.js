@@ -19,14 +19,13 @@ import { AIMO_ICONS, injectSlot, isAimo } from './aimo-icons.js';
 import { PLAYER_ICONS, playerIcon } from './player-icons.js';
 import { lyricOwner, lyricPreference, openLyricManager } from './lyric-manager.js';
 import { lyricOffset, shiftLyricRows } from './local-lyrics.js';
-import { isQqSong, qqCapabilities, qqQuality, QQ_QUALITIES, QQ_SERVER_QUALITIES, qqRequest } from './qqmusic.js';
+import { isQqSong, qqCapabilities, qqQuality, QQ_QUALITIES, QQ_SERVER_QUALITIES, qqV1Request } from './qqmusic.js';
 import { isKugouSong, kugouQuality, kugouRequest, KUGOU_QUALITIES } from './kugou.js';
 import { hasAndroidAtmos } from './android-atmos.js';
 import { supportsBinauralAudio, supportsWasmSimd } from './binaural-audio.js';
 import { av3aCapabilities, supportsAv3aAudio } from './av3a-audio.js';
 import { supportsNativeDolby, supportsOpenJocDolby } from './songurl.js';
 import { BILI_BINAURAL, bilibiliQuality, bilibiliRequest, BILIBILI_QUALITIES, isBilibiliSong, supportsBilibiliDolby } from './bilibili.js';
-import { openQqComments } from './qq-comments.js';
 
 const playSpinner = '<span class="cm-play-spinner" role="status" aria-label="正在准备播放"></span>';
 
@@ -341,7 +340,7 @@ async function loadLyric() {
   let data;
   try {
     const raw = manual || (isBilibiliSong(song) ? { lines: [] }
-      : isQqSong(song) ? await qqRequest('/lyric', { query: { id: song.qq_mid } })
+      : isQqSong(song) ? await qqV1Request('track.lyrics', { id: song.qq_mid })
         : isKugouSong(song) ? await kugouRequest('track.lyrics', { id: song.kugou_id })
         : await api.lyric(id, autoLyrics));
     data = timedLyrics(raw);
@@ -1941,12 +1940,7 @@ function openMoreDrawer() {
     actions: [{ text: '关闭' }],
   });
   diag.classList.add('cm-more-dialog');
-  if (isQqSong(m)) {
-    diag.querySelector('#mShare')?.remove();
-    diag.querySelector('#mSongInfo')?.closest('section')?.remove();
-    diag.querySelector('.cm-more-dl')?.remove();
-  }
-  if (isKugouSong(m)) {
+  if (isQqSong(m) || isKugouSong(m)) {
     for (const id of ['#mWiki', '.cm-more-dl']) diag.querySelector(id)?.remove();
   }
   setTimeout(() => {
@@ -2152,7 +2146,6 @@ let playerLikeRevision = 0;
 async function syncPlayerLike(m, refresh = true) {
   if (!m) return;
   const revision = ++playerLikeRevision;
-  if (isQqSong(m)) return;
   try {
     const s = await ensureLikeState(m);
     if (revision !== playerLikeRevision || !player.meta || player.meta.ncm_id !== m.ncm_id) return;
@@ -2175,7 +2168,7 @@ async function syncPlayerLike(m, refresh = true) {
     if (badge) badge.hidden = !(s.bound && s.source === 'local' && isNcmLiked(m.ncm_id));
     applyLikeCountUI(s.count || 0, m);
     // 红心先更新；较慢的统计请求只补数量，不能用旧状态覆盖新的点击结果。
-    if (refresh && !isKugouSong(m)) {
+    if (refresh && !isKugouSong(m) && !isQqSong(m)) {
       const latest = await ensureStatus(m.ncm_id);
       if (revision === playerLikeRevision && player.meta?.ncm_id === m.ncm_id) {
         applyLikeCountUI(latest.count || 0, m);
@@ -2252,10 +2245,10 @@ function syncProviderControls(ov) {
   });
   for (const id of ['plAdd', 'plLike', 'plStar']) {
     const node = ov.querySelector('#' + id);
-    if (node) node.style.display = isQqSong(player.meta) || bili ? 'none' : '';
+    if (node) node.style.display = bili ? 'none' : '';
   }
   const comments = ov.querySelector('#plComments');
-  if (comments) comments.style.display = bili || (isQqSong(player.meta) && !player.meta.qq_id) ? 'none' : '';
+  if (comments) comments.style.display = bili ? 'none' : '';
 }
 
 function visibleQuality() {
@@ -2376,7 +2369,13 @@ async function qualityMenu() {
     const track = player.meta;
     const caps = await qqCapabilities().catch(() => null);
     if (player.meta !== track) return;
-    if (caps?.playback) tiers = QQ_SERVER_QUALITIES;
+    if (caps?.playback) {
+      const available = await qqV1Request('playback.qualities', { id: track.qq_mid }).catch(() => null);
+      if (player.meta !== track) return;
+      tiers = available?.levels?.length
+        ? QQ_SERVER_QUALITIES.filter(item => item.key === 'auto' || available.levels.includes(item.key))
+        : QQ_SERVER_QUALITIES;
+    }
   } else if (bili || kugou) {
     const track = player.meta;
     try {
@@ -2563,8 +2562,8 @@ function openSleepTimer() {
 // 以免同一套热门/最新/楼层/点赞/回复逻辑在多处分叉。
 export async function openComments(meta) {
   if (!meta) return;
-  if (isQqSong(meta)) return openQqComments(meta);
   const { openComments: openEntityComments } = await import('./comments.js');
+  if (isQqSong(meta)) return openEntityComments({ id: meta.qq_mid, title: meta.name, provider: 'qqmusic' });
   if (isKugouSong(meta)) return openEntityComments({ id: meta.kugou_id, title: meta.name, provider: 'kugou' });
   return openEntityComments({ type: 0, id: meta.ncm_id, title: meta.name || '歌曲' });
 }
@@ -2581,8 +2580,8 @@ export async function addToPlaylist(songs) {
   try {
     const { providers } = await libraryPreferences();
     const mode = providers[platform];
-    const useNative = singlePlatform && mode?.source === 'native' && mode.writable;
-    const aggregatePlatform = platform === 'qqmusic' ? 'netease' : platform;
+    const useNative = singlePlatform && mode?.binding === 'bound' && mode?.writable;
+    const aggregatePlatform = ['netease', 'kugou'].includes(platform) ? platform : 'netease';
     const [aggregate, native] = await Promise.all([
       allLibraryItems('playlists', { platform: aggregatePlatform, source: 'aggregate' }),
       useNative ? allLibraryItems('playlists', { platform, source: 'native' }) : [],

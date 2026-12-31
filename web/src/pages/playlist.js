@@ -3,8 +3,9 @@ import { api, auth } from '../api.js';
 import { esc, renderSongList, toast, confirmDialog, setStatus, skelList, skelDetail } from '../ui.js';
 import { player } from '../player.js';
 import { kugouRequest } from '../kugou.js';
+import { qqSongs, qqV1Request } from '../qqmusic.js';
 import { kugouPersonalLink, kugouWrite } from '../kugou-library.js';
-import { kugouDaily, kugouDetailLink, kugouSongs, musicPlatform } from '../music-platform.js';
+import { kugouDaily, kugouDetailLink, kugouSongs, musicPlatform, qqDaily, qqDetailLink } from '../music-platform.js';
 import { addToPlaylist } from '../player-ui.js';
 import { openShare } from '../share.js';
 import { bindNcmCollectionButton } from '../ncm-collection.js';
@@ -13,12 +14,16 @@ import { getAimoChartCover } from '../aimo-charts.js';
 export async function render(el, params) {
   const kind = params[0]; // pl | ncmpl | special
   const id = params[1];
-  if (kind === 'kugou-charts') return renderKugouCharts(el);
+  if (kind === 'kugou-charts') return renderPlatformCharts(el, 'kugou');
+  if (kind === 'qqmusic-charts') return renderPlatformCharts(el, 'qqmusic');
   const favorites = kind === 'kugou-favorites' || (kind === 'pl' && id === 'likes' && musicPlatform() === 'kugou');
   const personal = kind === 'kugou-personal';
-  const catalogKind = !personal && !favorites && kind.startsWith('kugou-') ? kind.slice(6) : '';
+  const qqCatalogKind = kind.startsWith('qqmusic-') ? kind.slice(8) : '';
+  const catalogPlatform = qqCatalogKind ? 'qqmusic' : (!personal && !favorites && kind.startsWith('kugou-') ? 'kugou' : '');
+  const catalogKind = qqCatalogKind || (catalogPlatform === 'kugou' ? kind.slice(6) : '');
+  const detailLink = (k, ident) => catalogPlatform === 'qqmusic' ? qqDetailLink(k, ident) : kugouDetailLink(k, ident);
   const playlist = favorites || personal ? kugouPersonalLink(personal ? id : null)
-    : catalogKind ? kugouDetailLink(catalogKind, id) : kind === 'daily' ? '#/daily' : '#/' + kind + '/' + id;
+    : catalogKind ? detailLink(catalogKind, id) : kind === 'daily' ? '#/daily' : '#/' + kind + '/' + id;
 
   el.innerHTML = skelDetail();
   let title = '', desc = '', songs = [], removable = false, owner = false, cover = '', badge = '';
@@ -26,7 +31,9 @@ export async function render(el, params) {
   let catalogAlbums = [], nextOffset = null, loadPage;
   if (favorites) loadPage = offset => kugouRequest('library.favorites', { offset });
   else if (personal) loadPage = offset => kugouRequest('library.playlist', { id, offset });
-  else if (catalogKind) loadPage = offset => kugouRequest('catalog.' + catalogKind, { id, offset });
+  else if (catalogKind) {
+    loadPage = offset => (catalogPlatform === 'qqmusic' ? qqV1Request : kugouRequest)('catalog.' + catalogKind, { id, offset });
+  }
 
   try {
     if (loadPage) {
@@ -36,7 +43,7 @@ export async function render(el, params) {
       cover = resource?.artwork || '';
       const count = favorites ? result.total : resource.trackCount;
       desc = [resource?.artists, resource?.description, count == null ? '' : `共 ${count} 首`].filter(Boolean).join(' · ');
-      songs = kugouSongs(result.tracks || result.items);
+      songs = catalogPlatform === 'qqmusic' ? qqSongs(result.tracks || result.items) : kugouSongs(result.tracks || result.items);
       nextOffset = result.nextOffset;
       catalogAlbums = result.albums || [];
       if (catalogKind) shareKind = catalogKind;
@@ -62,7 +69,8 @@ export async function render(el, params) {
       owner = !isNcm && p.user_id === (auth.user && auth.user.id);
       removable = owner;
     } else if (kind === 'daily') {
-      songs = musicPlatform() === 'kugou' ? await kugouDaily() : (await api.daily()).daily || [];
+      const plat = musicPlatform();
+      songs = plat === 'qqmusic' ? await qqDaily() : plat === 'kugou' ? await kugouDaily() : (await api.daily()).daily || [];
       title = '每日推荐'; desc = `今天为你准备了 ${songs.length} 首`;
     } else if (kind === 'ncmpl') {
       const p = await api.ncmPlaylist(id);
@@ -124,7 +132,7 @@ export async function render(el, params) {
     <div id="list"></div>
     ${nextOffset != null ? '<div class="cm-more-row"><mdui-button id="kgLoadMore" variant="text">加载更多</mdui-button></div>' : ''}
     ${catalogAlbums.length ? `<section class="cm-sec"><div class="cm-sec-head"><h2>专辑</h2></div>
-      <div class="cm-hscroll">${catalogAlbums.map(album => `<a class="cm-card" href="${esc(kugouDetailLink('album', album.id))}">
+      <div class="cm-hscroll">${catalogAlbums.map(album => `<a class="cm-card" href="${esc(detailLink('album', album.id))}">
         <img src="${esc(album.artwork)}" alt="" loading="lazy"><div class="cm-card-name">${esc(album.name)}</div></a>`).join('')}</div>
     </section>` : ''}
     <section class="cm-sec" id="plSimiSec" hidden><div class="cm-sec-head"><h2>相似歌单</h2></div><div class="cm-plgrid" id="plSimi"></div></section>`;
@@ -221,8 +229,9 @@ export async function render(el, params) {
     try {
       const result = await loadPage(nextOffset);
       if (!more.isConnected) return;
-      const known = new Set(originalSongs.map(song => song.kugou_id));
-      originalSongs.push(...kugouSongs(result.tracks || result.items).filter(song => !known.has(song.kugou_id)));
+      const known = new Set(originalSongs.map(song => song.ncm_id));
+      const fetched = catalogPlatform === 'qqmusic' ? qqSongs(result.tracks || result.items) : kugouSongs(result.tracks || result.items);
+      originalSongs.push(...fetched.filter(song => !known.has(song.ncm_id)));
       songs = applySort(sortKey);
       nextOffset = result.nextOffset;
       await attachSongList(songs);
@@ -236,7 +245,7 @@ export async function render(el, params) {
   el.querySelector('#playAll').onclick = () => songs.length ? player.playList(songs, 0, { playlist }) : toast('列表为空');
   const sharePl = el.querySelector('#sharePl');
   if (sharePl) sharePl.onclick = () => openShare({
-    provider: catalogKind ? 'kugou' : 'netease', type: shareKind, id, name: title, pic: cover, sub: shareSub,
+    provider: catalogKind ? catalogPlatform : 'netease', type: shareKind, id, name: title, pic: cover, sub: shareSub,
     sub2: `共 ${songs.length} 首`,
   });
 
@@ -290,12 +299,15 @@ export async function render(el, params) {
 }
 
 
-async function renderKugouCharts(el) {
+async function renderPlatformCharts(el, platform) {
   el.innerHTML = skelList(5);
+  const qq = platform === 'qqmusic';
+  const request = qq ? qqV1Request : kugouRequest;
+  const detailLink = qq ? qqDetailLink : kugouDetailLink;
   try {
-    const { items } = await kugouRequest('discover.charts', {});
+    const { items } = await request('discover.charts', {});
     el.innerHTML = `<section class="cm-sec"><div class="cm-sec-head"><h2>排行榜</h2></div>
-      <div class="cm-plgrid">${items.map(item => `<a class="cm-plcard" href="${esc(kugouDetailLink('playlist', item.id))}">
+      <div class="cm-plgrid">${items.map(item => `<a class="cm-plcard" href="${esc(detailLink('playlist', item.id))}">
         <div class="cm-plcover">${item.artwork ? `<img src="${esc(item.artwork)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
           <span class="material-icons-outlined">trending_up</span></div>
         <div class="cm-plname">${esc(item.name)}</div></a>`).join('')}</div></section>`;

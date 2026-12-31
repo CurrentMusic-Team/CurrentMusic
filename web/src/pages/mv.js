@@ -5,6 +5,7 @@ import { bindNcmCollectionButton } from '../ncm-collection.js';
 // 评论走通用抽屉（CM 类型 1 = MV），与歌曲/专辑/歌单同一套实现。
 import { api, auth } from '../api.js';
 import { kugouRequest } from '../kugou.js';
+import { qqV1Request } from '../qqmusic.js';
 import { musicPlatform } from '../music-platform.js';
 import { esc, toast, fmtCount, fmtDur, skelVideo, skelGrid } from '../ui.js';
 import { openMlog } from '../mlog.js';
@@ -240,10 +241,11 @@ async function renderList(el, params = {}) {
   await load(0, false);
 }
 
-async function renderKugouDetail(el, id) {
+async function renderPlatformDetail(el, platform, id) {
   el.innerHTML = `<div class="cm-mv-page">${skelVideo()}</div>`;
   try {
-    const { resource } = await kugouRequest('catalog.video', { id });
+    const request = platform === 'qqmusic' ? qqV1Request : kugouRequest;
+    const { resource } = await request('catalog.video', { id });
     if (!el.isConnected) return;
     el.firstElementChild.innerHTML = `
       <div class="cm-mv-stage" id="mvBox"></div>
@@ -254,7 +256,7 @@ async function renderKugouDetail(el, id) {
           ${resource.artists ? `<div class="cm-detail-sub">${esc(resource.artists)}</div>` : ''}
         </div>
       </header>`;
-    const dispose = mountMvPlayer(el.querySelector('#mvBox'), { id, title: resource.name, cover: resource.artwork, provider: 'kugou' });
+    const dispose = mountMvPlayer(el.querySelector('#mvBox'), { id, title: resource.name, cover: resource.artwork, provider: platform });
     const parent = el.parentNode;
     if (!parent) { dispose(); return; }
     const observer = new MutationObserver(() => {
@@ -314,7 +316,15 @@ function renderKugouList(el) {
 
 
 export async function render(el, params = []) {
-  if (!params || params[0] === 'list') return musicPlatform() === 'kugou' ? renderKugouList(el) : renderList(el, {});
-  if (params[0] === 'kugou') return renderKugouDetail(el, params[1]);
+  if (!params || params[0] === 'list') {
+    const plat = musicPlatform();
+    if (plat === 'kugou') return renderKugouList(el);
+    if (plat === 'qqmusic') {
+      el.innerHTML = '<div class="cm-empty">QQ 音乐暂不支持 MV 广场搜索，可在歌曲列表中点击带 MV 标识的曲目直接观看。</div>';
+      return;
+    }
+    return renderList(el, {});
+  }
+  if (params[0] === 'kugou' || params[0] === 'qqmusic') return renderPlatformDetail(el, params[0], params[1]);
   return renderDetail(el, String(params[0]));
 }

@@ -3,6 +3,7 @@ import { api } from './api.js';
 import { bilibiliMediaUrl, bilibiliRequest, BILIBILI_DOLBY_MIME, isBilibiliSong, loadDash, originalVideoUrl } from './bilibili.js';
 import { musicPlatform } from './music-platform.js';
 import { isKugouSong, kugouMediaUrl, kugouRequest } from './kugou.js';
+import { isQqSong, qqMediaUrl, qqV1Request } from './qqmusic.js';
 import { esc, toast } from './ui.js';
 import { on, player } from './player.js';
 import './mv.css';
@@ -125,10 +126,12 @@ export function mountMvPlayer(stage, { id, title, cover, autoplay = false, provi
       // 上游可降级返回，清晰度以响应中的 r 为准。
       const data = provider === 'kugou'
         ? await kugouRequest('playback.mv', { id })
+        : provider === 'qqmusic'
+        ? await qqV1Request('playback.mv', { id })
         : (await api.ncm('/mv/url', { id, r: 1080 })).data;
       if (!active() || request !== epoch) return;
       if (!data?.url) throw new Error('暂无播放地址，可能受版权或地区限制');
-      video.src = provider === 'kugou' ? kugouMediaUrl(data.url) : data.url;
+      video.src = provider === 'kugou' ? kugouMediaUrl(data.url) : provider === 'qqmusic' ? qqMediaUrl(data.url) : data.url;
       video.controls = true;
       const resolution = Number(data.r);
       if (Number.isFinite(resolution) && resolution > 0) {
@@ -201,9 +204,9 @@ export function closeMv() {
 
 export function openMv(song) {
   const selected = musicPlatform();
-  const provider = isBilibiliSong(song) || selected === 'bilibili' ? 'bilibili' : isKugouSong(song) ? 'kugou' : 'netease';
+  const provider = isBilibiliSong(song) || selected === 'bilibili' ? 'bilibili' : isKugouSong(song) ? 'kugou' : isQqSong(song) ? 'qqmusic' : 'netease';
   const linkedTrack = provider === 'bilibili' && !isBilibiliSong(song) && song?.ncm_id
-    ? { provider: isKugouSong(song) ? 'kugou' : 'netease', id: String(song.kugou_id || song.ncm_id) } : undefined;
+    ? { provider: isKugouSong(song) ? 'kugou' : isQqSong(song) ? 'qqmusic' : 'netease', id: String(song.kugou_id || song.qq_mid || song.ncm_id) } : undefined;
   if (!song?.mv && !linkedTrack) { toast('这首歌没有 MV'); return; }
   if (!modal) {
     const overlay = document.createElement('div');

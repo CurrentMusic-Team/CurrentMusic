@@ -636,7 +636,7 @@ function songPicker(roomId, onDone) {
   });
   const input = diag.querySelector('#pkKw');
   const platform = diag.querySelector('#pkPlatform');
-  platform.value = musicPlatform();
+  platform.value = musicPlatform() === 'kugou' ? 'kugou' : 'netease';
   platform.onchange = () => input.dispatchEvent(new Event('input'));
   const box = diag.querySelector('#pkRes');
   let timer;

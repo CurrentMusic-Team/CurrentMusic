@@ -2,7 +2,7 @@ import { mdui } from '../md.js';
 import { player } from '../player.js';
 import { auth, settings } from '../api.js';
 import { openQqLogin } from '../qq-login.js';
-import { hasQqSession, isQqSong, qqRequest, qqSongs } from '../qqmusic.js';
+import { hasQqSession, isQqSong, qqCapabilities, qqRequest, qqSongs } from '../qqmusic.js';
 import { addToPlaylist } from '../player-ui.js';
 import {
   allLibraryItems, canPlayOnWeb, libraryCall, libraryLink, libraryPreferences,
@@ -125,7 +125,7 @@ export async function render(el, [kind, id] = [], opts = {}) {
         if (nextProvider !== selectedProvider) refresh({ provider: nextProvider });
       };
     });
-    const play = i => {
+    const play = async i => {
       const target = songs[i];
       if (!target) return;
       if (!canPlayOnWeb(target)) {
@@ -140,7 +140,10 @@ export async function render(el, [kind, id] = [], opts = {}) {
         else player.playSong(target);
       };
       if (token && isQqSong(target) && !hasQqSession()) {
-        openQqLogin(() => list.isConnected && route === location.hash && token === auth.token && base === settings.base, start);
+        const caps = await qqCapabilities().catch(() => null);
+        if (!list.isConnected || route !== location.hash || token !== auth.token || base !== settings.base) return;
+        if (caps?.playback) start();
+        else openQqLogin(() => list.isConnected && route === location.hash && token === auth.token && base === settings.base, start);
       } else start();
     };
     const remove = resource?.editable ? i => confirmDialog({ title: '移除此曲目？', onOk: async () => {
