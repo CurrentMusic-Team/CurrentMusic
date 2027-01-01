@@ -365,6 +365,7 @@ CREATE TABLE IF NOT EXISTS passport_codes (
   challenge TEXT DEFAULT '',                  /* PKCE code_challenge */
   method TEXT DEFAULT '',                     /* S256 / plain */
   sid TEXT DEFAULT '',                        /* 发起授权的浏览器会话（单点登出用） */
+  resource TEXT DEFAULT '',                   /* RFC 8707 资源受众（MCP 等） */
   created_at INTEGER NOT NULL,
   expires INTEGER NOT NULL
 );
@@ -382,7 +383,8 @@ CREATE TABLE IF NOT EXISTS passport_grants (
   revoked INTEGER DEFAULT 0,
   sid TEXT DEFAULT '',                        /* 授权时的会话：撤销该会话 = 单点登出 */
   device TEXT DEFAULT '',
-  platform TEXT DEFAULT ''
+  platform TEXT DEFAULT '',
+  resource TEXT DEFAULT ''                    /* RFC 8707 资源受众（MCP 等） */
 );
 CREATE INDEX IF NOT EXISTS idx_pp_grant_uid ON passport_grants(uid);
 CREATE INDEX IF NOT EXISTS idx_pp_grant_refresh ON passport_grants(refresh_hash);
@@ -819,6 +821,11 @@ def init():
     pccols = {r[1] for r in conn.execute("PRAGMA table_info(post_comments)")}
     if pccols and "reply_to" not in pccols:
         conn.execute("ALTER TABLE post_comments ADD COLUMN reply_to INTEGER NOT NULL DEFAULT 0")
+    # RFC 8707 资源受众列（MCP OAuth 2.1）
+    if "resource" not in {r[1] for r in conn.execute("PRAGMA table_info(passport_codes)")}:
+        conn.execute("ALTER TABLE passport_codes ADD COLUMN resource TEXT DEFAULT ''")
+    if "resource" not in {r[1] for r in conn.execute("PRAGMA table_info(passport_grants)")}:
+        conn.execute("ALTER TABLE passport_grants ADD COLUMN resource TEXT DEFAULT ''")
     conn.commit()
     cm_kugou_library.migrate(conn)
     conn.commit()
@@ -3477,15 +3484,17 @@ def passport_app_delete(key):
         conn.close()
 
 
-def passport_code_put(code_hash, app_key, uid, redirect_uri, scope, challenge, method, sid, ttl):
+def passport_code_put(code_hash, app_key, uid, redirect_uri, scope, challenge, method, sid, ttl,
+                      resource=""):
     now = int(time.time())
     conn = connect()
     try:
         conn.execute("DELETE FROM passport_codes WHERE expires<?", (now,))     # 顺手清理过期
         conn.execute(
             "INSERT INTO passport_codes(code_hash,app_key,uid,redirect_uri,scope,challenge,"
-            "method,sid,created_at,expires) VALUES(?,?,?,?,?,?,?,?,?,?)",
-            (code_hash, app_key, uid, redirect_uri, scope, challenge, method, sid, now, now + ttl),
+            "method,sid,resource,created_at,expires) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (code_hash, app_key, uid, redirect_uri, scope, challenge, method, sid,
+             str(resource or "")[:300], now, now + ttl),
         )
         conn.commit()
     finally:
@@ -3508,15 +3517,17 @@ def passport_code_take(code_hash):
 
 
 def passport_grant_create(gid, app_key, uid, scope, access_hash, refresh_hash,
-                          access_expires, refresh_expires, sid="", device="", platform=""):
+                          access_expires, refresh_expires, sid="", device="", platform="",
+                          resource=""):
     conn = connect()
     try:
         conn.execute(
             "INSERT INTO passport_grants(id,app_key,uid,scope,access_hash,refresh_hash,"
-            "access_expires,refresh_expires,created_at,last_used,revoked,sid,device,platform)"
-            " VALUES(?,?,?,?,?,?,?,?,?,0,0,?,?,?)",
+            "access_expires,refresh_expires,created_at,last_used,revoked,sid,device,platform,resource)"
+            " VALUES(?,?,?,?,?,?,?,?,?,0,0,?,?,?,?)",
             (gid, app_key, uid, scope, access_hash, refresh_hash, access_expires,
-             refresh_expires, int(time.time()), sid, str(device or "")[:120], str(platform or "")[:20]),
+             refresh_expires, int(time.time()), sid, str(device or "")[:120],
+             str(platform or "")[:20], str(resource or "")[:300]),
         )
         conn.commit()
     finally:
@@ -3668,6 +3679,22 @@ def passport_events(limit=100, uid=0, app_key=""):
         sql += " ORDER BY id DESC LIMIT ?"
         vals.append(max(1, min(int(limit or 100), 500)))
         return [dict(r) for r in conn.execute(sql, tuple(vals))]
+    finally:
+        conn.close()
+
+
+def passport_cleanup_unused_mcp_apps(max_age_seconds=14 * 86400):
+    """清理长期未产生任何活跃授权的动态注册 MCP 客户端（cs_mcp_*）。"""
+    cutoff = int(time.time()) - int(max_age_seconds)
+    conn = connect()
+    try:
+        cur = conn.execute(
+            "DELETE FROM passport_apps WHERE key LIKE 'cs_mcp_%' AND created_at < ? "
+            "AND key NOT IN (SELECT DISTINCT app_key FROM passport_grants WHERE revoked=0)",
+            (cutoff,),
+        )
+        conn.commit()
+        return cur.rowcount
     finally:
         conn.close()
 

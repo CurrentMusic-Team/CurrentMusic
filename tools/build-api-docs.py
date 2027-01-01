@@ -26,7 +26,7 @@ GROUPS = {
     'users': '用户与社交', 'social': '用户与社交', 'levels': '用户与社交', 'ncmbind': '网易云绑定与同步', 'ncm': '音乐与媒体',
     'network': '线路测速', 'rooms': '一起听房间', 'chat': '聊天与 AI', 'ai': '聊天与 AI', 'feedback': '聊天与 AI',
     'status': '服务状态邮件',
-    'usage': '服务用量', 'admin': '管理接口', 'announcements': '公告', 'posts': '动态', 'playlists': '歌单',
+    'usage': '服务用量', 'admin': '管理接口', 'mcp': '后台管理 MCP', '.well-known': '后台管理 MCP', 'announcements': '公告', 'posts': '动态', 'playlists': '歌单',
     'likes': '收藏与红心', 'favs': '收藏与红心', 'songs': '音乐与媒体', 'search': '搜索历史',
     'roaming': '私人漫游', 'share': '分享', 'plays': '播放历史', 'decorations': '头像挂件',
     'download': '客户端与资源', 'x': '客户端与资源', 'cast': '客户端与资源', 'badges': '客户端与资源',
@@ -47,6 +47,7 @@ GUIDES = {
     'user-levels-api': '用户等级、试炼与发现排序',
     'admin-overview-api': '管理台用户来源统计',
     'admin-status-access-api': '管理台服务事件与账号权限',
+    'admin-mcp-api': '后台管理 MCP（OAuth 2.1）',
     'usage-api': 'API 调用与歌曲流量',
     'song-insights-api': '歌曲音质、副歌与其他版本',
     'bilibili-lyrics-api': '哔哩哔哩 LDDC 歌词匹配',
@@ -265,6 +266,8 @@ def endpoint_text(method, path, node, title, access=None):
         text += ['多平台在听状态、平台标识与筛选字段见[多平台正在听歌状态与上报](guide-listening-status-api.md)。', '']
     if path.startswith(('/admin/status/', '/admin/access/')):
         text += ['状态变更、权限覆盖与请求示例见[管理台服务事件与账号权限](guide-admin-status-access-api.md)。', '']
+    if path == '/mcp' or path.startswith(('/mcp/', '/.well-known/oauth-', '/.well-known/openid-configuration')):
+        text += ['OAuth 2.1 登录流程、Scope 目录、工具清单与 Magpie 接入步骤见[后台管理 MCP（OAuth 2.1）](guide-admin-mcp-api.md)。', '']
     if path.startswith('/admin/ai'):
         text += ['配置与响应字段见[CurrentMusicAI 管理接口](guide-currentmusic-ai.md#管理接口)。', '']
     if path == '/feedback':

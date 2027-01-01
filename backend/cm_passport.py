@@ -10,6 +10,7 @@
 必须带 code_challenge。详细文档见 /api-docs/reference/guide-passport-api/ 与 docs/passport-api.md。
 """
 import hashlib
+import re
 import secrets
 import threading
 import time
@@ -43,6 +44,18 @@ MUSIC_SCOPES = {
 }
 SCOPES.update({key: {"label": label, "desc": desc, "required": False}
                for key, (label, desc) in MUSIC_SCOPES.items()})
+MCP_ADMIN_SCOPES = {
+    "mcp.admin.read": ("查看后台管理信息", "只读查看运营概览、流量用量、公告、投票、客户端版本、用户、在线设备、捐赠、举报、服务事件、AI 状态与审计日志"),
+    "mcp.admin.announcements": ("管理站内公告", "发布、编辑、置顶、下线和恢复站内客户端公告"),
+    "mcp.admin.polls": ("管理 CurrentMusicX 投票", "创建、编辑、切换状态和记录 CurrentMusicX 新功能投票采纳结论"),
+    "mcp.admin.status": ("管理服务状态事件", "起草、编辑、发布、更新、移除和恢复服务状态事件"),
+    "mcp.admin.users": ("管理用户资料与会话", "设置用户头衔与积分等级、强制下线及禁用或恢复账号（受角色层级保护）"),
+    "mcp.admin.ops": ("执行后台运营维护", "处理好友举报、调整与测试 AI 配置、管理落雪共享令牌及清理站点缓存"),
+}
+SCOPES.update({key: {"label": label, "desc": desc, "required": False}
+               for key, (label, desc) in MCP_ADMIN_SCOPES.items()})
+MCP_OAUTH_SCOPES = ("openid", "profile", "offline_access", *MCP_ADMIN_SCOPES.keys())
+MCP_DEFAULT_SCOPE = " ".join(MCP_OAUTH_SCOPES)
 DEFAULT_SCOPE = "openid profile"
 GRANT_TYPES = ("authorization_code", "refresh_token", "client_credentials")
 PKCE_METHODS = ("S256", "plain")     # plain 仅为兼容，文档里不推荐
@@ -70,6 +83,10 @@ def new_token(kind="at"):
 
 def new_client_id():
     return "cs_app_" + secrets.token_hex(6)
+
+
+def new_mcp_client_id():
+    return "cs_mcp_" + secrets.token_hex(8)
 
 
 def new_client_secret():
@@ -122,6 +139,19 @@ def has_music_scope(scope):
     return not MUSIC_SCOPES.keys().isdisjoint(scope_names(scope))
 
 
+def has_mcp_admin_scope(scope):
+    return not MCP_ADMIN_SCOPES.keys().isdisjoint(scope_names(scope))
+
+
+def mcp_default_scope(app_scopes=None):
+    """MCP 授权省略 scope 时的默认值，严格受限于应用允许的 scope。"""
+    if app_scopes is None:
+        return MCP_DEFAULT_SCOPE
+    allowed = set(scope_names(app_scopes))
+    picked = [s for s in MCP_OAUTH_SCOPES if s in allowed]
+    return " ".join(picked) if picked else MCP_DEFAULT_SCOPE
+
+
 # ---------- PKCE / 客户端 ----------
 
 def check_pkce(challenge, method, verifier):
@@ -159,10 +189,74 @@ def check_code_challenge(challenge, method):
 
 # ---------- 回调地址 ----------
 
-def redirect_match(app_redirects, uri):
+_LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
+_CUSTOM_SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]{1,31}$")
+_DISALLOWED_SCHEMES = frozenset({
+    "http", "https", "javascript", "data", "vbscript", "file", "blob", "about", "ftp", "mailto", "tel",
+})
+
+
+def is_loopback_host(host):
+    return (host or "").lower() in _LOOPBACK_HOSTS
+
+
+def validate_mcp_redirect_uri(uri):
+    """校验 MCP 客户端回调地址：支持 https、RFC 8252 回环 http，以及安全桌面自定义 Scheme。"""
+    if not isinstance(uri, str):
+        return False
+    if not uri or len(uri) > 500:
+        return False
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in uri):
+        return False
+    if "*" in uri:
+        return False
+    try:
+        sp = urlsplit(uri)
+    except Exception:  # noqa: BLE001
+        return False
+    if sp.fragment:
+        return False
+    scheme = (sp.scheme or "").lower()
+    if scheme == "https":
+        return bool(sp.netloc and sp.hostname)
+    if scheme == "http":
+        return bool(sp.netloc and is_loopback_host(sp.hostname))
+    if not _CUSTOM_SCHEME_RE.fullmatch(scheme) or scheme in _DISALLOWED_SCHEMES:
+        return False
+    return bool(sp.netloc or sp.path)
+
+
+def redirect_match(app_redirects, uri, allow_loopback_port=False):
     """回调地址必须**精确匹配**已登记项（不做通配，防开放重定向）。
-    localhost / 127.0.0.1 允许 http（本机调试），其余必须 https。"""
+    localhost / 127.0.0.1 允许 http（本机调试），其余必须 https。
+    allow_loopback_port=True 时（MCP 客户端），按 RFC 8252 §7.3 允许无端口回环登记匹配任意端口。"""
     if not uri:
+        return False
+    redirects = list(app_redirects or [])
+    if allow_loopback_port:
+        if not validate_mcp_redirect_uri(uri):
+            return False
+        if uri in redirects:
+            return True
+        try:
+            sp = urlsplit(uri)
+        except Exception:  # noqa: BLE001
+            return False
+        if sp.scheme.lower() == "http" and is_loopback_host(sp.hostname):
+            for reg_uri in redirects:
+                try:
+                    reg = urlsplit(reg_uri)
+                except Exception:  # noqa: BLE001
+                    continue
+                if (
+                    reg.scheme.lower() == "http"
+                    and reg.hostname == sp.hostname
+                    and reg.port is None
+                    and reg.path == sp.path
+                    and reg.query == sp.query
+                    and not reg.fragment
+                ):
+                    return True
         return False
     try:
         sp = urlsplit(uri)
@@ -170,9 +264,9 @@ def redirect_match(app_redirects, uri):
         return False
     if sp.scheme not in ("http", "https") or not sp.netloc or sp.fragment:
         return False
-    if sp.scheme == "http" and sp.hostname not in ("localhost", "127.0.0.1", "::1"):
+    if sp.scheme == "http" and not is_loopback_host(sp.hostname):
         return False
-    return uri in list(app_redirects or [])
+    return uri in redirects
 
 
 # ---------- 令牌端点限流 ----------
@@ -186,22 +280,36 @@ _RL_MAX = 30            # 窗口内最多 30 次
 _RL_WINDOW = 60.0
 _RL_KEEP = 4096         # 桶数量上限（防内存被刷爆）
 
+_DCR_RL_LOCK = threading.Lock()
+_DCR_RL_BUCKETS = {}
+_DCR_RL_MAX = 20        # 单 IP 每小时最多动态注册 20 个 MCP 客户端
+_DCR_RL_WINDOW = 3600.0
+_DCR_RL_KEEP = 2048
 
-def rate_limited(key):
+
+def _sliding_limited(lock, buckets, key, max_hits, window, keep):
     now_t = time.time()
-    with _RL_LOCK:
-        b = _RL_BUCKETS.get(key)
+    with lock:
+        b = buckets.get(key)
         if b is None:
-            if len(_RL_BUCKETS) >= _RL_KEEP:
-                for k in sorted(_RL_BUCKETS, key=lambda k: _RL_BUCKETS[k][-1])[: _RL_KEEP // 2]:
-                    _RL_BUCKETS.pop(k, None)
-            b = _RL_BUCKETS[key] = []
-        while b and now_t - b[0] > _RL_WINDOW:
+            if len(buckets) >= keep:
+                for k in sorted(buckets, key=lambda k: buckets[k][-1])[: keep // 2]:
+                    buckets.pop(k, None)
+            b = buckets[key] = []
+        while b and now_t - b[0] > window:
             b.pop(0)
-        if len(b) >= _RL_MAX:
+        if len(b) >= max_hits:
             return True
         b.append(now_t)
         return False
+
+
+def rate_limited(key):
+    return _sliding_limited(_RL_LOCK, _RL_BUCKETS, key, _RL_MAX, _RL_WINDOW, _RL_KEEP)
+
+
+def dcr_rate_limited(key):
+    return _sliding_limited(_DCR_RL_LOCK, _DCR_RL_BUCKETS, key, _DCR_RL_MAX, _DCR_RL_WINDOW, _DCR_RL_KEEP)
 
 
 # ---------- 用户信息 ----------

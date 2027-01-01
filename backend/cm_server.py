@@ -56,6 +56,7 @@ import cm_ncm_gateway
 import cm_net
 import cm_ncm_registry
 import cm_passport
+import cm_mcp
 import cm_qq
 import cm_qq_playback
 import cm_qq_registry
@@ -1434,7 +1435,9 @@ def jresp(handler, code, obj, cache_control=None, extra_headers=None):
         cache_control = "no-store"
     if path == "/audio-sources" or path.startswith("/audio-sources/"):
         cache_control = "no-store"
-    if path.startswith(("/music-service/", "/kugou/", "/ytmusic/", "/qqmusic/")) or path == "/passport/token":
+    if path.startswith(("/music-service/", "/kugou/", "/ytmusic/", "/qqmusic/")) or path in ("/passport/token", "/mcp/oauth/token", "/mcp"):
+        cache_control = "no-store"
+    if path.startswith(("/mcp/", "/.well-known/")):
         cache_control = "no-store"
     if path.rstrip("/") in ("/feedback", "/x/polls") or path.startswith(("/feedback/", "/x/polls/", "/admin/")):
         cache_control = "no-store"
@@ -2156,6 +2159,27 @@ def read_json(handler):
         raise ApiError(400, "JSON 解析失败")
 
 
+def read_form_or_json(handler):
+    """OAuth 2.1 标准端点（token/revoke/introspect）同时兼容表单编码与 JSON 请求体。"""
+    n = int(handler.headers.get("Content-Length") or 0)
+    if n <= 0:
+        return {}
+    if n > MAX_BODY:
+        raise ApiError(400, "请求体过大")
+    raw = handler.rfile.read(n)
+    ctype = (handler.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+    if ctype == "application/x-www-form-urlencoded":
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ApiError(400, "表单编码无效")
+        return {k: v[0] for k, v in parse_qs(text, keep_blank_values=True).items()}
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        raise ApiError(400, "JSON 解析失败")
+
+
 def norm_meta(m):
     """仅接受安全的元数据字段并限定长度。"""
     if not isinstance(m, dict):
@@ -2726,14 +2750,19 @@ def route(handler, method):
     feedback_post = path == "/feedback" and method == "POST"
     banner_put = path == "/profile/banner" and method == "PUT"
     unsubscribe_post = path == "/status/email/unsubscribe" and method == "POST"
+    mcp_post = path == "/mcp" and method == "POST"
+    oauth_form_post = path in ("/passport/token", "/mcp/oauth/token", "/passport/revoke", "/passport/introspect") and method == "POST"
     feedback_media = re.fullmatch(r"/feedback/([0-9a-f]{32})/media/(screenshot-[123]|video-1)", path)
     audio_report = path == "/usage/audio" and method == "POST"
     if audio_report:
         size = handler.headers.get("Content-Length") or "0"
         if not size.isdecimal() or len(size) > 3 or int(size) > 256:
             raise ApiError(400, "请求体过大")
-    body = read_json(handler) if method in ("POST", "PUT", "DELETE") and not (
-        feedback_post or feedback_media or unsubscribe_post or banner_put) else None
+    if oauth_form_post:
+        body = read_form_or_json(handler)
+    else:
+        body = read_json(handler) if method in ("POST", "PUT", "DELETE") and not (
+            feedback_post or feedback_media or unsubscribe_post or banner_put or mcp_post) else None
     # 限速按**真实客户端**分桶。此前用 handler.client_address（= nginx 的 127.0.0.1），
     # 全站共用一个 300/min 的桶：几个用户同时切歌就会把播放地址解析打成 429。
     ip = cm_ncm_gateway.rate_key(handler)
@@ -3812,8 +3841,9 @@ def route(handler, method):
     MAX_APPS_PER_USER = 5          # 每个账号可登记的应用数上限（防刷）
     MAX_REDIRECTS = 8
 
-    def _check_redirects(rs):
-        """回调地址校验：必须是 http(s)、非本机必须 https、不允许带 fragment、不允许通配。"""
+    def _check_redirects(rs, allow_mcp=False):
+        """回调地址校验：必须是 http(s)、非本机必须 https、不允许带 fragment、不允许通配。
+        allow_mcp=True 时放行安全的桌面自定义 Scheme（供后台管理 MCP 客户端回调）。"""
         if not isinstance(rs, list):
             raise ApiError(400, "redirects 必须是数组")
         out = []
@@ -3823,11 +3853,15 @@ def route(handler, method):
                 continue
             if "*" in r:
                 raise ApiError(400, "回调地址不支持通配符，请填写完整地址")
-            sp = urlparse(r)
-            if sp.scheme not in ("http", "https") or not sp.netloc or sp.fragment:
-                raise ApiError(400, f"回调地址不合法：{r}")
-            if sp.scheme == "http" and sp.hostname not in ("localhost", "127.0.0.1", "::1"):
-                raise ApiError(400, f"回调地址必须用 https（本机调试除外）：{r}")
+            if allow_mcp:
+                if not cm_passport.validate_mcp_redirect_uri(r):
+                    raise ApiError(400, f"MCP 回调地址不合法：{r}")
+            else:
+                sp = urlparse(r)
+                if sp.scheme not in ("http", "https") or not sp.netloc or sp.fragment:
+                    raise ApiError(400, f"回调地址不合法：{r}")
+                if sp.scheme == "http" and sp.hostname not in ("localhost", "127.0.0.1", "::1"):
+                    raise ApiError(400, f"回调地址必须用 https（本机调试除外）：{r}")
             if len(out) < MAX_REDIRECTS:
                 out.append(r)
         return out
@@ -4185,6 +4219,16 @@ def route(handler, method):
             ("POST", "/passport/revoke", "客户端/Bearer", "撤销令牌"),
             ("GET", "/passport/grants", "Bearer", "已授权应用列表"),
             ("DELETE", "/passport/grants/{id}", "Bearer", "解除应用授权"),
+            ("GET", "/.well-known/oauth-protected-resource", "公开", "MCP OAuth 2.1 受保护资源元数据（RFC 9728）"),
+            ("GET", "/.well-known/oauth-protected-resource/mcp", "公开", "MCP 受保护资源元数据（/mcp）"),
+            ("GET", "/.well-known/oauth-protected-resource/cm/mcp", "公开", "MCP 受保护资源元数据（/cm/mcp）"),
+            ("GET", "/.well-known/oauth-authorization-server", "公开", "MCP OAuth 2.1 授权服务器元数据（RFC 8414）"),
+            ("GET", "/.well-known/oauth-authorization-server/cm/mcp", "公开", "MCP 授权服务器元数据（/cm/mcp）"),
+            ("GET", "/.well-known/openid-configuration", "公开", "OAuth 2.1 / OIDC 发现文档别名"),
+            ("POST", "/mcp/oauth/register", "公开", "MCP 动态客户端注册（RFC 7591）"),
+            ("GET", "/mcp/oauth/authorize", "公开", "MCP OAuth 2.1 授权入口，302 跳转至 /app/#/passport/authorize"),
+            ("POST", "/mcp/oauth/token", "客户端", "MCP OAuth 2.1 令牌换取与刷新（支持 form-urlencoded 与 JSON）"),
+            ("GET|POST|DELETE", "/mcp", "管理员 OAuth Bearer", "CurrentMusic 后台管理远程 MCP Server（Streamable HTTP + JSON-RPC 2.0）"),
         ]
         own_out = [{"method": m, "path": p, "auth": a, "title": t,
                     "url": f"{base}/cm{p}"} for m, p, a, t in own]
@@ -4224,6 +4268,39 @@ def route(handler, method):
     if path in ("/passport/docs", "/passport/docs/") and method == "GET":
         return docs_redirect(handler, "guide-passport-api")
 
+    # ---- 后台管理远程 MCP Server（Streamable HTTP + OAuth 2.1）----
+    if path in ("/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource/cm/mcp") and method == "GET":
+        resource_path = "/cm/mcp" if path.endswith("/cm/mcp") else "/mcp"
+        return jresp(handler, 200, cm_mcp.protected_resource_metadata(base_url(handler), resource_path), cache_control="no-store")
+
+    if path in ("/.well-known/oauth-authorization-server", "/.well-known/oauth-authorization-server/cm/mcp", "/.well-known/openid-configuration") and method == "GET":
+        return jresp(handler, 200, cm_mcp.authorization_server_metadata(base_url(handler)), cache_control="no-store")
+
+    if path == "/mcp/oauth/register" and method == "POST":
+        status, payload = cm_mcp.register_dynamic_client(body, ip, handler.headers.get("User-Agent", ""))
+        return jresp(handler, status, payload, cache_control="no-store")
+
+    if path == "/mcp/oauth/authorize" and method == "GET":
+        target = cm_mcp.authorize_redirect_url(base_url(handler), q)
+        handler.send_response(302)
+        handler.send_header("Location", target)
+        handler.send_header("Cache-Control", "no-store")
+        handler.send_header("Access-Control-Allow-Origin", "*")
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+        return
+
+    if path == "/mcp" and method in ("GET", "POST", "DELETE"):
+        return cm_mcp.handle_mcp_http(
+            handler,
+            method,
+            base_url(handler),
+            ip,
+            releases_dir=RELEASES_DIR,
+            x_releases_dir=X_RELEASES_DIR,
+            resource_path="/mcp",
+        )
+
     # ---- 应用登记：CurrentDeveloper 开发者平台（任何登录用户都可自助接入）----
     if path == "/passport/apps" and method == "POST":
         u = require_user(handler)
@@ -4238,12 +4315,15 @@ def route(handler, method):
             raise ApiError(400, "请填写应用名称")
         if len(name) > 60:
             raise ApiError(400, "应用名称过长（最多 60 字）")
-        redirects = _check_redirects(b.get("redirects") or [])
-        if not redirects:
-            raise ApiError(400, "请至少填写一个回调地址（redirect_uri）")
         scopes = cm_passport.parse_scope(b.get("scopes") or cm_passport.DEFAULT_SCOPE)
         if cm_passport.has_music_scope(scopes) and not is_admin:
             raise ApiError(403, "音乐权限由服务管理员登记")
+        is_mcp_scopes = cm_passport.has_mcp_admin_scope(scopes)
+        if is_mcp_scopes and role_rank(u) < 0:
+            raise ApiError(403, "后台管理 MCP 权限仅限管理员登记")
+        redirects = _check_redirects(b.get("redirects") or [], allow_mcp=is_mcp_scopes)
+        if not redirects:
+            raise ApiError(400, "请至少填写一个回调地址（redirect_uri）")
         is_public = bool(b.get("public"))
         key = cm_passport.new_client_id()
         secret = "" if is_public else cm_passport.new_client_secret()
@@ -4292,6 +4372,10 @@ def route(handler, method):
         b = body or {}
         if not is_admin and (cm_passport.has_music_scope(app["scopes"]) or cm_passport.has_music_scope(b.get("scopes"))):
             raise ApiError(403, "音乐权限由服务管理员管理")
+        target_scopes = cm_passport.parse_scope(b["scopes"]) if "scopes" in b else app["scopes"]
+        is_mcp_app = app["key"].startswith("cs_mcp_") or cm_passport.has_mcp_admin_scope(target_scopes) or cm_passport.has_mcp_admin_scope(app["scopes"])
+        if is_mcp_app and role_rank(u) < 0:
+            raise ApiError(403, "后台管理 MCP 权限仅限管理员管理")
         if "name" in b:
             fields["name"] = str(b["name"])[:60]
         if "homepage" in b:
@@ -4299,9 +4383,9 @@ def route(handler, method):
         if "logo" in b:
             fields["logo"] = str(b["logo"])[:300]
         if "scopes" in b:
-            fields["scopes"] = cm_passport.parse_scope(b["scopes"])
+            fields["scopes"] = target_scopes
         if "redirects" in b:
-            rs = _check_redirects(b["redirects"] or [])
+            rs = _check_redirects(b["redirects"] or [], allow_mcp=is_mcp_app)
             if not rs:
                 raise ApiError(400, "至少保留一个回调地址")
             fields["redirects"] = rs
@@ -4361,13 +4445,23 @@ def route(handler, method):
         app = cm_db.passport_app_get(str(src.get("client_id") or "").strip())
         if not app or app["disabled"]:
             raise ApiError(400, "应用不存在或已停用（client_id 不合法）")
+        raw_scope = str(src.get("scope") or "").strip()
+        is_mcp_app = (
+            app["key"].startswith("cs_mcp_")
+            or cm_passport.has_mcp_admin_scope(raw_scope)
+            or cm_passport.has_mcp_admin_scope(app["scopes"])
+        )
         redirect_uri = str(src.get("redirect_uri") or "").strip()
         redirects = json.loads(app["redirects"] or "[]")
-        if not cm_passport.redirect_match(redirects, redirect_uri):
+        if not cm_passport.redirect_match(redirects, redirect_uri, allow_loopback_port=is_mcp_app):
             # 回调地址不可信：**不能**重定向过去，只能直接报错
             raise ApiError(400, "redirect_uri 与登记的回调地址不一致（必须精确匹配，且 https）")
-        scope = cm_passport.parse_scope(src.get("scope") or cm_passport.DEFAULT_SCOPE,
-                                        app_scopes=app["scopes"])
+        if is_mcp_app and not raw_scope:
+            scope = cm_passport.mcp_default_scope(app["scopes"])
+        else:
+            scope = cm_passport.parse_scope(raw_scope or cm_passport.DEFAULT_SCOPE,
+                                            app_scopes=app["scopes"])
+        resource = cm_mcp.validate_resource(base_url(handler), src.get("resource")) if (is_mcp_app or src.get("resource")) else ""
         state = str(src.get("state") or "")[:200]
         challenge, method_c = cm_passport.check_code_challenge(
             str(src.get("code_challenge") or ""), src.get("code_challenge_method") or "S256")
@@ -4375,17 +4469,22 @@ def route(handler, method):
             raise ApiError(400, "公开客户端必须提供 code_challenge（PKCE）")
         if cm_passport.has_music_scope(scope) and (not challenge or method_c != "S256" or not state):
             raise ApiError(400, "音乐授权需要 state 和 S256 PKCE")
-        return app, redirect_uri, scope, state, challenge, method_c
+        if cm_passport.has_mcp_admin_scope(scope) and (not challenge or method_c != "S256"):
+            raise ApiError(400, "后台管理 MCP 授权必须使用 S256 PKCE")
+        return app, redirect_uri, scope, state, challenge, method_c, resource
 
     if path == "/passport/authorize" and method == "GET":
         u = require_user(handler)
-        app, redirect_uri, scope, state, challenge, method_c = _authorize_params(q)
+        app, redirect_uri, scope, state, challenge, method_c, resource = _authorize_params(q)
+        is_mcp_admin = cm_passport.has_mcp_admin_scope(scope)
+        if is_mcp_admin and role_rank(u) < 0:
+            raise ApiError(403, "只有站点管理员账号可以授权后台管理 MCP")
         sub = cm_db.passport_uid(u["id"])
         granted = set()
         for g in cm_db.passport_grant_list_user(u["id"]):
             if g["app_key"] == app["key"]:
                 granted |= set(cm_passport.scope_names(g["scope"]))
-        return jresp(handler, 200, {
+        resp = {
             "app": {"clientId": app["key"], "name": app["name"], "homepage": app["homepage"],
                     "logo": app["logo"], "firstParty": bool(app["first_party"])},
             "redirectUri": redirect_uri,
@@ -4399,12 +4498,20 @@ def route(handler, method):
             "state": state,
             "ttl": {"code": cm_passport.CODE_TTL, "access": cm_passport.ACCESS_TTL,
                     "refresh": cm_passport.REFRESH_TTL},
-        })
+        }
+        if is_mcp_admin:
+            resp["mcpAdmin"] = True
+            resp["resource"] = resource
+            resp["adminAccess"] = cm_permissions.for_staff(u)
+        return jresp(handler, 200, resp, cache_control="no-store")
 
     if path == "/passport/authorize" and method == "POST":
         u = require_user(handler)
         b = body or {}
-        app, redirect_uri, scope, state, challenge, method_c = _authorize_params(b)
+        app, redirect_uri, scope, state, challenge, method_c, resource = _authorize_params(b)
+        is_mcp_admin = cm_passport.has_mcp_admin_scope(scope)
+        if is_mcp_admin and role_rank(u) < 0:
+            raise ApiError(403, "只有站点管理员账号可以授权后台管理 MCP")
         sep = "&" if "?" in redirect_uri else "?"
         response_params = f"&state={quote(state)}" if state else ""
         if cm_passport.has_music_scope(scope):
@@ -4413,19 +4520,30 @@ def route(handler, method):
             cm_db.passport_event("authorize.deny", app["key"], u["id"], ip,
                                  handler.headers.get("User-Agent", ""), scope)
             return jresp(handler, 200, {"redirect": f"{redirect_uri}{sep}error=access_denied{response_params}"})
+        final_scope = scope
+        if is_mcp_admin and ("approvedScopes" in b or "selectedScopes" in b):
+            raw_selected = b.get("approvedScopes") if "approvedScopes" in b else b.get("selectedScopes")
+            if isinstance(raw_selected, list):
+                selected_str = " ".join(str(x).strip() for x in raw_selected if str(x).strip())
+            else:
+                selected_str = str(raw_selected or "").strip()
+            final_scope = cm_passport.parse_scope(selected_str, allowed=cm_passport.scope_names(scope), app_scopes=app["scopes"])
+            if not cm_passport.has_mcp_admin_scope(final_scope):
+                raise ApiError(400, "请至少保留一项后台管理 MCP 权限")
         code = cm_passport.new_token("code")
         cm_db.passport_code_put(cm_passport.hash_token(code), app["key"], u["id"], redirect_uri,
-                                scope, challenge, method_c,
-                                cm_passport.hash_token(u.get("_token") or ""), cm_passport.CODE_TTL)
+                                final_scope, challenge, method_c,
+                                cm_passport.hash_token(u.get("_token") or ""), cm_passport.CODE_TTL,
+                                resource=resource)
         cm_db.passport_event("authorize.approve", app["key"], u["id"], ip,
-                             handler.headers.get("User-Agent", ""), scope)
+                             handler.headers.get("User-Agent", ""), final_scope)
         return jresp(handler, 200, {
             "redirect": f"{redirect_uri}{sep}code={quote(code)}{response_params}",
             "expiresIn": cm_passport.CODE_TTL,
-        })
+        }, cache_control="no-store")
 
-    # ---- 令牌端点 ----
-    if path == "/passport/token" and method == "POST":
+    # ---- 令牌端点（兼容 /passport/token 与 /mcp/oauth/token）----
+    if path in ("/passport/token", "/mcp/oauth/token") and method == "POST":
         b = body or {}
         # 客户端认证：Basic（推荐）或表单参数；公开客户端没有密钥，靠 PKCE
         cid = csec = ""
@@ -4468,6 +4586,20 @@ def route(handler, method):
                         raise cm_passport.PassportError("invalid_grant", "code_verifier 校验失败")
                 scope = rec["scope"]
                 uid = rec["uid"]
+                rec_res = (rec.get("resource") or "").strip().rstrip("/")
+                req_res_raw = b.get("resource")
+                req_res = str(req_res_raw).strip().rstrip("/") if req_res_raw is not None else ""
+                if rec_res and req_res and rec_res != req_res:
+                    raise cm_passport.PassportError("invalid_target", "resource 与授权请求不一致")
+                effective_res = rec_res or (
+                    cm_mcp.validate_resource(base_url(handler), req_res)
+                    if (req_res and cm_passport.has_mcp_admin_scope(scope))
+                    else req_res
+                )
+                if cm_passport.has_mcp_admin_scope(scope):
+                    owner_u = cm_db.get_user(uid)
+                    if not owner_u or owner_u.get("disabled") or role_rank(owner_u) < 0:
+                        raise cm_passport.PassportError("invalid_grant", "账号已停用或不再具备管理员权限")
                 access = cm_passport.new_token("at")
                 refresh = cm_passport.new_token("rt") if cm_passport.has_scope(scope, "offline_access") else ""
                 now_t = cm_passport.now()
@@ -4477,7 +4609,8 @@ def route(handler, method):
                     now_t + cm_passport.ACCESS_TTL,
                     now_t + (cm_passport.REFRESH_TTL if refresh else 0),
                     sid=rec["sid"] or "", device=str(b.get("device") or "")[:120],
-                    platform=str(b.get("platform") or "")[:20])
+                    platform=str(b.get("platform") or "")[:20],
+                    resource=effective_res)
                 cm_db.passport_event("token.issue", app["key"], uid, ip,
                                      handler.headers.get("User-Agent", ""), scope)
                 out = {"access_token": access, "token_type": "Bearer",
@@ -4486,7 +4619,7 @@ def route(handler, method):
                 if refresh:
                     out["refresh_token"] = refresh
                     out["refresh_expires_in"] = cm_passport.REFRESH_TTL
-                return jresp(handler, 200, out)
+                return jresp(handler, 200, out, cache_control="no-store", extra_headers={"Pragma": "no-cache"})
 
             if grant_type == "refresh_token":
                 rt = str(b.get("refresh_token") or "").strip()
@@ -4500,6 +4633,13 @@ def route(handler, method):
                     raise cm_passport.PassportError("invalid_grant", "刷新令牌已过期，请重新授权")
                 if not g["uid"]:
                     raise cm_passport.PassportError("invalid_grant", "该授权不包含用户")
+                owner_u = cm_db.get_user(g["uid"])
+                if not owner_u or owner_u.get("disabled"):
+                    cm_db.passport_grant_revoke(uid=None, gid=g["id"])
+                    raise cm_passport.PassportError("invalid_grant", "账号不可用，授权已撤销")
+                if cm_passport.has_mcp_admin_scope(g["scope"]) and role_rank(owner_u) < 0:
+                    cm_db.passport_grant_revoke(uid=None, gid=g["id"])
+                    raise cm_passport.PassportError("invalid_grant", "账号不再具备管理员权限，授权已撤销")
                 access = cm_passport.new_token("at")
                 refresh = cm_passport.new_token("rt")          # 轮换：旧 refresh 立即失效
                 now_t = cm_passport.now()
@@ -4514,7 +4654,7 @@ def route(handler, method):
                     "expires_in": cm_passport.ACCESS_TTL, "refresh_token": refresh,
                     "refresh_expires_in": cm_passport.REFRESH_TTL, "scope": g["scope"],
                     "sub": cm_db.passport_uid(g["uid"]),
-                })
+                }, cache_control="no-store", extra_headers={"Pragma": "no-cache"})
 
             if grant_type == "client_credentials":
                 if app["secret_hash"] and not csec:
@@ -4522,6 +4662,8 @@ def route(handler, method):
                 scope = cm_passport.parse_scope(b.get("scope") or "openid", app_scopes=app["scopes"])
                 if cm_passport.has_music_scope(scope):
                     raise cm_passport.PassportError("invalid_scope", "音乐权限需要用户授权")
+                if cm_passport.has_mcp_admin_scope(scope):
+                    raise cm_passport.PassportError("invalid_scope", "后台管理 MCP 权限需要管理员用户授权")
                 access = cm_passport.new_token("at")
                 now_t = cm_passport.now()
                 cm_db.passport_grant_create(
@@ -4530,17 +4672,18 @@ def route(handler, method):
                 cm_db.passport_event("token.client_credentials", app["key"], 0, ip,
                                      handler.headers.get("User-Agent", ""), scope)
                 return jresp(handler, 200, {"access_token": access, "token_type": "Bearer",
-                                            "expires_in": cm_passport.ACCESS_TTL, "scope": scope})
+                                            "expires_in": cm_passport.ACCESS_TTL, "scope": scope},
+                             cache_control="no-store", extra_headers={"Pragma": "no-cache"})
 
             raise cm_passport.PassportError("unsupported_grant_type",
                                             f"不支持的 grant_type：{grant_type or '(空)'}")
-        except cm_rooms.RoomError as e:
-            jresp(self, e.status, {"error": str(e)})
         except cm_passport.PassportError as e:
             cm_db.passport_event("token.error", cid, 0, ip,
                                  handler.headers.get("User-Agent", ""), f"{e.error}:{e.desc}")
             handler.send_response(e.status)
             handler.send_header("Content-Type", "application/json; charset=utf-8")
+            handler.send_header("Cache-Control", "no-store")
+            handler.send_header("Pragma", "no-cache")
             handler.send_header("Access-Control-Allow-Origin", "*")
             if e.status == 401:
                 handler.send_header("WWW-Authenticate", 'Basic realm="CurrentStation Passport"')
@@ -7611,8 +7754,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         path = urlparse(self.path).path.rstrip("/")
         qq = cm_qq.is_path(path)
+        is_mcp = path == "/mcp" or path.startswith(("/mcp/", "/.well-known/"))
         headers = "Authorization,Content-Type"
-        if qq or path in ("/library/v2/playlists/import", "/library/v2/playlists/import/sources"):
+        if is_mcp:
+            headers += ",Accept,MCP-Session-Id,MCP-Protocol-Version,Last-Event-ID"
+        elif qq or path in ("/library/v2/playlists/import", "/library/v2/playlists/import/sources"):
             headers += ",X-QQ-Session"
         elif path.startswith(("/bilibili/media/", "/ytmusic/media/", "/qqmusic/media/")):
             headers += ",Range"
@@ -7622,6 +7768,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET,POST,OPTIONS" if qq else "GET,POST,PUT,DELETE,OPTIONS")
         self.send_header("Access-Control-Allow-Headers", headers)
+        if is_mcp:
+            self.send_header("Access-Control-Expose-Headers", "MCP-Session-Id, WWW-Authenticate")
         self.send_header("Access-Control-Max-Age", "600")
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -7652,6 +7800,12 @@ def _cache_housekeeping():
                 log.info("已清理过期缓存 %d 条", n)
         except Exception as e:  # noqa: BLE001 清理失败不能影响服务
             log.warning("清理过期缓存失败: %s", e)
+        try:
+            cleaned = cm_db.passport_cleanup_unused_mcp_apps()
+            if cleaned:
+                log.info("已清理未使用的动态注册 MCP 客户端 %d 个", cleaned)
+        except Exception as e:  # noqa: BLE001 清理失败不能影响服务
+            log.warning("清理未使用 MCP 客户端失败: %s", e)
         time.sleep(6 * 3600)
 
 
