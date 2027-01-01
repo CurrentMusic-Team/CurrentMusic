@@ -283,8 +283,9 @@ async function router({ refresh = false } = {}) {
     showPage = createPageMotion(out(), footer);
   }
   await showPage(wrap => {
-    if (kugouMode && NETEASE_ONLY_PAGES.has(routePath)) {
-      wrap.innerHTML = '<div class="cm-empty">酷狗概念版暂未开放此功能。<a href="#/home">返回首页</a></div>';
+    if (externalCatalog && NETEASE_ONLY_PAGES.has(routePath)) {
+      const platName = activePlatform === 'qqmusic' ? 'QQ 音乐' : '酷狗概念版';
+      wrap.innerHTML = `<div class="cm-empty">${platName}暂未开放此功能。<a href="#/home">返回首页</a></div>`;
       return;
     }
     return matched.page.render(wrap, params);
