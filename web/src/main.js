@@ -238,8 +238,8 @@ async function router({ refresh = false } = {}) {
     hash.slice(qIdx + 1).split('&').forEach(kv => {
       if (!kv) return;
       const eq = kv.indexOf('=');
-      const k = decodeURIComponent(eq < 0 ? kv : kv.slice(0, eq));
-      query[k] = eq < 0 ? '1' : decodeURIComponent(kv.slice(eq + 1));
+      const k = decodeURIComponent((eq < 0 ? kv : kv.slice(0, eq)).replace(/\+/g, ' '));
+      query[k] = eq < 0 ? '1' : decodeURIComponent(kv.slice(eq + 1).replace(/\+/g, ' '));
     });
   }
   let matched = null, params = null;

@@ -16,7 +16,7 @@ import re
 import secrets
 import threading
 import time
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 import cm_ai
 import cm_db
@@ -308,7 +308,7 @@ def authorize_redirect_url(origin, query):
         params["state"] = state
     if resource:
         params["resource"] = resource
-    return f"{origin.rstrip('/')}/app/#/passport/authorize?{urlencode(params)}"
+    return f"{origin.rstrip('/')}/app/#/passport/authorize?{urlencode(params, quote_via=quote)}"
 
 
 # ---------- Bearer 鉴权 ----------

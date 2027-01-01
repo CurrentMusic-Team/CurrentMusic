@@ -132,7 +132,10 @@ class TestAdminMcpServer(unittest.TestCase):
         self.assertEqual(status, 302)
         loc = hdrs.get("Location")
         self.assertTrue(loc.startswith(f"{self.base}/app/#/passport/authorize?"))
-        parsed_q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(loc).fragment.split("?", 1)[1]))
+        frag_query = urllib.parse.urlsplit(loc).fragment.split("?", 1)[1]
+        raw_scope_pair = next((kv for kv in frag_query.split("&") if kv.startswith("scope=")), "")
+        self.assertNotIn("+", raw_scope_pair, f"scope should use %20 encoding, got: {raw_scope_pair}")
+        parsed_q = dict(urllib.parse.parse_qsl(frag_query))
         self.assertIn("mcp.admin.read", parsed_q["scope"])
 
         approve_body = {
