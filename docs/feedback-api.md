@@ -9,7 +9,7 @@ CurrentMusic 网页的「设置 → 关于与帮助 → 引导与协议 → 意�
 - 故障用 [报告问题模板](https://github.com/bileizhen/CurrentMusicX/blob/main/.github/ISSUE_TEMPLATE/bug.yml)，标题前缀为 `[Bug]`。字段包含版本、设备、安装来源、模块、复现步骤、实际与预期结果、频率、环境和诊断信息。
 - 改进建议用 [功能建议模板](https://github.com/bileizhen/CurrentMusicX/blob/main/.github/ISSUE_TEMPLATE/feature.yml)，标题前缀为 `[Feature]`。字段包含模块、需求与场景、建议方案和补充信息。
 
-AI 从用户提供的信息填写各字段。缺少的必填信息会标为「不清楚」，缺少的可选信息会标为 `_No response_`，无法识别的模块归为「其他」。Bug 模板中的搜索和隐私检查确认框保持未勾选。服务端随创建请求提交模板对应的 `缺陷` 或 `功能请求` 标签；创建返回 422 时会去掉标签重试一次。
+AI 从用户提供的信息填写各字段。缺少的必填信息会标为「不清楚」，缺少的可选信息会标为 `_No response_`，无法识别的模块归为「其他」。Bug 模板中的搜索和隐私检查确认框保持未勾选。服务端随创建请求提交模板对应的 `缺陷` 或 `功能请求` 标签，并按问题模块附带 `模块：播放`、`模块：歌词`、`模块：音源与网络`、`模块：界面与外观`、`模块：下载与缓存` 或 `模块：其他` 标签（使 GitHub App 创建的 Issue 同样具备完整分类，避免上游 `triage.yml` 跳过 Bot 作者而缺少模块标签）。创建返回 `422` 时会依次回退为「仅类型标签」和「无标签」重试，避免因仓库标签缺失丢失反馈。
 
 服务端对反馈中的常见凭据、联系方式和链接做脱敏。发送给模型和 GitHub 的文字不附带 CurrentMusic 账号资料。数据库存储回执及附件标识、大小、校验摘要和到期时间，原始反馈文字不写入数据库。
 
@@ -153,7 +153,20 @@ Issue 中的链接会打开 CurrentMusic 网页的「管理员面板 → 反馈�
 
 ## 自托管配置
 
-在后端受保护的环境配置中设置 `CM_FEEDBACK_GITHUB_TOKEN`。凭据须可在 `bileizhen/CurrentMusicX` 创建 Issue，例如具备该仓库 Issues 写权限的细粒度令牌。模型继续使用 [CurrentMusicAI 配置](currentmusic-ai.md)。浏览器和第三方客户端只使用 CurrentMusic 会话令牌。
+在后端受保护的环境配置中推荐使用独立的 **GitHub App**（仅申请 `Issues: Read & Write` 权限并安装到 `bileizhen/CurrentMusicX`），与个人主账号解耦；后端签发短期 JWT 并换取作用域限定于 `bileizhen/CurrentMusicX` Issues 写入的 1 小时 Installation Access Token，自动在内存中缓存并在过期或 `401` 时刷新。模型继续使用 [CurrentMusicAI 配置](currentmusic-ai.md)。浏览器和第三方客户端只使用 CurrentMusic 会话令牌。
+
+| 变量 | 说明 |
+| --- | --- |
+| `CM_FEEDBACK_GITHUB_APP_ID` | GitHub App 的 App ID 或 Client ID。 |
+| `CM_FEEDBACK_GITHUB_PRIVATE_KEY_FILE` | GitHub App RSA 私钥 PEM 文件的绝对路径，须为普通文件（禁止符号链接）且权限不得开放组/其他用户（如 `chmod 600`）。 |
+| `CM_FEEDBACK_GITHUB_INSTALLATION_ID` | 可选；App 在 `bileizhen/CurrentMusicX` 的安装 ID。留空时通过 `GET /repos/bileizhen/CurrentMusicX/installation` 自动发现并缓存，若返回 `404` 会自动重新发现一次。 |
+| `CM_FEEDBACK_GITHUB_TOKEN` | 旧版兼容回退凭据（例如细粒度令牌）。仅在未设置上述任一 GitHub App 变量时生效；若已设置任一 App 变量但配置不完整或无效，后端会直接视为未启用而不会静默回退到旧令牌。 |
+
+配置完成后，可在不创建 Issue 的前提下运行自检：
+
+```bash
+python3 backend/cm_feedback_github.py --verify
+```
 
 启用诊断附件时，安装 `deploy/requirements-auth.txt`，设置以下变量，并创建由后端服务用户管理的私有目录。目录权限使用 `0700`，路径需位于站点静态目录和常规备份数据目录之外。
 

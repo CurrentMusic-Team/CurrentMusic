@@ -1,3 +1,4 @@
+import base64
 import http.client
 import hashlib
 import importlib.util
@@ -25,6 +26,7 @@ import cm_ai
 import cm_db
 import cm_feedback as feedback
 import cm_feedback_diagnostics as diagnostics
+import cm_feedback_github as github_auth
 import cm_feedback_media as media
 import cm_server
 
@@ -38,9 +40,16 @@ class TestFeedback(unittest.TestCase):
         cm_db.init()
         with cm_db.connect() as conn:
             conn.execute("DELETE FROM feedback_receipts")
-        token = mock.patch.dict(os.environ, {"CM_FEEDBACK_GITHUB_TOKEN": "test-only"})
-        token.start()
-        self.addCleanup(token.stop)
+        github_auth.clear_caches()
+        env = mock.patch.dict(os.environ, {
+            "CM_FEEDBACK_GITHUB_TOKEN": "test-only",
+            "CM_FEEDBACK_GITHUB_APP_ID": "",
+            "CM_FEEDBACK_GITHUB_PRIVATE_KEY_FILE": "",
+            "CM_FEEDBACK_GITHUB_INSTALLATION_ID": "",
+        })
+        env.start()
+        self.addCleanup(env.stop)
+        self.addCleanup(github_auth.clear_caches)
 
     def submit(self, **overrides):
         body = {"requestId": self.REQUEST, "content": self.TEXT, "public": True}
@@ -105,7 +114,7 @@ class TestFeedback(unittest.TestCase):
             feedback._run(self.UID, self.REQUEST, self.TEXT, "test-only")
         issue = github.call_args.args[1]
         self.assertEqual(issue["title"], "[Bug] 竖屏歌词布局错误")
-        self.assertEqual(issue["labels"], ["缺陷"])
+        self.assertEqual(issue["labels"], ["缺陷", "模块：歌词"])
         self.assertIn("### 应用版本\n\n1.2.5", issue["body"])
         self.assertIn("### 安装来源\n\n不清楚", issue["body"])
         self.assertIn("### 问题模块\n\n歌词", issue["body"])
@@ -119,7 +128,7 @@ class TestFeedback(unittest.TestCase):
             "proposal": "加入字号选择。\n### 问题模块",
         })
         self.assertEqual(issue["title"], "[Feature] 增加歌词字号选择")
-        self.assertEqual(issue["labels"], ["功能请求"])
+        self.assertEqual(issue["labels"], ["功能请求", "模块：其他"])
         self.assertIn("### 问题模块\n\n其他", issue["body"])
         self.assertIn("### 需求与使用场景\n\n远离设备时难以看清歌词。", issue["body"])
         self.assertIn("### 替代方案与补充信息\n\n_No response_", issue["body"])
@@ -206,8 +215,13 @@ class TestFeedbackDiagnostics(unittest.TestCase):
             conn.execute("DELETE FROM feedback_media_groups")
             conn.execute("DELETE FROM feedback_media_quota")
         self.storage = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        github_auth.clear_caches()
+        self.addCleanup(github_auth.clear_caches)
         self.enterContext(mock.patch.dict(os.environ, {
             "CM_FEEDBACK_GITHUB_TOKEN": "test-only",
+            "CM_FEEDBACK_GITHUB_APP_ID": "",
+            "CM_FEEDBACK_GITHUB_PRIVATE_KEY_FILE": "",
+            "CM_FEEDBACK_GITHUB_INSTALLATION_ID": "",
             "CM_FEEDBACK_DIAGNOSTICS_DIR": str(self.storage),
             "CM_FEEDBACK_DIAGNOSTICS_ORIGIN": "https://music.example.invalid",
         }))
@@ -267,7 +281,7 @@ class TestFeedbackDiagnostics(unittest.TestCase):
             issue = github.call_args.args[1]
         self.assertEqual(receipt["issueNumber"], 12)
         self.assertEqual(receipt["issueUrl"], "https://github.com/bileizhen/CurrentMusicX/issues/12")
-        self.assertEqual(issue["labels"], ["缺陷"])
+        self.assertEqual(issue["labels"], ["缺陷", "模块：其他"])
         self.assertIn("### 复现步骤\n\n从横屏切回竖屏。", issue["body"])
         self.assertIn("### 截图与诊断信息\n\n[在 CurrentMusic 管理员面板下载诊断附件]", issue["body"])
         self.assertNotIn("harmless marker", issue["body"])
@@ -499,3 +513,251 @@ class TestFeedbackDiagnostics(unittest.TestCase):
         feedback.purge_diagnostics()
         self.assertEqual(self.call("GET", url, self.admin_token)[0], 410)
         self.assertFalse(list(self.storage.iterdir()))
+
+
+class TestFeedbackGitHubAuth(unittest.TestCase):
+    REPO = "bileizhen/CurrentMusicX"
+
+    def setUp(self):
+        if github_auth.rsa is None:
+            self.skipTest("cryptography library is required for GitHub App auth tests")
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+
+        github_auth.clear_caches()
+        self.addCleanup(github_auth.clear_caches)
+        self.tmpdir = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.public_key = self.private_key.public_key()
+        self.key_path = self.tmpdir / "feedback-app.pem"
+        pem = self.private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+        self.key_path.write_bytes(pem)
+        os.chmod(self.key_path, 0o600)
+
+    def _app_env(self, **overrides):
+        env = {
+            "CM_FEEDBACK_GITHUB_TOKEN": "",
+            "CM_FEEDBACK_GITHUB_APP_ID": "123456",
+            "CM_FEEDBACK_GITHUB_PRIVATE_KEY_FILE": str(self.key_path),
+            "CM_FEEDBACK_GITHUB_INSTALLATION_ID": "",
+        }
+        env.update(overrides)
+        return env
+
+    @staticmethod
+    def _b64url_decode(segment):
+        return base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4))
+
+    def _verify_jwt(self, jwt_token, expected_iss="123456"):
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import padding
+
+        header_b64, payload_b64, sig_b64 = jwt_token.split(".")
+        header = json.loads(self._b64url_decode(header_b64))
+        payload = json.loads(self._b64url_decode(payload_b64))
+        self.assertEqual(header, {"alg": "RS256", "typ": "JWT"})
+        self.assertEqual(payload["iss"], expected_iss)
+        now = int(time.time())
+        self.assertLessEqual(payload["iat"], now)
+        self.assertGreater(payload["exp"], now)
+        self.assertEqual(payload["exp"] - payload["iat"], 600)
+        self.public_key.verify(
+            self._b64url_decode(sig_b64),
+            f"{header_b64}.{payload_b64}".encode("ascii"),
+            padding.PKCS1v15(),
+            hashes.SHA256(),
+        )
+
+    @staticmethod
+    def _make_fake_https(handler):
+        calls = []
+
+        class FakeResponse:
+            def __init__(self, status, data):
+                self.status = status
+                self._raw = json.dumps(data).encode("utf-8")
+
+            def read(self, _limit=-1):
+                return self._raw
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+        class FakeConnection:
+            def __init__(self, host, timeout=15):
+                self.host = host
+                self.timeout = timeout
+                self._response = None
+
+            def request(self, method, path, body=None, headers=None):
+                parsed = json.loads(body.decode("utf-8")) if body else None
+                calls.append({"method": method, "path": path, "body": parsed, "headers": dict(headers or {})})
+                status, data = handler(method, path, parsed, headers or {}, len(calls))
+                self._response = FakeResponse(status, data)
+
+            def getresponse(self):
+                return self._response
+
+            def close(self):
+                pass
+
+        return FakeConnection, calls
+
+    def test_invalid_permissions_and_symlink_fail_closed_without_legacy_fallback(self):
+        os.chmod(self.key_path, 0o644)
+        with mock.patch.dict(os.environ, self._app_env(CM_FEEDBACK_GITHUB_TOKEN="legacy-should-not-be-used")):
+            self.assertEqual(github_auth.mode(), "unconfigured")
+            self.assertFalse(github_auth.configured())
+            with self.assertRaises(github_auth.GitHubAuthError):
+                github_auth.get_token(self.REPO)
+
+        os.chmod(self.key_path, 0o600)
+        link_path = self.tmpdir / "feedback-app-link.pem"
+        link_path.symlink_to(self.key_path)
+        with mock.patch.dict(os.environ, self._app_env(
+            CM_FEEDBACK_GITHUB_PRIVATE_KEY_FILE=str(link_path),
+            CM_FEEDBACK_GITHUB_TOKEN="legacy-should-not-be-used",
+        )):
+            self.assertEqual(github_auth.mode(), "unconfigured")
+            self.assertFalse(github_auth.configured())
+            with self.assertRaises(github_auth.GitHubAuthError):
+                github_auth.get_token(self.REPO)
+
+        with mock.patch.dict(os.environ, self._app_env(
+            CM_FEEDBACK_GITHUB_PRIVATE_KEY_FILE="",
+            CM_FEEDBACK_GITHUB_TOKEN="legacy-should-not-be-used",
+        )):
+            self.assertEqual(github_auth.mode(), "unconfigured")
+            with self.assertRaises(github_auth.GitHubAuthError):
+                github_auth.get_token(self.REPO)
+
+    def test_explicit_installation_id_scopes_caches_and_refreshes_on_expiry(self):
+        expiries = [
+            "2099-01-01T00:00:00Z",
+            "2000-01-01T00:00:00Z",
+            "2099-01-01T01:00:00Z",
+        ]
+        counter = {"n": 0}
+
+        def handler(method, path, body, headers, _idx):
+            self.assertEqual(method, "POST")
+            self.assertEqual(path, "/app/installations/7890/access_tokens")
+            self.assertEqual(body, {"repositories": ["CurrentMusicX"], "permissions": {"issues": "write"}})
+            self._verify_jwt(headers["Authorization"].removeprefix("Bearer "))
+            idx = counter["n"]
+            counter["n"] += 1
+            return 201, {"token": f"test-inst-token-{idx + 1}", "expires_at": expiries[idx]}
+
+        conn_cls, calls = self._make_fake_https(handler)
+        with mock.patch.dict(os.environ, self._app_env(CM_FEEDBACK_GITHUB_INSTALLATION_ID="7890")), \
+                mock.patch.object(github_auth.http.client, "HTTPSConnection", conn_cls):
+            self.assertEqual(github_auth.mode(), "github-app")
+            tok1, is_app1 = github_auth.get_token(self.REPO)
+            tok2, is_app2 = github_auth.get_token(self.REPO)
+            self.assertEqual((tok1, is_app1, tok2, is_app2),
+                             ("test-inst-token-1", True, "test-inst-token-1", True))
+            self.assertEqual(len(calls), 1)
+
+            # Force expiry and verify token refresh issues a new scoped token.
+            tok3, is_app3 = github_auth.get_token(self.REPO, force_refresh=True)
+            self.assertEqual((tok3, is_app3), ("test-inst-token-2", True))
+            # Already-expired token should not be served from cache.
+            tok4, is_app4 = github_auth.get_token(self.REPO)
+            self.assertEqual((tok4, is_app4), ("test-inst-token-3", True))
+            self.assertEqual(len(calls), 3)
+
+    def test_auto_discovery_and_rediscovery_on_404(self):
+        state = {"install_id": 1001, "mint_404_once": True}
+
+        def handler(method, path, body, headers, _idx):
+            self._verify_jwt(headers["Authorization"].removeprefix("Bearer "))
+            if method == "GET" and path == f"/repos/{self.REPO}/installation":
+                return 200, {"id": state["install_id"]}
+            if method == "POST" and path == "/app/installations/1001/access_tokens":
+                if state["mint_404_once"]:
+                    state["mint_404_once"] = False
+                    state["install_id"] = 2002
+                    return 404, {"message": "Not Found"}
+                return 201, {"token": "test-inst-token-1001", "expires_at": "2099-01-01T00:00:00Z"}
+            if method == "POST" and path == "/app/installations/2002/access_tokens":
+                return 201, {"token": "test-inst-token-2002", "expires_at": "2099-01-01T00:00:00Z"}
+            raise AssertionError(f"unexpected request {method} {path}")
+
+        conn_cls, calls = self._make_fake_https(handler)
+        with mock.patch.dict(os.environ, self._app_env()), \
+                mock.patch.object(github_auth.http.client, "HTTPSConnection", conn_cls):
+            tok, is_app = github_auth.get_token(self.REPO)
+        self.assertEqual((tok, is_app), ("test-inst-token-2002", True))
+        self.assertEqual(
+            [(c["method"], c["path"]) for c in calls],
+            [
+                ("GET", f"/repos/{self.REPO}/installation"),
+                ("POST", "/app/installations/1001/access_tokens"),
+                ("GET", f"/repos/{self.REPO}/installation"),
+                ("POST", "/app/installations/2002/access_tokens"),
+            ],
+        )
+
+    def test_create_issue_refreshes_once_on_401_and_falls_back_labels_on_422(self):
+        requests = []
+
+        def handler(method, path, body, headers, _idx):
+            auth = headers["Authorization"]
+            requests.append((path, auth, body))
+            if path == "/app/installations/555/access_tokens":
+                n = sum(1 for p, _, _ in requests if p.endswith("/access_tokens"))
+                return 201, {"token": f"test-inst-token-{n}", "expires_at": "2099-01-01T00:00:00Z"}
+            if path == f"/repos/{self.REPO}/issues":
+                issue_calls = [r for r in requests if r[0].endswith("/issues")]
+                if len(issue_calls) == 1:
+                    return 401, {"message": "Bad credentials"}
+                if len(issue_calls) == 2:
+                    return 422, {"message": "Validation Failed"}
+                if len(issue_calls) == 3:
+                    return 422, {"message": "Validation Failed"}
+                return 201, {"number": 5150}
+            raise AssertionError(f"unexpected request {method} {path}")
+
+        conn_cls, _ = self._make_fake_https(handler)
+        with mock.patch.dict(os.environ, self._app_env(CM_FEEDBACK_GITHUB_INSTALLATION_ID="555")), \
+                mock.patch.object(github_auth.http.client, "HTTPSConnection", conn_cls), \
+                mock.patch.object(feedback.http.client, "HTTPSConnection", conn_cls):
+            state, number = feedback._create_issue(None, {
+                "title": "[Bug] 测试标签回退",
+                "body": "反馈正文",
+                "labels": ["缺陷", "模块：歌词"],
+            })
+
+        self.assertEqual((state, number), ("published", 5150))
+        issue_calls = [(auth, body) for path, auth, body in requests if path.endswith("/issues")]
+        self.assertEqual(len(issue_calls), 4)
+        self.assertEqual(issue_calls[0][0], "Bearer test-inst-token-1")
+        self.assertEqual(issue_calls[0][1]["labels"], ["缺陷", "模块：歌词"])
+        self.assertEqual(issue_calls[1][0], "Bearer test-inst-token-2")
+        self.assertEqual(issue_calls[1][1]["labels"], ["缺陷", "模块：歌词"])
+        self.assertEqual(issue_calls[2][1]["labels"], ["缺陷"])
+        self.assertNotIn("labels", issue_calls[3][1])
+
+    def test_capabilities_and_media_enabled_with_app_only(self):
+        storage = self.tmpdir / "objects"
+        storage.mkdir(mode=0o700)
+        media_dir = storage / "media"
+        media_dir.mkdir(mode=0o700)
+        with mock.patch.dict(os.environ, self._app_env(
+            CM_FEEDBACK_DIAGNOSTICS_DIR=str(storage),
+            CM_FEEDBACK_DIAGNOSTICS_ORIGIN="https://music.example.invalid",
+            CM_FEEDBACK_MEDIA_HOSTS="music.example.invalid",
+        )), mock.patch.object(diagnostics, "multipart", object()), \
+                mock.patch.object(media.importlib.util, "find_spec", return_value=object()), \
+                mock.patch.object(media.shutil, "which", return_value="/usr/bin/true"):
+            caps = feedback.capabilities("music.example.invalid")
+            self.assertTrue(caps["diagnostics"]["enabled"])
+            self.assertTrue(caps["media"]["enabled"])
+            self.assertTrue(media.enabled("music.example.invalid"))

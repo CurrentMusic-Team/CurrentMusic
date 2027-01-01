@@ -15,11 +15,21 @@ from contextlib import closing
 import cm_ai
 import cm_db
 import cm_feedback_diagnostics as diagnostics
+import cm_feedback_github as github_auth
 import cm_feedback_media as media
 
 log = logging.getLogger("cm")
 REPOSITORY = "bileizhen/CurrentMusicX"
 ISSUE_TYPES = {"bug": ("[Bug]", "缺陷"), "feature": ("[Feature]", "功能请求")}
+MODULE_LABELS = {
+    "播放与音效": "模块：播放",
+    "歌词": "模块：歌词",
+    "音频输出": "模块：播放",
+    "音源与网络": "模块：音源与网络",
+    "界面与外观": "模块：界面与外观",
+    "下载与缓存": "模块：下载与缓存",
+    "其他": "模块：其他",
+}
 BUG_CONFIRMATION = (
     "### 提交前确认\n\n"
     "- [ ] 我已搜索现有 Issue，并检查所附信息不包含密码、Cookie、Token 等敏感内容。"
@@ -84,7 +94,7 @@ def status(uid, request_id):
 def capabilities(host=None):
     return {"diagnostics": {
         "enabled": bool(diagnostics.multipart and diagnostics.directory() and diagnostics.public_origin()
-                        and os.environ.get("CM_FEEDBACK_GITHUB_TOKEN", "").strip()),
+                        and github_auth.configured()),
         "maxZipBytes": diagnostics.MAX_ZIP,
         "maxUncompressedBytes": diagnostics.MAX_EXPANDED,
         "maxRequestBytes": diagnostics.MAX_BODY,
@@ -119,7 +129,6 @@ def submit(uid, body, archive=None, *, host=None):
     text = clean(original)
     if len(text.replace("【已隐藏】", "").strip()) < 8:
         raise FeedbackError(400, "请填写具体的问题或建议")
-    token = os.environ.get("CM_FEEDBACK_GITHUB_TOKEN", "").strip()
     now = int(time.time())
     entries = media.manifest(body)
     manifest_json = json.dumps(entries, separators=(",", ":")) if entries else None
@@ -150,7 +159,7 @@ def submit(uid, body, archive=None, *, host=None):
             existing = _existing(conn, uid, request_id, now, signature)
             if existing:
                 return existing
-            if not token:
+            if not github_auth.configured():
                 raise FeedbackError(503, "意见反馈暂未启用")
             active, owned = conn.execute(
                 "SELECT COUNT(*), COUNT(CASE WHEN user_id=? THEN 1 END) FROM feedback_receipts"
@@ -197,7 +206,7 @@ def submit(uid, body, archive=None, *, host=None):
 
     state = "processing"
     try:
-        threading.Thread(target=_run, args=(uid, request_id, text, token, link),
+        threading.Thread(target=_run, args=(uid, request_id, text, None, link),
                          name="cm-feedback", daemon=True).start()
     except RuntimeError:
         _set_status(uid, request_id, "failed")
@@ -282,10 +291,13 @@ def _template_issue(kind, title, fields, diagnostics_link=None):
     title = re.sub(r"^(?:\[(?:bug|feature)\]\s*)+", "", clean(title), flags=re.IGNORECASE)
     title = f"{prefix} {' '.join(title.split())}"[:120]
     body = []
+    module_value = ""
     for key, heading, required in cm_ai.FEEDBACK_SECTIONS[kind]:
         value = clean(fields.get(key, ""))[:2000]
         if key in cm_ai.FEEDBACK_CHOICES and value not in cm_ai.FEEDBACK_CHOICES[key]:
             value = "其他" if key == "module" else ""
+        if key == "module":
+            module_value = value
         if not value:
             value = "不清楚" if required else "_No response_"
         # 保证反馈里的标题和代码围栏不会干扰模板结构。
@@ -298,37 +310,63 @@ def _template_issue(kind, title, fields, diagnostics_link=None):
     if kind == "bug":
         body.append(BUG_CONFIRMATION)
     body.append("### 来源\n\n由 CurrentMusicAI 整理")
-    return {"title": title, "body": "\n\n".join(body), "labels": [label]}
+    labels = [label]
+    module_label = MODULE_LABELS.get(module_value)
+    if module_label and module_label not in labels:
+        labels.append(module_label)
+    return {"title": title, "body": "\n\n".join(body), "labels": labels}
 
 
 def _create_issue(token, issue):
-    # GitHub does not auto-create labels referenced by the Issues API. A missing
-    # repository label must not lose the user's feedback and its diagnostics.
+    # GitHub does not auto-create labels referenced by the Issues API. Progressively
+    # fall back from full labels -> type label only -> no labels so feedback is kept.
     attempts = [issue]
-    if issue.get("labels"):
+    labels = issue.get("labels") or []
+    if len(labels) > 1:
+        attempts.append({**issue, "labels": labels[:1]})
+    if labels:
         attempts.append({key: value for key, value in issue.items() if key != "labels"})
+    if token is None:
+        try:
+            resolved_token, is_app = github_auth.get_token(REPOSITORY)
+        except github_auth.GitHubAuthError as exc:
+            log.warning("反馈 GitHub 凭据获取失败（%s）", exc.status or type(exc).__name__)
+            return "failed", None
+    else:
+        resolved_token, is_app = token, False
+    refreshed = False
     for attempt in attempts:
         payload = json.dumps(attempt, ensure_ascii=False).encode()
-        with closing(http.client.HTTPSConnection("api.github.com", timeout=15)) as conn:
-            conn.request("POST", f"/repos/{REPOSITORY}/issues", body=payload, headers={
-                "Authorization": "Bearer " + token,
-                "Accept": "application/vnd.github+json",
-                "Content-Type": "application/json",
-                "User-Agent": "CurrentMusic-Feedback",
-                "X-GitHub-Api-Version": "2022-11-28",
-            })
-            response = conn.getresponse()
-            if response.status == 201:
-                number = json.load(response)["number"]
-                if type(number) is int and number > 0:
-                    return "published", number
-                return "failed", None
-            log.warning("反馈 Issue 创建返回 GitHub HTTP %d", response.status)
-            if response.status == 422 and attempt is not attempts[-1]:
-                continue
-            if 400 <= response.status < 500 and response.status != 408:
-                return "failed", None
-            return "unconfirmed", None
+        while True:
+            with closing(http.client.HTTPSConnection("api.github.com", timeout=15)) as conn:
+                conn.request("POST", f"/repos/{REPOSITORY}/issues", body=payload, headers={
+                    "Authorization": "Bearer " + resolved_token,
+                    "Accept": "application/vnd.github+json",
+                    "Content-Type": "application/json",
+                    "User-Agent": "CurrentMusic-Feedback",
+                    "X-GitHub-Api-Version": "2022-11-28",
+                })
+                response = conn.getresponse()
+                if response.status == 201:
+                    number = json.load(response)["number"]
+                    if type(number) is int and number > 0:
+                        return "published", number
+                    return "failed", None
+                log.warning("反馈 Issue 创建返回 GitHub HTTP %d", response.status)
+                if response.status == 401 and token is None and is_app and not refreshed:
+                    refreshed = True
+                    github_auth.invalidate_token()
+                    try:
+                        resolved_token, is_app = github_auth.get_token(REPOSITORY, force_refresh=True)
+                    except github_auth.GitHubAuthError as exc:
+                        log.warning("反馈 GitHub 凭据刷新失败（%s）", exc.status or type(exc).__name__)
+                        return "failed", None
+                    continue
+                if response.status == 422 and attempt is not attempts[-1]:
+                    break
+                if 400 <= response.status < 500 and response.status != 408:
+                    return "failed", None
+                return "unconfirmed", None
     return "unconfirmed", None
 
 
@@ -346,7 +384,7 @@ def _fallback_bug(text, link):
     return _template_issue("bug", title, {key: "\n".join(lines) for key, lines in fields.items()}, link)
 
 
-def _run(uid, request_id, text, token, diagnostics_link=None):
+def _run(uid, request_id, text, token=None, diagnostics_link=None):
     state = "failed"
     number = None
     try:

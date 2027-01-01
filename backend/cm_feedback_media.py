@@ -22,6 +22,7 @@ from pathlib import Path
 
 import cm_db
 import cm_feedback_diagnostics as diagnostics
+import cm_feedback_github as github_auth
 
 log = logging.getLogger("cm")
 IMAGE_BYTES = 2 * 1024 ** 2
@@ -65,7 +66,7 @@ def enabled(host):
     # The operator enables each origin only after its proxy can forward the raw PUT.
     hosts = {name.strip().lower() for name in os.environ.get("CM_FEEDBACK_MEDIA_HOSTS", "").split(",")}
     return bool(host and host.strip().lower() in hosts and directory() and diagnostics.public_origin()
-                and os.environ.get("CM_FEEDBACK_GITHUB_TOKEN", "").strip()
+                and github_auth.configured()
                 and importlib.util.find_spec("PIL") and shutil.which("ffprobe") and shutil.which("ffmpeg"))
 
 
