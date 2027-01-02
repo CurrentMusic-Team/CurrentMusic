@@ -247,7 +247,7 @@ internal fun AlbumDetailPage(
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.clickable(enabled = album.artistId.isNotBlank()) {
-                                            open(CatalogEntry(Provider.NETEASE, Category.ARTIST, album.artistId, album.artistName, ""))
+                                            open(CatalogEntry(Provider.NETEASE, Category.ARTIST, album.artistId, album.artistName, "", ""))
                                         }
                                     )
                                 }
