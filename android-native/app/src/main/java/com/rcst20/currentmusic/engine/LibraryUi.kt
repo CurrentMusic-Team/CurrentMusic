@@ -287,16 +287,33 @@ internal fun CloudPage(user: User?, model: EngineViewModel, login: () -> Unit, o
     if (preferencesOpen) LibraryPreferencesDialog(client, { preferencesOpen = false }, onBind)
 
     form?.let { importing ->
-        val target = requireNotNull(effectiveSource)
-        PlaylistForm(importing, close = { changed ->
-            form = null
-            if (changed) listRevision++
-        }, open = { playlist ->
-            form = null
-            open(playlist)
-        }) { value, requestId ->
-            if (importing) client.importPlaylist(value, requestId)
-            else ImportedPlaylist(client.create(provider, target, value), 0)
+        if (importing) {
+            LibraryImportSheet(
+                initialProvider = catalog.provider,
+                client = client,
+                model = model,
+                onBind = onBind,
+                onImported = { playlist ->
+                    form = null
+                    listRevision++
+                    open(playlist)
+                },
+                onDismiss = { changed ->
+                    form = null
+                    if (changed) listRevision++
+                }
+            )
+        } else {
+            val target = requireNotNull(effectiveSource)
+            PlaylistForm(false, close = { changed ->
+                form = null
+                if (changed) listRevision++
+            }, open = { playlist ->
+                form = null
+                open(playlist)
+            }) { value, _ ->
+                ImportedPlaylist(client.create(provider, target, value), 0)
+            }
         }
     }
 }

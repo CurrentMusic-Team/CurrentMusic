@@ -133,6 +133,18 @@ internal class LibraryClient(private val runtime: EngineRuntime, val revision: L
         runtime.requireAccountRevision(revision)
         return result
     }
+    suspend fun importSources(provider: Provider, offset: Int): Page<ImportSourcePlaylist> {
+        runtime.requireAccountRevision(revision)
+        val result = runtime.importSources(provider, offset)
+        runtime.requireAccountRevision(revision)
+        return result
+    }
+    suspend fun importPlaylistBySource(sourceId: String, requestId: String): ImportedPlaylist {
+        runtime.requireAccountRevision(revision)
+        val result = runtime.importPlaylistBySource(sourceId, requestId)
+        runtime.requireAccountRevision(revision)
+        return result
+    }
 }
 
 internal data class FavoriteSelection(val selected: Boolean, val source: String, val writable: Boolean)

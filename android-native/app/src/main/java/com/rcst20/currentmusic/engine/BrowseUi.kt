@@ -23,9 +23,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -36,10 +38,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,6 +57,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,6 +65,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +74,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -80,6 +90,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -780,69 +791,373 @@ private suspend fun <T> loadPages(limit: Int, load: suspend (Int) -> Page<T>): P
 @Composable
 internal fun PlatformAccountPage(provider: Provider, user: User?, model: EngineViewModel) {
     if (user == null) return
+    val topic = if (provider == Provider.KUGOU) ApiTopic.KUGOU_BIND else ApiTopic.NCM_BIND
+    val isNetease = provider == Provider.NETEASE
     var refresh by remember { mutableIntStateOf(0) }
     val state = Load(provider to user, refresh) { model.connection(provider) }
+    var bindMode by rememberSaveable(provider) { mutableStateOf("手机验证码") }
     var phone by remember(provider) { mutableStateOf("") }
     var sentFor by remember(provider) { mutableStateOf("") }
     var code by remember(provider) { mutableStateOf("") }
+    var cooldown by remember(provider) { mutableIntStateOf(0) }
     var request by remember(provider) { mutableStateOf(false) }
     var confirm by remember(provider) { mutableStateOf(false) }
     var feedback by remember(provider) { mutableStateOf<String?>(null) }
+    var feedbackError by remember(provider) { mutableStateOf(false) }
+    var liveStatus by remember(provider) { mutableStateOf<NcmLiveStatus?>(null) }
+    var syncReport by remember(provider) { mutableStateOf<NcmSyncReport?>(null) }
+    var qrAttempt by remember(provider) { mutableIntStateOf(0) }
+    var qrBitmap by remember(provider) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var qrStatus by remember(provider) { mutableStateOf("") }
+    var qrExpired by remember(provider) { mutableStateOf(false) }
+    var qrLoading by remember(provider) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
     val perform: (suspend () -> Unit) -> Unit = { job ->
         request = true
         feedback = null
+        feedbackError = false
         scope.launch {
-            try { job() } catch (e: ApiError) { feedback = e.message }
+            try { job() }
+            catch (e: CancellationException) { throw e }
+            catch (e: ApiError) { feedback = e.message; feedbackError = true }
+            catch (e: Exception) { feedback = e.message ?: "操作失败"; feedbackError = true }
             finally { request = false }
         }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(shellContentPadding(horizontal = 16.dp, extraTop = 8.dp, extraBottom = 24.dp)), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (state.pending || state.error != null) {
-            LoadNotice(state.pending, state.error) { refresh++ }
+
+    LaunchedEffect(cooldown) {
+        if (cooldown > 0) {
+            delay(1000)
+            cooldown--
         }
-        val connection = state.data
-        if (connection != null) {
-            when {
-                !connection.enabled -> Status("服务端暂未开放${provider.label}绑定")
-                connection.bound -> {
-                    Text(connection.name.ifBlank { "已绑定${provider.label}" }, style = MaterialTheme.typography.titleLarge)
-                    TextButton(enabled = !request, onClick = { confirm = true }, modifier = Modifier.apiHelp(if (provider == Provider.KUGOU) ApiTopic.KUGOU_BIND else ApiTopic.NCM_BIND)) { Text("解除绑定") }
-                }
-                else -> {
-                    OutlinedTextField(phone, { phone = it.filter(Char::isDigit).take(11) }, label = { Text("中国大陆手机号") },
-                        singleLine = true, enabled = !request, modifier = Modifier.fillMaxWidth())
-                    TextButton(enabled = !request && phone.matches(Regex("1[0-9]{10}")), onClick = {
-                        perform {
-                            model.sendBindingCode(provider, phone)
-                            sentFor = phone
-                            feedback = "验证码已发送"
+    }
+
+    val connection = state.data
+    LaunchedEffect(isNetease, connection?.bound, bindMode, qrAttempt) {
+        if (!isNetease || connection == null || connection.bound || !connection.enabled || bindMode != "扫码登录") {
+            qrBitmap = null
+            qrStatus = ""
+            qrExpired = false
+            qrLoading = false
+            return@LaunchedEffect
+        }
+        qrLoading = true
+        qrExpired = false
+        qrBitmap = null
+        qrStatus = "正在生成二维码…"
+        try {
+            val qr = model.ncmQrStart()
+            val bytes = android.util.Base64.decode(qr.imageBase64, android.util.Base64.DEFAULT)
+            qrBitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            qrLoading = false
+            qrStatus = "请使用网易云音乐 App 扫一扫授权登录"
+            while (true) {
+                delay(2000)
+                val poll = model.ncmQrCheck(qr.key)
+                when (poll.code) {
+                    803 -> {
+                        qrStatus = "绑定成功：${poll.nickname}，正在同步歌单…"
+                        runCatching { model.ncmSync() }.onSuccess { report ->
+                            syncReport = report
+                            feedback = "已同步 ${report.imported} 个歌单 / ${report.tracks} 首歌" +
+                                (if (report.pending > 0) "（${report.pending} 个待续传）" else "") +
+                                (if (report.failed > 0) "，${report.failed} 个失败" else "")
+                        }.onFailure {
+                            feedback = "已绑定，自动同步失败：${it.message}"
+                            feedbackError = true
                         }
-                    }, modifier = Modifier.apiHelp(if (provider == Provider.KUGOU) ApiTopic.KUGOU_BIND else ApiTopic.NCM_BIND)) { Text("发送验证码") }
-                    OutlinedTextField(code, { code = it.filter(Char::isDigit).take(8) }, label = { Text("短信验证码") },
-                        singleLine = true, enabled = !request, modifier = Modifier.fillMaxWidth())
-                    Button(enabled = !request && sentFor.isNotBlank() && sentFor == phone && code.length >= 4, onClick = {
-                        perform {
-                            model.bindPhone(provider, phone, code)
-                            phone = ""
-                            sentFor = ""
-                            code = ""
-                            refresh++
-                        }
-                    }, modifier = Modifier.apiHelp(if (provider == Provider.KUGOU) ApiTopic.KUGOU_BIND else ApiTopic.NCM_BIND)) { Text("登录并绑定") }
+                        refresh++
+                        break
+                    }
+                    800 -> {
+                        qrExpired = true
+                        qrStatus = "二维码已过期，请刷新后重新扫码"
+                        break
+                    }
+                    802 -> qrStatus = "已扫码，请在网易云音乐 App 中确认授权…"
+                    else -> qrStatus = "等待扫码…"
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            qrLoading = false
+            qrExpired = true
+            qrStatus = e.message ?: "二维码加载失败"
         }
-        feedback?.let { Status(it) }
     }
-    if (confirm) AlertDialog(onDismissRequest = { if (!request) confirm = false },
-        title = { Text("解除绑定") }, text = { Text("解绑后需要重新登录${provider.label}才能使用个人曲库。") },
+
+    LaunchedEffect(isNetease, connection?.bound, refresh) {
+        if (isNetease && connection?.bound == true) {
+            liveStatus = runCatching { model.ncmLive() }.getOrNull()
+        } else {
+            liveStatus = null
+        }
+    }
+
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier
+                .widthIn(max = EngineSpacing.MaxFormWidth)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(shellContentPadding(horizontal = enginePagePadding(), extraTop = 12.dp, extraBottom = 28.dp)),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            if (state.pending || state.error != null) {
+                LoadNotice(state.pending, state.error) { refresh++ }
+            }
+            if (connection != null) {
+                when {
+                    !connection.enabled -> CtEmptyState(
+                        R.drawable.ic_shield,
+                        "暂未开放绑定",
+                        "服务端暂未开放${provider.label}账号绑定功能。"
+                    )
+                    connection.bound -> {
+                        CtSurfaceCard(shape = RoundedCornerShape(22.dp)) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    UnifiedAvatar(
+                                        nickname = connection.name.ifBlank { provider.label },
+                                        avatar = connection.avatar,
+                                        decoration = "",
+                                        size = 56
+                                    )
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            connection.name.ifBlank { "已绑定${provider.label}" },
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        val badgeLabel: String
+                                        val badgeTone: CtStatusTone
+                                        if (isNetease && liveStatus != null) {
+                                            badgeLabel = if (liveStatus!!.live) "登录态有效" else "登录态已失效"
+                                            badgeTone = if (liveStatus!!.live) CtStatusTone.OK else CtStatusTone.WARN
+                                        } else {
+                                            badgeLabel = "已绑定${provider.label}"
+                                            badgeTone = CtStatusTone.OK
+                                        }
+                                        CtStatusBadge(badgeLabel, badgeTone)
+                                    }
+                                }
+                                if (isNetease) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilledTonalButton(
+                                            enabled = !request,
+                                            onClick = {
+                                                perform {
+                                                    val live = model.ncmLive()
+                                                    liveStatus = live
+                                                    feedback = if (live.live) "登录态正常" else (live.message.ifBlank { "登录态已失效，请刷新或重新扫码" })
+                                                    feedbackError = !live.live
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f).heightIn(min = EngineSpacing.MinTouchTarget).apiHelp(topic),
+                                            shape = CircleShape
+                                        ) { Text("检测状态") }
+                                        FilledTonalButton(
+                                            enabled = !request,
+                                            onClick = {
+                                                perform {
+                                                    model.ncmRefresh()
+                                                    liveStatus = runCatching { model.ncmLive() }.getOrNull()
+                                                    feedback = "已刷新网易云登录态并更新曲库"
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f).heightIn(min = EngineSpacing.MinTouchTarget).apiHelp(topic),
+                                            shape = CircleShape
+                                        ) { Text("刷新登录") }
+                                    }
+                                    Button(
+                                        enabled = !request,
+                                        onClick = {
+                                            perform {
+                                                feedback = "正在同步网易云歌单…"
+                                                val report = model.ncmSync()
+                                                syncReport = report
+                                                feedback = "已同步 ${report.imported} 个歌单 / ${report.tracks} 首歌" +
+                                                    (if (report.pending > 0) "（${report.pending} 个未完成，可再次同步续传）" else "") +
+                                                    (if (report.failed > 0) "，${report.failed} 个失败" else "")
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = EngineSpacing.MinTouchTarget).apiHelp(topic),
+                                        shape = CircleShape
+                                    ) { Text("同步网易云歌单") }
+                                    syncReport?.let { report ->
+                                        Text(
+                                            "最近同步：${report.imported} 个歌单 · ${report.tracks} 首曲目 · 待续传 ${report.pending} · 失败 ${report.failed}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                OutlinedButton(
+                                    enabled = !request,
+                                    onClick = { confirm = true },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = EngineSpacing.MinTouchTarget).apiHelp(topic),
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                                ) { Text("解除绑定") }
+                            }
+                        }
+                        if (isNetease) {
+                            Text(
+                                "仅在服务端校验并维护登录状态，客户端不会导出或显示上游 Cookie。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    else -> {
+                        if (isNetease) {
+                            CtTabs(listOf("手机验证码", "扫码登录"), bindMode) { if (!request) bindMode = it }
+                        }
+                        if (isNetease && bindMode == "扫码登录") {
+                            CtSurfaceCard(shape = RoundedCornerShape(22.dp)) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = Color.White,
+                                        modifier = Modifier.size(216.dp)
+                                    ) {
+                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                            when {
+                                                qrLoading -> CircularProgressIndicator()
+                                                qrBitmap != null -> androidx.compose.foundation.Image(
+                                                    bitmap = requireNotNull(qrBitmap).asImageBitmap(),
+                                                    contentDescription = "网易云登录二维码",
+                                                    modifier = Modifier.fillMaxSize().padding(12.dp)
+                                                )
+                                                else -> Icon(
+                                                    painterResource(R.drawable.ic_qr),
+                                                    null,
+                                                    Modifier.size(48.dp),
+                                                    tint = Color.Black.copy(alpha = 0.4f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        qrStatus.ifBlank { "等待生成二维码" },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (qrExpired) {
+                                        Button(
+                                            onClick = { qrAttempt++ },
+                                            shape = CircleShape,
+                                            modifier = Modifier.heightIn(min = EngineSpacing.MinTouchTarget).apiHelp(topic)
+                                        ) { Text("刷新二维码") }
+                                    }
+                                }
+                            }
+                        } else {
+                            CtSurfaceCard(shape = RoundedCornerShape(22.dp)) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        phone,
+                                        { phone = it.filter(Char::isDigit).take(11) },
+                                        label = { Text("中国大陆手机号") },
+                                        singleLine = true,
+                                        enabled = !request,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        OutlinedTextField(
+                                            code,
+                                            { code = it.filter(Char::isDigit).take(8) },
+                                            label = { Text("短信验证码") },
+                                            singleLine = true,
+                                            enabled = !request,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        FilledTonalButton(
+                                            enabled = !request && cooldown == 0 && phone.matches(Regex("1[0-9]{10}")),
+                                            onClick = {
+                                                perform {
+                                                    model.sendBindingCode(provider, phone)
+                                                    sentFor = phone
+                                                    cooldown = 60
+                                                    feedback = "验证码已发送，请查收短信"
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.heightIn(min = 52.dp).apiHelp(topic)
+                                        ) { Text(if (cooldown > 0) "${cooldown}s" else "获取") }
+                                    }
+                                    Button(
+                                        enabled = !request && sentFor.isNotBlank() && sentFor == phone && code.length >= 4,
+                                        onClick = {
+                                            perform {
+                                                model.bindPhone(provider, phone, code)
+                                                phone = ""
+                                                sentFor = ""
+                                                code = ""
+                                                cooldown = 0
+                                                if (isNetease) {
+                                                    val report = runCatching { model.ncmSync() }.getOrNull()
+                                                    syncReport = report
+                                                    feedback = if (report != null) "绑定成功，已同步 ${report.imported} 个歌单 / ${report.tracks} 首歌"
+                                                    else "绑定成功，曲库已刷新"
+                                                } else {
+                                                    feedback = "绑定成功，曲库已刷新"
+                                                }
+                                                refresh++
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = EngineSpacing.MinTouchTarget).apiHelp(topic),
+                                        shape = CircleShape
+                                    ) { Text(if (request) "绑定中…" else "登录并绑定") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (request) LinearProgressIndicator(Modifier.fillMaxWidth())
+            feedback?.let { CtMessage(it, error = feedbackError) }
+        }
+    }
+    if (confirm) AlertDialog(
+        onDismissRequest = { if (!request) confirm = false },
+        title = { Text("解除绑定") },
+        text = { Text("解绑后需要重新登录${provider.label}才能使用个人曲库，已导入的流声聚合歌单会保留为快照。") },
         confirmButton = {
             TextButton(enabled = !request, onClick = {
                 confirm = false
-                perform { model.unbind(provider); refresh++ }
-            }, modifier = Modifier.apiHelp(if (provider == Provider.KUGOU) ApiTopic.KUGOU_BIND else ApiTopic.NCM_BIND)) { Text("解绑") }
-        }, dismissButton = { TextButton(onClick = { confirm = false }, modifier = Modifier.apiHelp(if (provider == Provider.KUGOU) ApiTopic.KUGOU_BIND else ApiTopic.NCM_BIND)) { Text("取消") } })
+                perform {
+                    model.unbind(provider)
+                    liveStatus = null
+                    syncReport = null
+                    feedback = "已解除${provider.label}绑定"
+                    refresh++
+                }
+            }, modifier = Modifier.apiHelp(topic)) { Text("解绑") }
+        },
+        dismissButton = {
+            TextButton(onClick = { confirm = false }, modifier = Modifier.apiHelp(topic)) { Text("取消") }
+        }
+    )
 }
 
 @Composable

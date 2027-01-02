@@ -134,6 +134,8 @@ internal class EngineRuntime(
             beforeCount = preceding.size, afterCount = following.size, index = selected - start) }
     }
     private val queueStore = QueueStore(app)
+    private val searchHistoryStore = MusicSearchHistoryStore(app, api)
+    val searchHistory = searchHistoryStore.items
     private var ownerId = 0L
     private var serviceAttached = false
     private var sessionRefresh: () -> Unit = {}
@@ -365,6 +367,7 @@ internal class EngineRuntime(
         vault.clear()
         resetPlayback(clearSaved = true)
         ownerId = 0L
+        searchHistoryStore.activateOwner(0L)
         _account.update { it.copy(user = null, revision = it.revision + 1, challenge = null) }
     }
 
@@ -483,15 +486,51 @@ internal class EngineRuntime(
     suspend fun importPlaylist(url: String, requestId: String) =
         authorized { browse.importPlaylist(url, requestId, it, qqToken) }.also { libraryChanged() }
 
+    suspend fun importSources(provider: Provider, offset: Int) =
+        authorized { browse.importSources(provider, offset, it, qqToken) }
+
+    suspend fun importPlaylistBySource(sourceId: String, requestId: String) =
+        authorized { browse.importPlaylistBySource(sourceId, requestId, it, qqToken) }.also { libraryChanged() }
+
+    fun recordSearchHistory(keyword: String) {
+        searchHistoryStore.record(keyword)
+        syncSearchHistory()
+    }
+
+    fun removeSearchHistory(keyword: String) {
+        searchHistoryStore.remove(keyword)
+        syncSearchHistory()
+    }
+
+    fun clearSearchHistory() {
+        searchHistoryStore.clear()
+        syncSearchHistory()
+    }
+
+    fun syncSearchHistory() {
+        val currentOwner = ownerId
+        val session = token
+        if (currentOwner > 0L && !session.isNullOrBlank()) {
+            scope.launch { searchHistoryStore.sync(currentOwner, session) }
+        }
+    }
+
     suspend fun devices() = authorized { browse.devices(it) }
     suspend fun revokeDevice(id: String) = authorized { browse.revokeDevice(id, it) }
 
     suspend fun connection(provider: Provider) = authorized { browse.connection(provider, it) }
+    suspend fun ncmQrStart() = authorized { browse.ncmQrStart(it) }
+    suspend fun ncmQrCheck(key: String) = authorized { browse.ncmQrCheck(key, it) }.also {
+        if (it.code == 803) libraryChanged()
+    }
+    suspend fun ncmLive() = authorized { browse.ncmLive(it) }
+    suspend fun ncmRefresh() = authorized { browse.ncmRefresh(it) }.also { libraryChanged() }
+    suspend fun ncmSync() = authorized { browse.ncmSync(it) }.also { libraryChanged() }
     suspend fun sendBindingCode(provider: Provider, phone: String) =
         authorized { browse.sendBindingCode(provider, phone, it) }
     suspend fun bindPhone(provider: Provider, phone: String, code: String) =
-        authorized { browse.bindPhone(provider, phone, code, it) }
-    suspend fun unbind(provider: Provider) = authorized { browse.unbind(provider, it) }
+        authorized { browse.bindPhone(provider, phone, code, it) }.also { libraryChanged() }
+    suspend fun unbind(provider: Provider) = authorized { browse.unbind(provider, it) }.also { libraryChanged() }
 
     private suspend fun <T> authorized(request: suspend (String) -> T): T {
         val session = token ?: throw ApiError(401, "missing_session", null, "请先登录流声账号")
@@ -783,6 +822,8 @@ internal class EngineRuntime(
         if (ownerId == user.id && ownerId > 0) return
         preceding = emptyList(); following = emptyList()
         ownerId = user.id
+        searchHistoryStore.activateOwner(ownerId)
+        syncSearchHistory()
         _queueState.value = queueStore.preferences(ownerId).let {
             if (ownerId > 0) it else it.copy(restoreEnabled = false,
                 notice = "账号未返回稳定 ID，队列恢复暂不可用", noticeError = true)
@@ -1591,6 +1632,7 @@ internal class EngineRuntime(
                 } else {
                     key = null
                     qqToken = authorized
+                libraryChanged()
                     _qq.value = QqState(authorized = true)
                 }
             } catch (error: ApiError) {
@@ -1650,6 +1692,7 @@ internal class EngineRuntime(
     private fun invalidateQq() {
         qqToken = null
         _qq.update { it.copy(authorized = false) }
+        libraryChanged()
     }
 
 

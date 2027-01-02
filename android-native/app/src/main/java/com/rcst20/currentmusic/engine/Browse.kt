@@ -65,7 +65,18 @@ internal data class LyricDocument(
     val queryArtist: String = ""
 )
 internal data class DeviceSession(val id: String, val name: String, val current: Boolean)
-internal data class PlatformConnection(val enabled: Boolean, val bound: Boolean, val name: String)
+internal data class PlatformConnection(
+    val enabled: Boolean,
+    val bound: Boolean,
+    val name: String,
+    val avatar: String = "",
+    val uid: String = ""
+)
+internal data class NcmQrCode(val key: String, val imageBase64: String)
+internal data class NcmQrStatus(val code: Int, val nickname: String, val message: String)
+internal data class NcmSyncReport(val imported: Int, val tracks: Int, val pending: Int, val failed: Int)
+internal data class NcmLiveStatus(val live: Boolean, val message: String)
+internal data class ImportSourcePlaylist(val sourceId: String, val name: String, val artwork: String, val trackCount: Int?)
 
 internal class BrowseApi(private val api: EngineApi) {
     suspend fun home(provider: Provider, token: String?): HomeContent = when (provider) {
@@ -520,6 +531,38 @@ internal class BrowseApi(private val api: EngineApi) {
         return ImportedPlaylist(playlistResource(data), data.optInt("skippedCount").coerceAtLeast(0))
     }
 
+    suspend fun importSources(provider: Provider, offset: Int, token: String, qq: String?): Page<ImportSourcePlaylist> {
+        val data = api.request(
+            "/library/v2/playlists/import/sources",
+            mapOf("provider" to provider.wire, "offset" to offset.coerceAtLeast(0).toString()),
+            token = token,
+            qqSession = qq.takeIf { provider == Provider.QQ }
+        )
+        val items = data.rows("items").mapNotNull { row ->
+            val sourceId = row.value("sourceId")
+            val name = row.value("name")
+            if (sourceId.isBlank() || name.isBlank()) null
+            else ImportSourcePlaylist(
+                sourceId = sourceId,
+                name = name,
+                artwork = httpsArtwork(row.value("artwork")),
+                trackCount = if (row.has("trackCount") && !row.isNull("trackCount")) row.optInt("trackCount").coerceAtLeast(0) else null
+            )
+        }
+        val next = if (data.has("nextOffset") && !data.isNull("nextOffset")) data.optInt("nextOffset").takeIf { it >= 0 } else null
+        return Page(items, next)
+    }
+
+    suspend fun importPlaylistBySource(sourceId: String, requestId: String, token: String, qq: String?): ImportedPlaylist {
+        val data = api.request(
+            "/library/v2/playlists/import",
+            body = json("sourceId" to sourceId, "requestId" to requestId),
+            token = token,
+            qqSession = qq.takeIf { sourceId.startsWith("qqmusic:") }
+        )
+        return ImportedPlaylist(playlistResource(data), data.optInt("skippedCount").coerceAtLeast(0))
+    }
+
     private fun playlistResource(data: JSONObject): CloudPlaylist =
         data.optJSONObject("resource")?.let(::playlist)
             ?: throw ApiError(502, "playlist", null, "服务未返回歌单资料，请刷新歌单列表确认结果")
@@ -538,7 +581,54 @@ internal class BrowseApi(private val api: EngineApi) {
     suspend fun connection(provider: Provider, token: String): PlatformConnection {
         val path = if (provider == Provider.KUGOU) "/kugou/account" else "/ncmbind"
         val data = api.request(path, token = token)
-        return PlatformConnection(data.optBoolean("enabled", true), data.optBoolean("bound"), data.value("nickname"))
+        val profile = data.optJSONObject("profile")
+        val nick = profile?.value("nickname").orEmpty().ifBlank { data.value("nickname") }
+        val avatar = httpsArtwork(profile?.value("avatarUrl").orEmpty().ifBlank { data.value("avatarUrl") })
+        val uid = profile?.value("uid").orEmpty().ifBlank { data.value("uid") }
+        return PlatformConnection(data.optBoolean("enabled", true), data.optBoolean("bound"), nick, avatar, uid)
+    }
+
+    suspend fun ncmQrStart(token: String): NcmQrCode {
+        val keyData = api.request("/ncmbind/qr/key", body = json(), token = token)
+        val key = keyData.value("key")
+        if (key.isBlank()) throw ApiError(502, "qr_key", null, "服务端未返回二维码密钥")
+        val imgData = api.request("/ncmbind/qr/img", mapOf("key" to key), token = token)
+        val raw = imgData.value("qrimg")
+        val base64 = raw.substringAfter("base64,", raw)
+        if (base64.isBlank()) throw ApiError(502, "qr_img", null, "服务端未返回二维码图片")
+        return NcmQrCode(key, base64)
+    }
+
+    suspend fun ncmQrCheck(key: String, token: String): NcmQrStatus {
+        val data = api.request("/ncmbind/qr/check", mapOf("key" to key), token = token)
+        val profile = data.optJSONObject("profile")
+        return NcmQrStatus(
+            code = data.optInt("code"),
+            nickname = profile?.value("nickname").orEmpty(),
+            message = data.value("message")
+        )
+    }
+
+    suspend fun ncmLive(token: String): NcmLiveStatus {
+        val data = api.request("/ncmbind/live", token = token)
+        val live = if (data.has("live")) data.optBoolean("live")
+        else if (data.has("valid")) data.optBoolean("valid")
+        else data.optBoolean("bound", true)
+        return NcmLiveStatus(live, data.value("message"))
+    }
+
+    suspend fun ncmRefresh(token: String) {
+        api.request("/ncmbind/refresh", body = json(), token = token)
+    }
+
+    suspend fun ncmSync(token: String): NcmSyncReport {
+        val data = api.request("/ncmbind/sync", body = json(), token = token)
+        return NcmSyncReport(
+            imported = data.optInt("imported").coerceAtLeast(0),
+            tracks = data.optInt("tracks").coerceAtLeast(0),
+            pending = data.optInt("pending").coerceAtLeast(0),
+            failed = data.optInt("failed").coerceAtLeast(0)
+        )
     }
 
     suspend fun sendBindingCode(provider: Provider, phone: String, token: String) {

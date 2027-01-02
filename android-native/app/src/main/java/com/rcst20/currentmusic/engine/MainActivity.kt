@@ -583,17 +583,21 @@ private fun PlayerHost(expanded: Boolean, player: @Composable () -> Unit, browse
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SearchPanel(
     state: CatalogState, seed: String, model: EngineViewModel,
     open: (CatalogEntry) -> Unit, actions: (Track) -> Unit, home: () -> Unit
 ) {
+    val searchHistory by model.searchHistory.collectAsStateWithLifecycle()
     var keyword by rememberSaveable(seed) { mutableStateOf(seed.ifBlank { state.query }) }
     var submitted by rememberSaveable(seed) { mutableStateOf(seed.ifBlank { state.query }) }
     var category by rememberSaveable(state.provider) { mutableStateOf(Category.SONG) }
     var version by remember { mutableIntStateOf(0) }
     var suggestions by remember { mutableStateOf(emptyList<String>()) }
+    var confirmClearHistory by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
+    LaunchedEffect(Unit) { model.syncSearchHistory() }
     val submit: (String) -> Unit = { input ->
         val query = input.trim().take(state.provider.searchLimit)
         if (query.isNotEmpty()) {
@@ -601,6 +605,7 @@ private fun SearchPanel(
             keyword = query
             submitted = query
             version++
+            model.recordSearchHistory(query)
             if (category == Category.SONG) model.search(query)
         }
     }
@@ -670,6 +675,45 @@ private fun SearchPanel(
         }
         if (category != Category.SONG) {
             CatalogSearchResults(submitted, state.provider, category, version, model, open)
+            return@Column
+        }
+        if (submitted.isBlank() || (!state.searched && !state.busy)) {
+            if (searchHistory.isNotEmpty()) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = enginePagePadding(), vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CtSectionHeader("最近搜索") {
+                        TextButton(onClick = { confirmClearHistory = true }) { Text("清空") }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        searchHistory.forEach { q ->
+                            CtFilterPill(
+                                label = q,
+                                trailingIcon = R.drawable.ic_clear,
+                                trailingDescription = "删除搜索记录 $q",
+                                onTrailingClick = { model.removeSearchHistory(q) },
+                                onClick = { submit(q) }
+                            )
+                        }
+                    }
+                }
+            }
+            if (confirmClearHistory) {
+                CtConfirm(
+                    "清空音乐搜索历史？",
+                    "将删除当前账号的搜索记录，并在联网后同步清空。",
+                    { confirmClearHistory = false }
+                ) {
+                    model.clearSearchHistory()
+                    confirmClearHistory = false
+                }
+            }
             return@Column
         }
         if (!state.searched) return@Column
