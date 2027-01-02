@@ -531,6 +531,7 @@ internal class EngineRuntime(
     suspend fun bindPhone(provider: Provider, phone: String, code: String) =
         authorized { browse.bindPhone(provider, phone, code, it) }.also { libraryChanged() }
     suspend fun unbind(provider: Provider) = authorized { browse.unbind(provider, it) }.also { libraryChanged() }
+    suspend fun kugouPodcasts() = browse.kugouPodcasts()
 
     private suspend fun <T> authorized(request: suspend (String) -> T): T {
         val session = token ?: throw ApiError(401, "missing_session", null, "请先登录流声账号")

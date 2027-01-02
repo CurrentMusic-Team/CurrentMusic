@@ -273,6 +273,9 @@ internal class BrowseApi(private val api: EngineApi) {
     }
 
     suspend fun detail(entry: CatalogEntry, offset: Int): Page<Track> {
+        if (entry.provider == Provider.KUGOU && entry.id.startsWith("podcast:")) {
+            return kugouPodcastEpisodes(entry.id.removePrefix("podcast:"), offset)
+        }
         if (entry.provider == Provider.NETEASE && entry.category == Category.SONG) {
             val result = api.request("/ncm/song/detail", mapOf("ids" to entry.id))
             return Page(tracks(entry.provider, result.rows("songs")), null)
@@ -665,6 +668,28 @@ internal class BrowseApi(private val api: EngineApi) {
 
     private suspend fun kugou(name: String, input: JSONObject = json(), token: String? = null) =
         api.request("/kugou/v1/$name", body = input, token = token)
+
+    suspend fun kugouPodcasts(): List<CatalogEntry> =
+        kugou("discover.podcasts", json()).rows("items").mapNotNull { row ->
+            val id = row.value("id")
+            val name = row.value("name")
+            if (id.isBlank() || name.isBlank()) null
+            else CatalogEntry(
+                Provider.KUGOU,
+                Category.PLAYLIST,
+                "podcast:$id",
+                name,
+                httpsArtwork(row.value("artwork")),
+                row.value("subtitle").ifBlank { row.value("desc") }
+            )
+        }
+
+    suspend fun kugouPodcastEpisodes(id: String, offset: Int): Page<Track> {
+        val data = kugou("catalog.podcast", json("id" to id, "offset" to offset.coerceAtLeast(0)))
+        val tracks = tracks(Provider.KUGOU, data.rows("tracks"))
+        val next = if (data.has("nextOffset") && !data.isNull("nextOffset")) data.optInt("nextOffset").takeIf { it > offset } else null
+        return Page(tracks, next)
+    }
 
     private suspend fun ytmusic(name: String, input: JSONObject = json(), token: String? = null) =
         api.request("/ytmusic/v1/$name", body = input, token = token)

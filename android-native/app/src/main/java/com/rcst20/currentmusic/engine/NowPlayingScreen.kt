@@ -57,7 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private enum class PlayerSheet { OPTIONS, QUALITY, QUEUE, SLEEP, BACKGROUND, LYRICS, COMMENTS, DESKTOP }
+private enum class PlayerSheet { OPTIONS, QUALITY, QUEUE, SLEEP, BACKGROUND, LYRICS, COMMENTS, DESKTOP, SONG_INFO }
 
 @Composable
 internal fun NowPlayingScreen(
@@ -481,6 +481,12 @@ internal fun NowPlayingScreen(
                                 appearance.mode.label + if (appearance.glowEnabled) "" else " · 律动关",
                                 R.drawable.ic_disc
                             ) { sheet = PlayerSheet.BACKGROUND }
+                            if (track.provider == Provider.NETEASE) {
+                                CtSettingsDivider()
+                                CtSettingsRow("歌曲详情与百科", "曲风、百科词条与相似歌曲", R.drawable.ic_book) {
+                                    sheet = PlayerSheet.SONG_INFO
+                                }
+                            }
                         }
                         listOfNotNull(snapshot.notice, queue.notice, snapshot.stream?.sourceTitle)
                             .filter(String::isNotBlank).distinct().forEach {
@@ -491,6 +497,7 @@ internal fun NowPlayingScreen(
                 }
                 PlayerSheet.QUALITY -> QualitySheet(snapshot, track, model) { sheet = null }
                 PlayerSheet.COMMENTS -> MusicCommentsSheet(track.title, 0, track.id, model, account, login) { sheet = null }
+                PlayerSheet.SONG_INFO -> SongDetailSheet(track, model, onComments = { sheet = PlayerSheet.COMMENTS }) { sheet = null }
                 PlayerSheet.DESKTOP -> DesktopLyricsSettingsSheet(model) { sheet = null }
                 PlayerSheet.BACKGROUND -> PlayerBackgroundSheet(appearance) { sheet = null }
                 PlayerSheet.QUEUE -> QueueSheet(queue, model, sleep = { sheet = PlayerSheet.SLEEP }) { sheet = null }

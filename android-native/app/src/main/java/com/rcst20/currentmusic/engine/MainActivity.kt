@@ -361,7 +361,7 @@ internal fun MusicScreen(model: EngineViewModel, tv: OpenCtViewModel, incomingAu
                                 ) { target ->
                                     when {
                                         target.key.startsWith("catalog:") && catalogEntry != null ->
-                                            CatalogDetailPage(catalogEntry, model, trackActions, login)
+                                            CatalogDetailPage(catalogEntry, model, trackActions, login, open = { entry = it })
                                         target.key.startsWith("cloud:") && cloudPlaylist != null ->
                                             CloudDetailPage(cloudPlaylist, model, actions = { track ->
                                                 if (account.user == null) login() else {
@@ -414,7 +414,7 @@ internal fun MusicScreen(model: EngineViewModel, tv: OpenCtViewModel, incomingAu
                                             ) { communityActive ->
                                                 if (communityActive) CommunityPage(account.user, model)
                                                 else discoveryState.SaveableStateProvider("discover-${catalog.provider.name}") {
-                                                    DiscoverPage(catalog.provider, model, openSearch, { entry = it }, openHome)
+                                                    DiscoverPage(catalog.provider, model, openSearch, { entry = it }, openHome, login)
                                                 }
                                             }
                                         }

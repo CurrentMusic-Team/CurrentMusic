@@ -393,14 +393,23 @@ internal fun PlatformLocation(provider: Provider, home: () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun DiscoverPage(provider: Provider, model: EngineViewModel, search: (String) -> Unit,
-    open: (CatalogEntry) -> Unit, home: () -> Unit) {
+    open: (CatalogEntry) -> Unit, home: () -> Unit, login: () -> Unit = {}) {
     var retry by remember(provider) { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
     var plaza by androidx.compose.runtime.saveable.rememberSaveable(provider) { mutableStateOf(false) }
+    var activeHub by androidx.compose.runtime.saveable.rememberSaveable(provider) { mutableStateOf<DiscoverHub?>(null) }
     if (plaza) {
         androidx.activity.compose.BackHandler { plaza = false }
         PlaylistDirectory(model, open) { plaza = false }
         return
+    }
+    when (activeHub) {
+        DiscoverHub.ARTISTS -> { ArtistsDirectoryPage(model, open) { activeHub = null }; return }
+        DiscoverHub.FOLLOWED -> { FollowedArtistsPage(model, open, login) { activeHub = null }; return }
+        DiscoverHub.ALBUMS -> { NewAlbumsPage(model, open) { activeHub = null }; return }
+        DiscoverHub.RADIO -> { RadioPodcastPage(model, login) { activeHub = null }; return }
+        DiscoverHub.KUGOU_PODCAST -> { KugouPodcastHubPage(model, open) { activeHub = null }; return }
+        null -> Unit
     }
     val data = Load(provider, retry) { model.discover(provider) }
     val account by model.account.collectAsStateWithLifecycle()
@@ -415,6 +424,19 @@ internal fun DiscoverPage(provider: Provider, model: EngineViewModel, search: (S
     } }
     Column(Modifier.fillMaxSize()) {
         PlatformLocation(provider, home)
+        if (provider == Provider.NETEASE || provider == Provider.KUGOU) {
+            CtFilterRow {
+                if (provider == Provider.NETEASE) {
+                    CtFilterPill("歌手分类", leadingIcon = R.drawable.ic_user) { activeHub = DiscoverHub.ARTISTS }
+                    CtFilterPill("我的关注", leadingIcon = R.drawable.ic_heart) { activeHub = DiscoverHub.FOLLOWED }
+                    CtFilterPill("新碟上架", leadingIcon = R.drawable.ic_disc) { activeHub = DiscoverHub.ALBUMS }
+                    CtFilterPill("电台与 FM", leadingIcon = R.drawable.ic_music) { activeHub = DiscoverHub.RADIO }
+                    CtFilterPill("歌单广场", leadingIcon = R.drawable.ic_library) { plaza = true }
+                } else {
+                    CtFilterPill("酷狗有声节目", leadingIcon = R.drawable.ic_music) { activeHub = DiscoverHub.KUGOU_PODCAST }
+                }
+            }
+        }
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = shell.calculateBottomPadding() + 20.dp)) {
             stickyHeader(key = "anchor") {
@@ -488,15 +510,29 @@ internal fun CatalogSearchResults(query: String, provider: Provider, category: C
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun CatalogDetailPage(entry: CatalogEntry, model: EngineViewModel, actions: (Track) -> Unit,
-    login: () -> Unit = {}) {
-    if (entry.provider == Provider.NETEASE && entry.category == Category.PLAYLIST) {
-        if (entry.id.startsWith("mv:")) {
-            VideoDetail(entry, model)
-            return
-        }
-        if (Provider.NETEASE.idPattern.matches(entry.id)) {
-            PublicPlaylistPage(entry, model, actions, login)
-            return
+    login: () -> Unit = {}, open: (CatalogEntry) -> Unit = {}) {
+    if (entry.provider == Provider.NETEASE) {
+        when {
+            entry.category == Category.ARTIST && Provider.NETEASE.idPattern.matches(entry.id) -> {
+                ArtistDetailPage(entry, model, open, actions, login)
+                return
+            }
+            entry.category == Category.ALBUM && Provider.NETEASE.idPattern.matches(entry.id) -> {
+                AlbumDetailPage(entry, model, open, actions, login)
+                return
+            }
+            entry.id.startsWith("style:") -> {
+                StyleDetailPage(entry, model, open, actions)
+                return
+            }
+            entry.category == Category.PLAYLIST && entry.id.startsWith("mv:") -> {
+                VideoDetail(entry, model)
+                return
+            }
+            entry.category == Category.PLAYLIST && Provider.NETEASE.idPattern.matches(entry.id) -> {
+                PublicPlaylistPage(entry, model, actions, login)
+                return
+            }
         }
     }
     var pageLimit by remember(entry) { mutableIntStateOf(1) }
@@ -734,7 +770,7 @@ internal fun CatalogShelf(rows: List<CatalogEntry>, open: (CatalogEntry) -> Unit
 }
 
 @Composable
-private fun CatalogRow(entry: CatalogEntry, open: (CatalogEntry) -> Unit) {
+internal fun CatalogRow(entry: CatalogEntry, open: (CatalogEntry) -> Unit) {
     ListItem(headlineContent = { Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         leadingContent = { Cover(entry.artwork, 48.dp) },
@@ -762,7 +798,7 @@ internal fun TrackRow(track: Track, play: () -> Unit, actions: ((Track) -> Unit)
 }
 
 @Composable
-private fun MoreButton(more: () -> Unit) {
+internal fun MoreButton(more: () -> Unit) {
     TextButton(onClick = more, modifier = Modifier.padding(horizontal = 12.dp).apiHelp()) { Text("加载更多") }
 }
 
@@ -776,7 +812,7 @@ internal fun LoadNotice(pending: Boolean, error: String?, retry: (() -> Unit)? =
     }
 }
 
-private suspend fun <T> loadPages(limit: Int, load: suspend (Int) -> Page<T>): Page<T> {
+internal suspend fun <T> loadPages(limit: Int, load: suspend (Int) -> Page<T>): Page<T> {
     val items = mutableListOf<T>()
     var next: Int? = 0
     repeat(limit) {

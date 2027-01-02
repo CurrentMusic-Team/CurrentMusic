@@ -98,6 +98,7 @@ internal class EngineViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun ncmLive() = runtime.ncmLive()
     suspend fun ncmRefresh() = runtime.ncmRefresh()
     suspend fun ncmSync() = runtime.ncmSync()
+    suspend fun kugouPodcasts() = runtime.kugouPodcasts()
     suspend fun sendBindingCode(provider: Provider, phone: String) = runtime.sendBindingCode(provider, phone)
     suspend fun bindPhone(provider: Provider, phone: String, code: String) = runtime.bindPhone(provider, phone, code)
     suspend fun unbind(provider: Provider) = runtime.unbind(provider)
