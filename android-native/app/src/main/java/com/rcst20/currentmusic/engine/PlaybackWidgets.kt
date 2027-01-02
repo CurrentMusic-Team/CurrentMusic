@@ -165,6 +165,7 @@ internal fun PlaybackSeekBar(
         val trackBg = if (immersive) fg.copy(alpha = 0.16f) else colors.onSurface.copy(alpha = 0.14f)
         val trackBuffered = if (immersive) fg.copy(alpha = 0.36f) else colors.primary.copy(alpha = 0.25f)
         val trackActive = if (immersive) fg.copy(alpha = 0.94f) else colors.primary
+        val chorusColor = LocalSemanticColors.current.chorusAccent
         val reduced = LocalReducedMotion.current
         val barHeight by animateDpAsState(
             targetValue = if (dragging) 8.dp else if (compact) 4.dp else 5.dp,
@@ -236,7 +237,6 @@ internal fun PlaybackSeekBar(
                     if (playedWidth > 0f) {
                         drawRoundRect(trackActive, size = Size(playedWidth, size.height), cornerRadius = round)
                     }
-                    val chorusColor = LocalSemanticColors.current.chorusAccent
                     for (segment in segments) {
                         val left = size.width * segment.start.toFloat() / durationMs.toFloat()
                         val right = size.width * segment.end.toFloat() / durationMs.toFloat()
