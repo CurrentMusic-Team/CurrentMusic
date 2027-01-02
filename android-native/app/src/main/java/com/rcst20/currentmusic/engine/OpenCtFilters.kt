@@ -48,40 +48,45 @@ internal fun CtFilterPill(
         animationSpec = EngineMotion.microSpring(reduced),
         label = "pill-fg"
     )
-    Surface(
-        onClick = onClick,
-        interactionSource = interaction,
-        modifier = Modifier
-            .heightIn(min = 38.dp)
-            .widthIn(max = 260.dp)
-            .engineFocusRing(CircleShape)
-            .enginePressScale(interaction, 0.965f),
-        shape = CircleShape,
-        color = bg,
-        contentColor = fg
+    Box(
+        modifier = Modifier.defaultMinSize(minHeight = EngineSpacing.MinTouchTarget),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            Modifier.padding(start = 14.dp, end = if (trailingIcon != null) 8.dp else 14.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        Surface(
+            onClick = onClick,
+            interactionSource = interaction,
+            modifier = Modifier
+                .heightIn(min = 38.dp)
+                .widthIn(max = 260.dp)
+                .engineFocusRing(CircleShape)
+                .enginePressScale(interaction, 0.965f),
+            shape = CircleShape,
+            color = bg,
+            contentColor = fg
         ) {
-            if (leadingIcon != null) {
-                Icon(painterResource(leadingIcon), null, Modifier.size(15.dp))
-            }
-            Text(
-                label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            if (expand) Icon(painterResource(R.drawable.ic_triangle_down), null, Modifier.size(10.dp))
-            if (trailingIcon != null && onTrailingClick != null) {
-                Box(
-                    Modifier.size(24.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onTrailingClick),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(painterResource(trailingIcon), trailingDescription, Modifier.size(13.dp))
+            Row(
+                Modifier.padding(start = 14.dp, end = if (trailingIcon != null) 4.dp else 14.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (leadingIcon != null) {
+                    Icon(painterResource(leadingIcon), null, Modifier.size(15.dp))
+                }
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false).padding(vertical = 4.dp)
+                )
+                if (expand) Icon(painterResource(R.drawable.ic_triangle_down), null, Modifier.size(10.dp))
+                if (trailingIcon != null && onTrailingClick != null) {
+                    Box(
+                        Modifier.size(36.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onTrailingClick),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(painterResource(trailingIcon), trailingDescription, Modifier.size(14.dp))
+                    }
                 }
             }
         }
@@ -121,7 +126,7 @@ internal fun CtTabs(labels: List<String>, selected: String, onSelect: (String) -
                     color = bg,
                     contentColor = fg
                 ) {
-                    Box(Modifier.heightIn(min = 38.dp).padding(horizontal = 6.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.heightIn(min = 42.dp).padding(horizontal = 6.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
                         Text(
                             label,
                             style = MaterialTheme.typography.labelLarge,

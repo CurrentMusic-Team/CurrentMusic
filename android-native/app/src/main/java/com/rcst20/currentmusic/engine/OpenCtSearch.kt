@@ -162,7 +162,7 @@ internal fun CtSearchPage(
                     }
                 }
                 if (hot.isNotEmpty()) item(key = "hot") {
-                    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+                    val semantic = LocalSemanticColors.current
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         CtSectionHeader("豆瓣热榜")
                         CtSurfaceCard {
@@ -173,9 +173,9 @@ internal fun CtSearchPage(
                                         pair.forEachIndexed { colIdx, title ->
                                             val rank = rowIdx * 2 + colIdx + 1
                                             val rankColor = when (rank) {
-                                                1 -> if (dark) Color(0xFFE9BE79) else Color(0xFFB57409)
-                                                2 -> if (dark) Color(0xFFB7C2D1) else Color(0xFF5D6A7B)
-                                                3 -> if (dark) Color(0xFFD59B6B) else Color(0xFF9C5926)
+                                                1 -> semantic.rankGoldText
+                                                2 -> semantic.rankSilverText
+                                                3 -> semantic.rankBronzeText
                                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                                             }
                                             Row(

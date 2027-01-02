@@ -23,6 +23,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -235,14 +236,15 @@ internal fun PlaybackSeekBar(
                     if (playedWidth > 0f) {
                         drawRoundRect(trackActive, size = Size(playedWidth, size.height), cornerRadius = round)
                     }
+                    val chorusColor = LocalSemanticColors.current.chorusAccent
                     for (segment in segments) {
                         val left = size.width * segment.start.toFloat() / durationMs.toFloat()
                         val right = size.width * segment.end.toFloat() / durationMs.toFloat()
                         if (right > left) {
-                            drawRoundRect(Color(0xFFFFD166).copy(alpha = 0.48f), Offset(left, 0f), Size(right - left, size.height), round)
+                            drawRoundRect(chorusColor.copy(alpha = 0.48f), Offset(left, 0f), Size(right - left, size.height), round)
                             val playedEnd = minOf(right, playedWidth)
                             if (playedEnd > left) {
-                                drawRoundRect(Color(0xFFFFD166), Offset(left, 0f), Size(playedEnd - left, size.height), round)
+                                drawRoundRect(chorusColor, Offset(left, 0f), Size(playedEnd - left, size.height), round)
                             }
                         }
                     }
@@ -311,7 +313,13 @@ internal fun MiniPlayer(
     val dockInsets = if (withNavigation) Modifier else Modifier.navigationBarsPadding()
     val durationMs = now.knownDuration()
     val progressColor = MaterialTheme.colorScheme.primary
+    val reduced = LocalReducedMotion.current
     var dragAccumulator by remember(track.key) { mutableFloatStateOf(0f) }
+    val visualOffset by animateFloatAsState(
+        targetValue = if (reduced) 0f else (dragAccumulator * 0.42f).coerceIn(-64f, 64f),
+        animationSpec = EngineMotion.tactileSpring(reduced),
+        label = "mini-swipe-offset"
+    )
 
     Box(
         modifier = Modifier
@@ -324,9 +332,11 @@ internal fun MiniPlayer(
             modifier = Modifier
                 .widthIn(max = 680.dp)
                 .fillMaxWidth()
+                .graphicsLayer { translationX = visualOffset }
                 .pointerInput(track.key, queue.canNext, queue.canPrevious) {
                     detectHorizontalDragGestures(
                         onDragStart = { dragAccumulator = 0f },
+                        onDragCancel = { dragAccumulator = 0f },
                         onHorizontalDrag = { _, dragAmount -> dragAccumulator += dragAmount },
                         onDragEnd = {
                             if (dragAccumulator < -72f && queue.canNext) model.move(1, start = now.playing || now.loading)
@@ -345,7 +355,7 @@ internal fun MiniPlayer(
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         MiniInfo(now, queue, track, Modifier.weight(1f), open)
                         if (wide) {
@@ -358,6 +368,7 @@ internal fun MiniPlayer(
                         } else {
                             PlaybackToggle(now, model, loggedIn, qqAuthorized, login, 44.dp)
                             NextButton(now, queue, model, 20.dp)
+                            QueueButton(queue) { queueOpen = true }
                         }
                     }
                     Box(

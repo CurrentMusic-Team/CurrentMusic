@@ -126,7 +126,7 @@ internal fun CtWatchInfo(
                         onClick = onAdMarks
                     )
                     onOfficial?.let { action ->
-                        CtFilterPill(label = "B 站打开 ↗", onClick = action)
+                        CtFilterPill(label = "B 站打开", leadingIcon = R.drawable.ic_external_link, onClick = action)
                     }
                 }
             }

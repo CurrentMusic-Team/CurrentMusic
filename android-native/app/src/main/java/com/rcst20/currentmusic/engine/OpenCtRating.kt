@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,8 +30,7 @@ internal fun CtDetailRatingSection(video: CtVideo, tv: OpenCtViewModel, onResolv
     var choose by remember(video.key) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
-    val ratingAccent = ctRatingColor(dark)
+    val ratingAccent = LocalSemanticColors.current.ratingGold
     suspend fun load(subject: CtVideo) {
         loading = true; message = null
         try {
@@ -88,10 +88,14 @@ internal fun CtDetailRatingSection(video: CtVideo, tv: OpenCtViewModel, onResolv
                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold
                     )
                     if (score.isNotBlank()) Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val value = score.toDoubleOrNull() ?: 0.0
                         repeat(5) { index ->
-                            Text(
-                                if ((score.toDoubleOrNull() ?: 0.0) >= (index + 1) * 2 - .5) "★" else "☆",
-                                color = ratingAccent, fontSize = 15.sp
+                            val filled = value >= (index + 1) * 2 - .5
+                            Icon(
+                                painterResource(R.drawable.ic_star),
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = if (filled) ratingAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
                             )
                         }
                     }
@@ -108,7 +112,12 @@ internal fun CtDetailRatingSection(video: CtVideo, tv: OpenCtViewModel, onResolv
                         },
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) { Text("豆瓣 ↗", style = MaterialTheme.typography.labelMedium) }
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("豆瓣", style = MaterialTheme.typography.labelMedium)
+                            Icon(painterResource(R.drawable.ic_external_link), contentDescription = null, modifier = Modifier.size(13.dp))
+                        }
+                    }
                 }
             }
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())

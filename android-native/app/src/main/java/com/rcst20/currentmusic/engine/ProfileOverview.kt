@@ -23,12 +23,13 @@ internal fun ProfileOverview(user: User, state: AccountState, qq: QqState, model
     GlassPanel(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp)) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Box(Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer)
-                    .semantics { contentDescription = "编辑个人资料" }.helpClickable(ApiTopic.PROFILE, onClick = edit), contentAlignment = Alignment.Center) {
-                    if (user.avatar.matches(Regex("[0-9]+(?:-[0-9a-f]{1,8})?\\.(png|jpg|webp)")))
-                        Cover(EngineApi.ROOT.toString() + "/avatar/" + user.avatar, 72.dp)
-                    else Icon(painterResource(R.drawable.ic_user), null, Modifier.size(32.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                Box(
+                    Modifier
+                        .semantics { contentDescription = "编辑个人资料" }
+                        .helpClickable(ApiTopic.PROFILE, onClick = edit),
+                    contentAlignment = Alignment.Center
+                ) {
+                    UnifiedAvatar(user.name, user.avatar, user.avatarDecoration, size = 72)
                 }
                 Column(Modifier.weight(1f)) {
                     Text(user.name, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)

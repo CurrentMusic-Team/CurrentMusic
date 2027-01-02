@@ -65,7 +65,8 @@ class OpenCtPlayerActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalReducedMotion provides reduced,
                     LocalGlassEnabled provides appearance.glass,
-                    LocalCoverMistEnabled provides appearance.mist
+                    LocalCoverMistEnabled provides appearance.mist,
+                    LocalSemanticColors provides (if (dark) DarkSemanticColors else LightSemanticColors)
                 ) {
                     CtPlayerPage(tv, intent, pip, playerReady = { controller = it }, finish = { controller?.pause(); finish() },
                         pictureInPicture = ::enterPip, activity = this)
@@ -354,7 +355,18 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
                 onBiliAccount = if (isBili) ({
                     directBeforeSheet = state.biliLocalConnected && state.biliDirectPreferred
                     showBiliAccount = true
-                }) else null)
+                }) else null,
+                hasNextEpisode = (detail?.episodes?.size ?: 0) > index + 1,
+                autoplayNext = tv.setting("autoplayNext", true),
+                onPlayNext = {
+                    val count = detail?.episodes?.size ?: 0
+                    if (index + 1 < count) {
+                        player?.takeIf { it.isConnected }?.let { controller ->
+                            controller.seekTo(index + 1, 0)
+                            controller.play()
+                        }
+                    }
+                })
             if (!pip && !fullscreen) Column(Modifier.fillMaxWidth().weight(1f)) {
                 CtWatchInfo(
                     video = current, detail = detail, index = index, isLive = isLive, info = info,

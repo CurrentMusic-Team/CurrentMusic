@@ -11,13 +11,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Pure obsidian dark layers and crisp light surfaces without heavy borders.
+// Unified obsidian dark layers and crisp light surfaces shared by OpenCT and OpenCM.
 internal val Light = lightColorScheme(
-    primary = Color(0xFF1B56A8), onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCE9FB), onPrimaryContainer = Color(0xFF102A4F),
+    primary = Color(0xFF1A56A6), onPrimary = Color.White,
+    primaryContainer = Color(0xFFD9E7FA), onPrimaryContainer = Color(0xFF102A4F),
     inversePrimary = Color(0xFFD0D7E3),
     secondary = Color(0xFF4D5667), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE7ECF4), onSecondaryContainer = Color(0xFF1C2330),
+    secondaryContainer = Color(0xFFE5ECF7), onSecondaryContainer = Color(0xFF162C4D),
     tertiary = Color(0xFF335CC2), onTertiary = Color.White,
     tertiaryContainer = Color(0xFFE3E9FA), onTertiaryContainer = Color(0xFF162C63),
     background = Color(0xFFF6F7FA), onBackground = Color(0xFF12151C),
@@ -35,11 +35,11 @@ internal val Light = lightColorScheme(
 )
 
 internal val Dark = darkColorScheme(
-    primary = Color(0xFF6EB5FF), onPrimary = Color(0xFF061B36),
-    primaryContainer = Color(0xFF1B3354), onPrimaryContainer = Color(0xFFDCEBFF),
+    primary = Color(0xFF5DA9FF), onPrimary = Color(0xFF041A33),
+    primaryContainer = Color(0xFF1A3252), onPrimaryContainer = Color(0xFFDFECFF),
     inversePrimary = Color(0xFF222836),
     secondary = Color(0xFFA6B0C3), onSecondary = Color(0xFF11151E),
-    secondaryContainer = Color(0xFF222836), onSecondaryContainer = Color(0xFFE5ECFA),
+    secondaryContainer = Color(0xFF1F2736), onSecondaryContainer = Color(0xFFE3EEFF),
     tertiary = Color(0xFF9EBCFF), onTertiary = Color(0xFF0E234E),
     tertiaryContainer = Color(0xFF1E2B48), onTertiaryContainer = Color(0xFFDCE6FF),
     background = Color(0xFF0A0B0E), onBackground = Color(0xFFF5F6FA),
@@ -62,6 +62,7 @@ internal val EngineShapes = Shapes(
 )
 
 internal val EngineTypography = Typography(
+    displaySmall = TextStyle(fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 38.sp, letterSpacing = (-0.5).sp),
     headlineMedium = TextStyle(fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 35.sp, letterSpacing = (-0.4).sp),
     headlineSmall = TextStyle(fontWeight = FontWeight.Bold, fontSize = 23.sp, lineHeight = 30.sp, letterSpacing = (-0.3).sp),
     titleLarge = TextStyle(fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 27.sp, letterSpacing = (-0.2).sp),
@@ -70,5 +71,7 @@ internal val EngineTypography = Typography(
     bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp),
     bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
     bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 18.sp),
-    labelLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp)
+    labelLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp),
+    labelMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, fontFeatureSettings = "tnum"),
+    labelSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 15.sp, fontFeatureSettings = "tnum")
 )

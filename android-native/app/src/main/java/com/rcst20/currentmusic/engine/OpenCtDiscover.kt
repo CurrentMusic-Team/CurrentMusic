@@ -1,15 +1,18 @@
 package com.rcst20.currentmusic.engine
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -123,7 +126,14 @@ internal fun CtDiscoverPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit, user: 
             AnimatedContent(
                 targetState = dataKey,
                 transitionSpec = {
-                    EngineMotion.tabTransition(direction = 1, reduced = reduced)
+                    val prevSection = initialState.substringBefore('|')
+                    val nextSection = targetState.substringBefore('|')
+                    if (prevSection != nextSection) {
+                        val delta = ctDiscoverSections.indexOf(nextSection) - ctDiscoverSections.indexOf(prevSection)
+                        EngineMotion.tabTransition(direction = delta, reduced = reduced)
+                    } else {
+                        EngineMotion.overlayEnter(reduced) togetherWith EngineMotion.overlayExit(reduced)
+                    }
                 },
                 label = "ct-discover-section"
             ) { keyTarget ->
@@ -137,6 +147,7 @@ internal fun CtDiscoverPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit, user: 
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CtDiscoverResults(
     tv: OpenCtViewModel, section: String, chart: String, type: String, tag: String, bangumi: String,
@@ -148,7 +159,12 @@ private fun CtDiscoverResults(
     var more by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
-    fun reload() { page = 0; rows = emptyList(); more = true; error = null; attempt++ }
+    var refreshing by remember { mutableStateOf(false) }
+    val gridState = rememberLazyGridState()
+    fun reload(isRefresh: Boolean = false) {
+        if (isRefresh) refreshing = true
+        page = 0; rows = emptyList(); more = true; error = null; attempt++
+    }
     LaunchedEffect(page, attempt, bangumi) {
         busy = true; error = null
         try {
@@ -176,69 +192,88 @@ private fun CtDiscoverResults(
         catch (e: Exception) {
             error = e.message ?: "加载失败"
             if (page > 0) more = false
-        } finally { busy = false }
+        } finally { busy = false; refreshing = false }
+    }
+    val nearEnd by remember {
+        derivedStateOf {
+            val total = gridState.layoutInfo.totalItemsCount
+            val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 0 && last >= total - 6
+        }
+    }
+    LaunchedEffect(nearEnd, more, busy, error) {
+        if (nearEnd && more && !busy && error == null && rows.isNotEmpty()) {
+            page++
+        }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = ctPosterColumns(maxWidth)
         val cells = GridCells.Fixed(columns)
-        Column(Modifier.fillMaxSize()) {
-            if (busy && rows.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
-            error?.let {
-                Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 8.dp)) { CtMessage(it, error = true) { reload() } }
-            }
-            when {
-                rows.isEmpty() && busy -> LazyVerticalGrid(
-                    cells,
-                    contentPadding = PaddingValues(
-                        start = CtDimens.Page, end = CtDimens.Page,
-                        top = 14.dp, bottom = LocalShellPadding.current.calculateBottomPadding() + 20.dp
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(CtDimens.Gap),
-                    verticalArrangement = Arrangement.spacedBy(18.dp)
-                ) {
-                    items(columns * 2) { CtPosterSkeleton(Modifier.fillMaxWidth()) }
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = { reload(isRefresh = true) },
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                if (busy && rows.isNotEmpty() && !refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                error?.let {
+                    Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 8.dp)) { CtMessage(it, error = true) { reload() } }
                 }
-                rows.isEmpty() && error == null -> Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 14.dp)) {
-                    CtEmptyState(R.drawable.ic_explore, "暂无内容", "当前分区暂无可展示影片，可尝试刷新或切换其他分类。", actionLabel = "刷新") { reload() }
-                }
-                else -> LazyVerticalGrid(
-                    cells,
-                    contentPadding = PaddingValues(
-                        start = CtDimens.Page, end = CtDimens.Page,
-                        top = 14.dp, bottom = LocalShellPadding.current.calculateBottomPadding() + 20.dp
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(CtDimens.Gap),
-                    verticalArrangement = Arrangement.spacedBy(18.dp)
-                ) {
-                    itemsIndexed(
-                        rows.distinctBy { it.value("id") + it.value("title") },
-                        key = { _, item -> item.value("id") + item.value("title") }
-                    ) { position, item ->
-                        val video = ctChartItem(item, if (section == "豆瓣" || section == "热榜" && chart.startsWith("douban_")) "豆瓣" else "评分")
-                        CtPosterCard(
-                            video, { open(video) }, Modifier.fillMaxWidth(),
-                            showSource = false, rank = when {
-                                section == "热榜" -> position + 1
-                                section == "番剧" && bangumi == "top" -> position + 1
-                                else -> null
-                            }
-                        )
+                when {
+                    rows.isEmpty() && busy -> LazyVerticalGrid(
+                        cells,
+                        contentPadding = PaddingValues(
+                            start = CtDimens.Page, end = CtDimens.Page,
+                            top = 14.dp, bottom = LocalShellPadding.current.calculateBottomPadding() + 20.dp
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(CtDimens.Gap),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                    ) {
+                        items(columns * 2) { CtPosterSkeleton(Modifier.fillMaxWidth()) }
                     }
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
-                        ) {
-                            if (more && error == null) {
-                                FilledTonalButton(
-                                    onClick = { page++ }, enabled = !busy,
-                                    modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
-                                ) { Text("加载更多") }
+                    rows.isEmpty() && error == null -> Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 14.dp)) {
+                        CtEmptyState(R.drawable.ic_explore, "暂无内容", "当前分区暂无可展示影片，可尝试刷新或切换其他分类。", actionLabel = "刷新") { reload() }
+                    }
+                    else -> LazyVerticalGrid(
+                        cells,
+                        state = gridState,
+                        contentPadding = PaddingValues(
+                            start = CtDimens.Page, end = CtDimens.Page,
+                            top = 14.dp, bottom = LocalShellPadding.current.calculateBottomPadding() + 20.dp
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(CtDimens.Gap),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                    ) {
+                        itemsIndexed(
+                            rows.distinctBy { it.value("id") + it.value("title") },
+                            key = { _, item -> item.value("id") + item.value("title") }
+                        ) { position, item ->
+                            val video = ctChartItem(item, if (section == "豆瓣" || section == "热榜" && chart.startsWith("douban_")) "豆瓣" else "评分")
+                            CtPosterCard(
+                                video, { open(video) }, Modifier.fillMaxWidth(),
+                                showSource = false, rank = when {
+                                    section == "热榜" -> position + 1
+                                    section == "番剧" && bangumi == "top" -> position + 1
+                                    else -> null
+                                }
+                            )
+                        }
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+                            ) {
+                                if (more && error == null) {
+                                    FilledTonalButton(
+                                        onClick = { page++ }, enabled = !busy,
+                                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
+                                    ) { Text(if (busy) "加载中…" else "加载更多") }
+                                }
+                                OutlinedButton(
+                                    onClick = { reload() }, enabled = !busy,
+                                    shape = RoundedCornerShape(14.dp)
+                                ) { Text("刷新") }
                             }
-                            OutlinedButton(
-                                onClick = { reload() }, enabled = !busy,
-                                shape = RoundedCornerShape(14.dp)
-                            ) { Text("刷新") }
                         }
                     }
                 }
@@ -266,6 +301,7 @@ private fun ctBangumiRows(data: JSONObject, filter: String): List<JSONObject> {
         ?.optJSONArray("items")?.objects().orEmpty()
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CtDiscoverUsers(tv: OpenCtViewModel, submitted: String, sort: String, user: (String) -> Unit) {
     var page by remember { mutableIntStateOf(0) }
@@ -275,7 +311,12 @@ private fun CtDiscoverUsers(tv: OpenCtViewModel, submitted: String, sort: String
     var more by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
-    fun reload() { page = 0; rows = emptyList(); total = 0; more = true; error = null; attempt++ }
+    var refreshing by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    fun reload(isRefresh: Boolean = false) {
+        if (isRefresh) refreshing = true
+        page = 0; rows = emptyList(); total = 0; more = true; error = null; attempt++
+    }
     LaunchedEffect(page, attempt) {
         busy = true; error = null
         try {
@@ -291,25 +332,43 @@ private fun CtDiscoverUsers(tv: OpenCtViewModel, submitted: String, sort: String
             more = rows.size < total
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { error = e.message ?: "加载失败"; if (page > 0) more = false }
-        finally { busy = false }
+        finally { busy = false; refreshing = false }
     }
-    Column(Modifier.fillMaxSize()) {
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        error?.let {
-            Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 8.dp)) { CtMessage(it, error = true) { reload() } }
+    val nearEnd by remember {
+        derivedStateOf {
+            val count = listState.layoutInfo.totalItemsCount
+            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            count > 0 && last >= count - 6
         }
-        if (!busy && rows.isEmpty() && error == null) {
-            Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 14.dp)) {
-                CtEmptyState(R.drawable.ic_user, "暂无公开用户", "试试更换关键词，或切换排序浏览活跃观影主页。")
+    }
+    LaunchedEffect(nearEnd, more, busy, error) {
+        if (nearEnd && more && !busy && error == null && rows.isNotEmpty()) {
+            page++
+        }
+    }
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = { reload(isRefresh = true) },
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            if (busy && !refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
+            error?.let {
+                Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 8.dp)) { CtMessage(it, error = true) { reload() } }
             }
-        }
-        LazyColumn(
-            contentPadding = PaddingValues(
-                start = CtDimens.Page, end = CtDimens.Page,
-                top = 12.dp, bottom = LocalShellPadding.current.calculateBottomPadding() + 20.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+            if (!busy && rows.isEmpty() && error == null) {
+                Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 14.dp)) {
+                    CtEmptyState(R.drawable.ic_user, "暂无公开用户", "试试更换关键词，或切换排序浏览活跃观影主页。")
+                }
+            }
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(
+                    start = CtDimens.Page, end = CtDimens.Page,
+                    top = 12.dp, bottom = LocalShellPadding.current.calculateBottomPadding() + 20.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
             items(rows.distinctBy { it.value("sub") }, key = { it.value("sub") }) { u ->
                 CtSurfaceCard(onClick = { user(u.value("sub")) }) {
                     Row(
@@ -361,8 +420,9 @@ private fun CtDiscoverUsers(tv: OpenCtViewModel, submitted: String, sort: String
                 FilledTonalButton(
                     onClick = { page++ }, enabled = !busy,
                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
-                ) { Text("加载更多（${rows.size}/$total）") }
+                ) { Text(if (busy) "加载中…" else "加载更多（${rows.size}/$total）") }
             }
+        }
         }
     }
 }

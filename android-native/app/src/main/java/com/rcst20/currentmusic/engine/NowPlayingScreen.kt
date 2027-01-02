@@ -11,8 +11,10 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -159,19 +161,43 @@ internal fun NowPlayingScreen(
                 if (durationMs > 0 && stream?.source == Provider.NETEASE && stream.tier != "matched" && stream.tier != "legacy")
                     chorus.within(durationMs) else emptyList()
             }
+            var dismissDragPx by remember { mutableFloatStateOf(0f) }
+            val dismissOffsetY by animateFloatAsState(
+                targetValue = if (reduced) 0f else dismissDragPx.coerceIn(0f, 360f),
+                animationSpec = EngineMotion.tactileSpring(reduced),
+                label = "player-dismiss-y"
+            )
+            val dismissDragModifier = if (split) Modifier else Modifier.pointerInput(pagerState.currentPage) {
+                if (pagerState.currentPage != 0) return@pointerInput
+                detectVerticalDragGestures(
+                    onDragStart = { dismissDragPx = 0f },
+                    onDragCancel = { dismissDragPx = 0f },
+                    onDragEnd = {
+                        if (dismissDragPx > 120.dp.toPx()) close()
+                        dismissDragPx = 0f
+                    },
+                    onVerticalDrag = { change, dragAmount ->
+                        if (dismissDragPx + dragAmount > 0f) {
+                            change.consume()
+                            dismissDragPx = (dismissDragPx + dragAmount).coerceAtLeast(0f)
+                        }
+                    }
+                )
+            }
 
             Column(
                 Modifier
                     .align(Alignment.TopCenter)
                     .widthIn(max = 1240.dp)
                     .fillMaxWidth()
+                    .graphicsLayer { translationY = dismissOffsetY }
                     .then(viewport)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(horizontal = margin)
             ) {
                 // Top Bar (Web .pl-top): Collapse chevron | Centered Quality/Source Pill | More menu
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).then(dismissDragModifier),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
@@ -284,7 +310,7 @@ internal fun NowPlayingScreen(
                             }
                         }
                         if (page == 0) {
-                            Box(pageModifier.padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                            Box(pageModifier.then(dismissDragModifier).padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
                                 WebCoverPane(
                                     track = track,
                                     now = snapshot,
@@ -394,52 +420,73 @@ internal fun NowPlayingScreen(
 
             when (sheet) {
                 PlayerSheet.OPTIONS -> GlassSheet(onDismissRequest = { sheet = null }) {
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-                        Text(track.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(20.dp))
-                        if (track.provider == Provider.NETEASE) PlayerOption("网易云音乐评论", R.drawable.ic_messages, ApiTopic.DISCOVER) { sheet = PlayerSheet.COMMENTS }
-                        PlayerOption("收藏与歌单", R.drawable.ic_heart, ApiTopic.FAVORITES) { sheet = null; actions(track) }
-                        PlayerOption("播放音质 · " + playbackQuality(snapshot, track), R.drawable.ic_quality, ApiTopic.QUALITY) { sheet = PlayerSheet.QUALITY }
-                        PlayerOption("歌词设置 · " + (document.data?.sourceLabel() ?: "字体与卡拉 OK"), R.drawable.ic_lyrics, ApiTopic.LYRICS) { sheet = PlayerSheet.LYRICS }
-                        PlayerOption(
-                            "桌面歌词 · " + if (desktopEnabled) "已开启" else "已关闭",
-                            R.drawable.ic_lyrics,
-                            ApiTopic.LYRICS
-                        ) {
-                            sheet = null
-                            if (desktopEnabled) {
-                                model.setDesktopLyricsEnabled(false)
-                            } else if (hasOverlayPermission(context)) {
-                                model.setDesktopLyricsEnabled(true)
-                            } else {
-                                pendingDesktopEnable = true
-                                showOverlayDialog = true
-                            }
-                        }
-                        PlayerOption("桌面歌词外观与律动", R.drawable.ic_settings, ApiTopic.LYRICS) { sheet = PlayerSheet.DESKTOP }
+                    val toggleDesktopQuick = {
+                        sheet = null
                         if (desktopEnabled) {
-                            PlayerOption(
-                                if (desktopLocked) "解锁桌面歌词 · 恢复拖动" else "锁定桌面歌词 · 触摸穿透",
-                                R.drawable.ic_shield,
-                                ApiTopic.LYRICS
-                            ) {
-                                sheet = null
-                                model.setDesktopLyricsLocked(!desktopLocked)
-                            }
+                            model.setDesktopLyricsEnabled(false)
+                        } else if (hasOverlayPermission(context)) {
+                            model.setDesktopLyricsEnabled(true)
+                        } else {
+                            pendingDesktopEnable = true
+                            showOverlayDialog = true
                         }
-                        PlayerOption(
-                            "播放背景与律动 · " + appearance.mode.label + if (appearance.glowEnabled) "" else " · 律动关",
-                            R.drawable.ic_disc,
-                            ApiTopic.PLAYER_BACKGROUND
-                        ) { sheet = PlayerSheet.BACKGROUND }
-                        PlayerOption(
-                            if (queue.sleepRemainingMs > 0 || queue.sleepWaiting) "定时关闭 · ${queue.sleepLabel}" else queue.sleepLabel,
-                            R.drawable.ic_clock,
-                            ApiTopic.SLEEP
-                        ) { sheet = PlayerSheet.SLEEP }
+                    }
+                    Column(
+                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(track.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track.artist.ifBlank { track.provider.label }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (track.provider == Provider.NETEASE) {
+                                PlayerQuickActionTile("评论", R.drawable.ic_messages, false, Modifier.weight(1f)) { sheet = PlayerSheet.COMMENTS }
+                            }
+                            PlayerQuickActionTile("歌单", R.drawable.ic_heart, false, Modifier.weight(1f)) { sheet = null; actions(track) }
+                            PlayerQuickActionTile(
+                                if (queue.sleepRemainingMs > 0 || queue.sleepWaiting) "定时中" else "定时",
+                                R.drawable.ic_clock,
+                                queue.sleepRemainingMs > 0 || queue.sleepWaiting,
+                                Modifier.weight(1f)
+                            ) { sheet = PlayerSheet.SLEEP }
+                            PlayerQuickActionTile(
+                                if (desktopEnabled) "桌面词开" else "桌面词",
+                                R.drawable.ic_lyrics,
+                                desktopEnabled,
+                                Modifier.weight(1f),
+                                onClick = toggleDesktopQuick
+                            )
+                        }
+                        CtSettingsGroup("播放与外观") {
+                            CtSettingsRow("播放音质", playbackQuality(snapshot, track), R.drawable.ic_quality) { sheet = PlayerSheet.QUALITY }
+                            CtSettingsDivider()
+                            CtSettingsRow("歌词设置", document.data?.sourceLabel() ?: "字体与卡拉 OK", R.drawable.ic_lyrics) { sheet = PlayerSheet.LYRICS }
+                            CtSettingsDivider()
+                            CtSettingsRow("桌面歌词外观与律动", "实时预览、舞台/精致模式与手势", R.drawable.ic_settings) { sheet = PlayerSheet.DESKTOP }
+                            if (desktopEnabled) {
+                                CtSettingsDivider()
+                                CtSettingsRow(
+                                    if (desktopLocked) "解锁桌面歌词" else "锁定桌面歌词",
+                                    if (desktopLocked) "恢复拖动与点击" else "开启触摸穿透",
+                                    if (desktopLocked) R.drawable.ic_unlock else R.drawable.ic_lock
+                                ) {
+                                    sheet = null
+                                    model.setDesktopLyricsLocked(!desktopLocked)
+                                }
+                            }
+                            CtSettingsDivider()
+                            CtSettingsRow(
+                                "播放背景与律动",
+                                appearance.mode.label + if (appearance.glowEnabled) "" else " · 律动关",
+                                R.drawable.ic_disc
+                            ) { sheet = PlayerSheet.BACKGROUND }
+                        }
                         listOfNotNull(snapshot.notice, queue.notice, snapshot.stream?.sourceTitle)
                             .filter(String::isNotBlank).distinct().forEach {
-                                Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
                             }
+                        Spacer(Modifier.height(12.dp))
                     }
                 }
                 PlayerSheet.QUALITY -> QualitySheet(snapshot, track, model) { sheet = null }
@@ -473,6 +520,36 @@ internal fun NowPlayingScreen(
                     }
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun PlayerQuickActionTile(
+    label: String,
+    icon: Int,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(16.dp)
+    Surface(
+        onClick = onClick,
+        interactionSource = interaction,
+        shape = shape,
+        color = if (active) colors.primaryContainer else colors.surfaceContainer,
+        contentColor = if (active) colors.onPrimaryContainer else colors.onSurface,
+        modifier = modifier.heightIn(min = 72.dp).engineFocusRing(shape).enginePressScale(interaction, 0.96f)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
+        ) {
+            Icon(painterResource(icon), null, Modifier.size(20.dp))
+            Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -757,9 +834,9 @@ private fun WebPlayerDock(
                     }
                 },
                 colors = IconButtonDefaults.iconButtonColors(
-                    contentColor = if (favSelected) Color(0xFFFF5E7E) else fg.copy(alpha = 0.88f)
+                    contentColor = if (favSelected) LocalSemanticColors.current.favoritePink else fg.copy(alpha = 0.88f)
                 ),
-                modifier = Modifier.size(44.dp).engineFocusRing(CircleShape, ringColor = fg).apiHelp(ApiTopic.FAVORITES)
+                modifier = Modifier.size(EngineSpacing.MinTouchTarget).engineFocusRing(CircleShape, ringColor = fg).apiHelp(ApiTopic.FAVORITES)
             ) {
                 Icon(
                     painterResource(if (favSelected) R.drawable.ic_heart_filled else R.drawable.ic_heart),
@@ -796,7 +873,7 @@ private fun WebPlayerDock(
                     onClick = { model.seek(nextChorus.start) },
                     enabled = now.connected && now.stream != null,
                     colors = IconButtonDefaults.iconButtonColors(
-                        contentColor = Color(0xFFFFD166),
+                        contentColor = LocalSemanticColors.current.chorusAccent,
                         disabledContentColor = fg.copy(alpha = 0.32f)
                     ),
                     modifier = Modifier.size(44.dp).engineFocusRing(CircleShape, ringColor = fg).apiHelp(ApiTopic.CHORUS)

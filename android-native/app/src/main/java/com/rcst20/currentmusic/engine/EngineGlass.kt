@@ -96,7 +96,7 @@ internal fun Modifier.engineBackdrop(): Modifier = background(MaterialTheme.colo
 internal fun Modifier.glassCard(shape: Shape = MaterialTheme.shapes.large): Modifier {
     val colors = MaterialTheme.colorScheme
     val light = colors.background.luminance() >= 0.5f
-    val border = if (light) Color.Black.copy(alpha = 0.055f) else Color.White.copy(alpha = 0.07f)
+    val border = LocalSemanticColors.current.cardBorder
     return (if (light) shadow(3.dp, shape, ambientColor = Color.Black.copy(alpha = 0.05f), spotColor = Color.Black.copy(alpha = 0.06f)) else this)
         .clip(shape)
         .background(colors.surfaceContainerLow)
@@ -156,7 +156,7 @@ internal fun Modifier.controlGlass(
     interaction: MutableInteractionSource? = null
 ): Modifier {
     if (source == null || !glassControlsEnabled()) return this
-    val base = if (dark) Color(0xFF10131C) else Color.White
+    val base = if (dark) DarkSemanticColors.glassBase else LightSemanticColors.glassBase
     val surface = clip(shape)
     if (Build.VERSION.SDK_INT == 30) {
         // Glass optics need newer graphics APIs. Haze's API 30 blur is opt-in.
@@ -319,6 +319,88 @@ internal fun FloatingNavDock(
     }
 }
 
+/** Vertical floating liquid-glass rail for Expanded (tablet/desktop >=840dp) viewports. */
+@Composable
+internal fun AdaptiveNavRail(
+    tabs: List<DockTab>,
+    selectedId: String,
+    onSelect: (DockTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.background.luminance() < 0.5f
+    val reduced = LocalReducedMotion.current
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(start = 12.dp, top = 76.dp, bottom = 20.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        LiquidGlassCapsule(
+            modifier = Modifier.width(EngineSpacing.NavRailWidth - 12.dp),
+            shape = RoundedCornerShape(28.dp)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                tabs.forEach { tab ->
+                    val active = tab.id == selectedId
+                    val pillColor by animateColorAsState(
+                        targetValue = if (active) colors.primary.copy(alpha = if (dark) 0.22f else 0.14f) else Color.Transparent,
+                        animationSpec = EngineMotion.microSpring(reduced),
+                        label = "rail-pill"
+                    )
+                    val contentColor by animateColorAsState(
+                        targetValue = if (active) colors.primary else colors.onSurfaceVariant,
+                        animationSpec = EngineMotion.microSpring(reduced),
+                        label = "rail-fg"
+                    )
+                    val interaction = remember { MutableInteractionSource() }
+                    val itemModifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .engineFocusRing(RoundedCornerShape(18.dp))
+                        .enginePressScale(interaction, 0.96f)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(pillColor)
+                        .semantics { this.selected = active }
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Tab,
+                            onClick = { onSelect(tab) }
+                        )
+                        .let { base -> if (tab.helpTopic != null) base.apiHelp(tab.helpTopic) else base }
+                    Column(
+                        modifier = itemModifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
+                    ) {
+                        Icon(
+                            painterResource(tab.icon),
+                            contentDescription = null,
+                            modifier = Modifier.size(21.dp),
+                            tint = contentColor
+                        )
+                        Text(
+                            tab.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            color = contentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun GlassPanel(
     modifier: Modifier = Modifier,
@@ -329,7 +411,7 @@ internal fun GlassPanel(
     val colors = MaterialTheme.colorScheme
     val mist = LocalCoverMistEnabled.current
     val light = colors.background.luminance() >= 0.5f
-    val border = if (light) Color.Black.copy(alpha = 0.055f) else Color.White.copy(alpha = 0.075f)
+    val border = LocalSemanticColors.current.cardBorder
     val container = if (artwork.isNotBlank() && mist) colors.surfaceContainerLow.copy(alpha = 0.86f)
     else colors.surfaceContainerLow
     Box(

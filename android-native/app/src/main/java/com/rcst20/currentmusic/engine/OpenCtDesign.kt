@@ -58,37 +58,21 @@ internal object CtDimens {
     val EpisodeHeight = 46.dp
 }
 
-/** Pure obsidian dark cinema canvas and clean light canvas; borderless tonal hierarchy. */
-internal fun ctCinemaColors(dark: Boolean): ColorScheme = if (dark) Dark.copy(
-    primary = Color(0xFF5DA9FF), onPrimary = Color(0xFF041A33),
-    primaryContainer = Color(0xFF1A3252), onPrimaryContainer = Color(0xFFDFECFF),
-    secondaryContainer = Color(0xFF1F2736), onSecondaryContainer = Color(0xFFE3EEFF),
-    background = Color(0xFF0A0B0E), surface = Color(0xFF0A0B0E),
-    surfaceContainerLowest = Color(0xFF060709), surfaceContainerLow = Color(0xFF13151B),
-    surfaceContainer = Color(0xFF1B1E26), surfaceContainerHigh = Color(0xFF242833),
-    surfaceContainerHighest = Color(0xFF2F3442), surfaceBright = Color(0xFF353B4B),
-    onSurface = Color(0xFFF5F6FA), onSurfaceVariant = Color(0xFF98A1B3), outlineVariant = Color(0xFF262B36)
-) else Light.copy(
-    primary = Color(0xFF1A56A6), onPrimary = Color.White,
-    primaryContainer = Color(0xFFD9E7FA), onPrimaryContainer = Color(0xFF102A4F),
-    secondaryContainer = Color(0xFFE5ECF7), onSecondaryContainer = Color(0xFF162C4D),
-    background = Color(0xFFF6F7FA), surface = Color(0xFFF6F7FA),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White,
-    surfaceContainer = Color(0xFFECEFF5), surfaceContainerHigh = Color(0xFFE3E7F0),
-    surfaceContainerHighest = Color(0xFFD8DEE9),
-    onSurface = Color(0xFF12151C), onSurfaceVariant = Color(0xFF5C6577), outlineVariant = Color(0xFFDCE2EC)
-)
+/** Unified theme palette delegated to EngineTheme so mode switches stay seamless. */
+internal fun ctCinemaColors(dark: Boolean): ColorScheme = if (dark) Dark else Light
 
-internal fun ctRatingColor(dark: Boolean): Color = if (dark) Color(0xFFF2C46D) else Color(0xFF9A610C)
+internal fun ctRatingColor(dark: Boolean): Color =
+    if (dark) DarkSemanticColors.ratingGold else LightSemanticColors.ratingGold
 
 internal enum class CtStatusTone { OK, WARN, ERROR, NEUTRAL }
 
 @Composable
 internal fun CtStatusBadge(label: String, tone: CtStatusTone, modifier: Modifier = Modifier) {
     val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+    val semantic = LocalSemanticColors.current
     val dot = when (tone) {
-        CtStatusTone.OK -> if (dark) Color(0xFF6CD499) else Color(0xFF1E7E49)
-        CtStatusTone.WARN -> if (dark) Color(0xFFF0C16B) else Color(0xFFA66A0A)
+        CtStatusTone.OK -> semantic.statusOk
+        CtStatusTone.WARN -> semantic.statusWarn
         CtStatusTone.ERROR -> MaterialTheme.colorScheme.error
         CtStatusTone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -120,7 +104,7 @@ internal fun CtSurfaceCard(
     val colors = MaterialTheme.colorScheme
     val light = colors.background.luminance() >= .5f
     val container = if (elevated) colors.surfaceContainer else colors.surfaceContainerLow
-    val borderColor = if (light) Color.Black.copy(alpha = .055f) else Color.White.copy(alpha = .07f)
+    val borderColor = LocalSemanticColors.current.cardBorder
     val baseModifier = if (light) {
         modifier.shadow(3.dp, shape, ambientColor = Color.Black.copy(alpha = .05f), spotColor = Color.Black.copy(alpha = .06f))
     } else modifier
@@ -351,8 +335,8 @@ internal fun CtPosterCard(
         Modifier.combinedClickable(interactionSource = interaction, indication = indication, onClick = click, onLongClick = onLongClick)
     } else Modifier.clickable(interactionSource = interaction, indication = indication, onClick = click)
     val posterShape = RoundedCornerShape(CtDimens.PosterRadius)
-    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
-    val borderColor = if (dark) Color.White.copy(alpha = .08f) else Color.Black.copy(alpha = .06f)
+    val semantic = LocalSemanticColors.current
+    val borderColor = semantic.cardBorder
     Column(
         modifier
             .engineFocusRing(posterShape)
@@ -376,9 +360,9 @@ internal fun CtPosterCard(
             val badge = rank?.let { "#$it" } ?: progress?.let { "第 ${it.optInt("index") + 1} 集" }
             badge?.let {
                 val (badgeBg, badgeFg) = when (rank) {
-                    1 -> Color(0xFFE5AB35) to Color(0xFF1A1200)
-                    2 -> Color(0xFFB4BFCE) to Color(0xFF10151C)
-                    3 -> Color(0xFFCA834E) to Color(0xFF1C0E04)
+                    1 -> semantic.rankGoldBg to semantic.rankGoldFg
+                    2 -> semantic.rankSilverBg to semantic.rankSilverFg
+                    3 -> semantic.rankBronzeBg to semantic.rankBronzeFg
                     else -> Color.Black.copy(alpha = .66f) to Color.White
                 }
                 Surface(
@@ -433,13 +417,21 @@ internal fun CtPosterCard(
 @Composable
 internal fun CtRatingBadge(video: CtVideo) {
     if (ctRatingValue(video.rating).isBlank()) return
-    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
-    Text(
-        "★ ${video.ratingSource} ${video.rating}",
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = ctRatingColor(dark)
-    )
+    val tint = LocalSemanticColors.current.ratingGold
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Icon(painterResource(R.drawable.ic_star), contentDescription = null, modifier = Modifier.size(12.dp), tint = tint)
+        Text(
+            "${video.ratingSource} ${video.rating}",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

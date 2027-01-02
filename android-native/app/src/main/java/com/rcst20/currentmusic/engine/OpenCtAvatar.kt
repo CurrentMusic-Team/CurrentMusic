@@ -21,25 +21,57 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
+/** Shared avatar renderer with CurrentStation animated GIF decoration support for OpenCT and OpenCM. */
 @Composable
-internal fun CtAvatar(user: JSONObject, size: Int) {
+internal fun UnifiedAvatar(
+    nickname: String,
+    avatar: String,
+    decoration: String,
+    size: Int,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
     val loader = remember { CtAvatarImages.loader(context) }
-    val decoration = user.value("avatarDecoration").takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,64}")) }.orEmpty()
-    var scale by remember(decoration) { mutableFloatStateOf(1.56f) }
-    LaunchedEffect(decoration) { if (decoration.isNotBlank()) scale = CtAvatarImages.scale(decoration) }
-    val avatar = user.value("avatar").let { if (it.matches(Regex("[0-9]+(?:-[0-9a-f]+)?\\.(jpg|png|webp)"))) EngineApi.ROOT.toString() + "/avatar/" + it else it }
-    Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
+    val validDecoration = decoration.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,64}")) }.orEmpty()
+    var scale by remember(validDecoration) { mutableFloatStateOf(1.56f) }
+    LaunchedEffect(validDecoration) { if (validDecoration.isNotBlank()) scale = CtAvatarImages.scale(validDecoration) }
+    val resolvedAvatar = avatar.let {
+        if (it.matches(Regex("[0-9]+(?:-[0-9a-f]+)?\\.(jpg|png|webp)"))) EngineApi.ROOT.toString() + "/avatar/" + it else it
+    }
+    Box(modifier.size(size.dp), contentAlignment = Alignment.Center) {
         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
             Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
-                Text(user.value("nickname").ifBlank { "?" }.take(1), style = MaterialTheme.typography.titleLarge)
-                AsyncImage(OpenCtApi.image(avatar), user.value("nickname"), Modifier.size(size.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                Text(nickname.ifBlank { "?" }.take(1), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                if (resolvedAvatar.isNotBlank()) {
+                    AsyncImage(
+                        OpenCtApi.image(resolvedAvatar),
+                        nickname,
+                        Modifier.size(size.dp).clip(CircleShape),
+                        contentScale = ContentScale.Crop
+                    )
+                }
             }
         }
-        // URL 版本同时隔离 Coil 内存/磁盘缓存与 CDN 中已丢失透明色的旧 GIF。
-        if (decoration.isNotBlank()) AsyncImage(EngineApi.ROOT.toString() + "/decor/$decoration.gif?v=3", null,
-            modifier = Modifier.requiredSize((size * scale).dp), imageLoader = loader, contentScale = ContentScale.Fit)
+        // URL version simultaneously isolates Coil cache and CDN responses from old opaque GIFs.
+        if (validDecoration.isNotBlank()) AsyncImage(
+            EngineApi.ROOT.toString() + "/decor/$validDecoration.gif?v=3",
+            null,
+            modifier = Modifier.requiredSize((size * scale).dp),
+            imageLoader = loader,
+            contentScale = ContentScale.Fit
+        )
     }
+}
+
+@Composable
+internal fun CtAvatar(user: JSONObject, size: Int, modifier: Modifier = Modifier) {
+    UnifiedAvatar(
+        nickname = user.value("nickname"),
+        avatar = user.value("avatar"),
+        decoration = user.value("avatarDecoration"),
+        size = size,
+        modifier = modifier
+    )
 }
 
 private object CtAvatarImages {

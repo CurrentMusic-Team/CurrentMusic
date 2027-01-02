@@ -77,7 +77,7 @@ internal fun EngineScreen(model: EngineViewModel, incomingAuthorization: Authori
             label = "app-mode"
         ) { current ->
             holder.SaveableStateProvider(current.name) {
-                if (current == AppMode.OpenCM) MusicScreen(model, incomingAuthorization, consumeAuthorization, change, appearance)
+                if (current == AppMode.OpenCM) MusicScreen(model, tv, incomingAuthorization, consumeAuthorization, change, appearance)
                 else OpenCtScreen(tv, model, account, change, appearance)
             }
         }

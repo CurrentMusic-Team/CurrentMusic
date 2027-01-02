@@ -16,6 +16,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -146,7 +147,7 @@ private enum class Subpage { SEARCH, DEVICES, SETTINGS, PLATFORM, ACCOUNT, WELCO
 private data class MusicDestination(val key: String, val depth: Int, val tabIndex: Int)
 
 @Composable
-internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: AuthorizationRequest?, consumeAuthorization: () -> Unit,
+internal fun MusicScreen(model: EngineViewModel, tv: OpenCtViewModel, incomingAuthorization: AuthorizationRequest?, consumeAuthorization: () -> Unit,
     changeMode: (AppMode) -> Unit, appearance: EngineAppearance) {
     val account by model.account.collectAsStateWithLifecycle()
     val catalog by model.catalog.collectAsStateWithLifecycle()
@@ -269,14 +270,11 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
         val hazeState = rememberHazeState()
         val density = LocalDensity.current
         val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
-        val showBottomArea = !playerOpen && !keyboardVisible && (!subpage || now.track != null)
         var headerHeightPx by remember { mutableIntStateOf(0) }
         var bottomHeightPx by remember { mutableIntStateOf(0) }
         val navBottomFallback = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val shellTop = with(density) { headerHeightPx.toDp() }
-        val shellBottom = if (showBottomArea) {
-            with(density) { bottomHeightPx.toDp() }.coerceAtLeast(if (!subpage) 84.dp else 72.dp)
-        } else navBottomFallback
+        val semanticColors = if (dark) DarkSemanticColors else LightSemanticColors
         val dockTabs = remember(catalog.provider) {
             MainTab.entries.map { destination ->
                 DockTab(
@@ -292,13 +290,25 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
             }
         }
 
-        CompositionLocalProvider(
-            LocalGlassEnabled provides appearance.glass,
-            LocalCoverMistEnabled provides appearance.mist,
-            LocalPlayerAppearance provides playerAppearance,
-            LocalHazeState provides hazeState,
-            LocalShellPadding provides PaddingValues(top = shellTop, bottom = shellBottom)
-        ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val widthClass = windowWidthClass(maxWidth)
+            val useRail = widthClass == WindowWidthClass.EXPANDED && !subpage && !playerOpen && !keyboardVisible
+            val showBottomDock = !subpage && !playerOpen && !keyboardVisible && !useRail
+            val showBottomArea = !playerOpen && !keyboardVisible && (!subpage || now.track != null) && (showBottomDock || now.track != null)
+            val shellStart = if (useRail) EngineSpacing.NavRailWidth else 0.dp
+            val shellBottom = if (showBottomArea) {
+                with(density) { bottomHeightPx.toDp() }.coerceAtLeast(if (showBottomDock) 84.dp else 72.dp)
+            } else navBottomFallback
+
+            CompositionLocalProvider(
+                LocalGlassEnabled provides appearance.glass,
+                LocalCoverMistEnabled provides appearance.mist,
+                LocalPlayerAppearance provides playerAppearance,
+                LocalSemanticColors provides semanticColors,
+                LocalWindowWidthClass provides widthClass,
+                LocalHazeState provides hazeState,
+                LocalShellPadding provides PaddingValues(start = shellStart, top = shellTop, bottom = shellBottom)
+            ) {
             ApiHelpHost(helpTopic) {
                 PlayerHost(
                     expanded = playerOpen && now.track != null,
@@ -373,26 +383,28 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
                                         }
                                         target.key == "route:DEVICES" -> DevicesPage(account.user, model)
                                         target.key == "route:PLATFORM" -> PlatformAccountPage(binding, account.user, model)
-                                        target.key == "route:SETTINGS" -> SettingsPage(model, appearance.theme, {
-                                            appearance.theme(it)
-                                        }, glass = appearance.glass, changeGlass = {
-                                            appearance.glass(it)
-                                        }, mist = appearance.mist, changeMist = {
-                                            appearance.mist(it)
-                                        }, signedIn = account.user != null, openAccount = openAccount, openDevices = {
-                                            devicesFromSettings = true
-                                            route = Subpage.DEVICES
-                                        }, openPlatform = { binding = it; route = Subpage.PLATFORM })
+                                        target.key == "route:SETTINGS" -> UnifiedSettingsPage(
+                                            activeMode = AppMode.OpenCM,
+                                            tv = tv,
+                                            music = model,
+                                            user = account.user,
+                                            appearance = appearance,
+                                            openAccount = openAccount,
+                                            openDevices = {
+                                                devicesFromSettings = true
+                                                route = Subpage.DEVICES
+                                            },
+                                            openPlatform = { binding = it; route = Subpage.PLATFORM }
+                                        )
                                         target.key == "tab:HOME" -> HomePage(catalog.provider, account.user, model, { openSearch("") }, { entry = it },
                                             library = { tab = MainTab.LIBRARY }, discover = { showCommunity = false; tab = MainTab.DISCOVER },
                                             actions = trackActions)
                                         target.key == "tab:DISCOVER" -> Column(Modifier.fillMaxSize().padding(top = shellTop)) {
-                                            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                FilterChip(!showCommunity, { showCommunity = false },
-                                                    { ActionLabel(R.drawable.ic_explore, "音乐") }, modifier = Modifier.engineFocusRing(CircleShape).apiHelp(ApiTopic.platform(catalog.provider)))
-                                                FilterChip(showCommunity, { showCommunity = true },
-                                                    { ActionLabel(R.drawable.ic_messages, "动态") }, modifier = Modifier.engineFocusRing(CircleShape).apiHelp(ApiTopic.COMMUNITY))
-                                            }
+                                            CtTabs(
+                                                labels = listOf("音乐", "动态"),
+                                                selected = if (showCommunity) "动态" else "音乐",
+                                                onSelect = { showCommunity = it == "动态" }
+                                            )
                                             AnimatedContent(
                                                 targetState = showCommunity,
                                                 transitionSpec = {
@@ -472,6 +484,18 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
                                 }
                             }
 
+                            if (useRail) {
+                                AdaptiveNavRail(
+                                    tabs = dockTabs,
+                                    selectedId = tab.name,
+                                    onSelect = { picked ->
+                                        if (!account.busy) model.clearChallenge()
+                                        tab = MainTab.valueOf(picked.id)
+                                    },
+                                    modifier = Modifier.align(Alignment.CenterStart)
+                                )
+                            }
+
                             AnimatedVisibility(
                                 visible = showBottomArea,
                                 enter = EngineMotion.floatingBarEnter(LocalReducedMotion.current),
@@ -484,9 +508,9 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
                                 ) {
                                     if (now.track != null) {
                                         MiniPlayer(now, model, open = { playerOpen = true }, login = login,
-                                            qqAuthorized = qq.authorized, loggedIn = account.user != null, withNavigation = !subpage)
+                                            qqAuthorized = qq.authorized, loggedIn = account.user != null, withNavigation = showBottomDock)
                                     }
-                                    if (!subpage) {
+                                    if (showBottomDock) {
                                         FloatingNavDock(
                                             tabs = dockTabs,
                                             selectedId = tab.name,
@@ -504,6 +528,7 @@ internal fun MusicScreen(model: EngineViewModel, incomingAuthorization: Authoriz
                 if (qq.open) QqDialog(qq, model)
                 trackMenu?.let { track -> TrackActions(track, model, favoriteSource) { trackMenu = null } }
             }
+        }
         }
     }
 }
@@ -554,218 +579,6 @@ private fun PlayerHost(expanded: Boolean, player: @Composable () -> Unit, browse
         layout(width, height) {
             browsePlaceable?.placeRelative(0, 0)
             playerPlaceable?.placeRelative(0, 0)
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SettingsPage(model: EngineViewModel, theme: ThemeChoice, change: (ThemeChoice) -> Unit,
-    glass: Boolean, changeGlass: (Boolean) -> Unit, mist: Boolean, changeMist: (Boolean) -> Unit,
-    signedIn: Boolean, openDevices: () -> Unit, openAccount: () -> Unit,
-    openPlatform: (Provider) -> Unit) {
-    val context = LocalContext.current
-    val playerAppearance = LocalPlayerAppearance.current ?: remember(context) { PlayerAppearance(context) }
-    var showPlayerBackground by remember { mutableStateOf(false) }
-    if (showPlayerBackground) PlayerBackgroundSheet(playerAppearance) { showPlayerBackground = false }
-    val playback by model.queueState.collectAsStateWithLifecycle()
-    val account by model.account.collectAsStateWithLifecycle()
-    val desktopEnabled by model.desktopLyricsEnabled.collectAsStateWithLifecycle()
-    val desktopLocked by model.desktopLyricsLocked.collectAsStateWithLifecycle()
-    val desktopTranslation by model.desktopLyricsTranslation.collectAsStateWithLifecycle()
-    var showOverlayDialog by remember { mutableStateOf(false) }
-    var showDesktopSettings by remember { mutableStateOf(false) }
-    var pendingDesktopEnable by remember { mutableStateOf(false) }
-    if (showDesktopSettings) DesktopLyricsSettingsSheet(model) { showDesktopSettings = false }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, context) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                model.refreshDesktopOverlayPermission()
-                if (pendingDesktopEnable && hasOverlayPermission(context)) {
-                    pendingDesktopEnable = false
-                    showOverlayDialog = false
-                    model.setDesktopLyricsEnabled(true)
-                }
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    var libraryPreferences by remember(account.revision) { mutableStateOf(false) }
-    val libraryClient = remember(account.revision) { model.libraryClient() }
-    if (libraryPreferences && signedIn) LibraryPreferencesDialog(libraryClient, { libraryPreferences = false }, openPlatform)
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(shellContentPadding(horizontal = 16.dp, extraTop = 10.dp, extraBottom = 24.dp)),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
-    ) {
-        CtSettingsGroup("外观") {
-            FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ThemeChoice.entries.forEach { option ->
-                    FilterChip(theme == option, { change(option) }, { Text(option.label) }, modifier = Modifier.apiHelp(ApiTopic.THEME))
-                }
-            }
-            CtSettingsDivider()
-            ListItem(
-                headlineContent = { Text("液态玻璃") },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                supportingContent = { Text("Android 11 起支持导航和播放控件的玻璃效果") },
-                leadingContent = { Icon(painterResource(R.drawable.ic_disc), null) },
-                trailingContent = {
-                    androidx.compose.material3.Switch(glass, changeGlass, modifier = Modifier.apiHelp(ApiTopic.THEME))
-                }
-            )
-            CtSettingsDivider()
-            ListItem(
-                headlineContent = { Text("封面雾化") },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                supportingContent = { Text("关闭后，封面背景改为纯色。辉光和自定义图片独立设置") },
-                leadingContent = { Icon(painterResource(R.drawable.ic_tv), null) },
-                trailingContent = {
-                    androidx.compose.material3.Switch(mist, changeMist, modifier = Modifier.apiHelp(ApiTopic.THEME))
-                }
-            )
-            CtSettingsDivider()
-            ListItem(
-                headlineContent = { Text("播放页背景与律动") },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                supportingContent = {
-                    Text(
-                        "${playerAppearance.effectiveMode(mist).label} · " + if (playerAppearance.glowEnabled) {
-                            "幅度 ${(playerAppearance.glowAmplitude * 100).roundToInt()}% · 敏感度 ${(playerAppearance.glowSensitivity * 100).roundToInt()}% · 透明度 ${(playerAppearance.glowOpacity * 100).roundToInt()}%"
-                        } else {
-                            "律动已关闭"
-                        }
-                    )
-                },
-                leadingContent = { Icon(painterResource(R.drawable.ic_disc), null) },
-                modifier = Modifier.helpClickable(ApiTopic.PLAYER_BACKGROUND) { showPlayerBackground = true }
-            )
-        }
-        CtSettingsGroup("播放") {
-            ListItem(
-                headlineContent = { Text("恢复播放队列") },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                supportingContent = { Text("按账号保存队列与进度，重开应用后点击播放继续") },
-                leadingContent = { Icon(painterResource(R.drawable.ic_library), null) },
-                trailingContent = {
-                    androidx.compose.material3.Switch(playback.restoreEnabled, model::setRestoreEnabled,
-                        enabled = signedIn, modifier = Modifier.apiHelp(ApiTopic.QUEUE))
-                },
-                modifier = Modifier.helpClickable(ApiTopic.QUEUE) { if (signedIn) model.setRestoreEnabled(!playback.restoreEnabled) }
-            )
-            CtSettingsDivider()
-            val toggleDesktop: (Boolean) -> Unit = { want ->
-                if (!want) {
-                    model.setDesktopLyricsEnabled(false)
-                } else if (hasOverlayPermission(context)) {
-                    model.setDesktopLyricsEnabled(true)
-                } else {
-                    pendingDesktopEnable = true
-                    showOverlayDialog = true
-                }
-            }
-            ListItem(
-                headlineContent = { Text("桌面歌词") },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                supportingContent = { Text("灵动岛双窗口悬浮展示逐字歌词、封面、竖向进度与辉光律动") },
-                leadingContent = { Icon(painterResource(R.drawable.ic_lyrics), null) },
-                trailingContent = {
-                    androidx.compose.material3.Switch(desktopEnabled, toggleDesktop, modifier = Modifier.apiHelp(ApiTopic.LYRICS))
-                },
-                modifier = Modifier.helpClickable(ApiTopic.LYRICS) { toggleDesktop(!desktopEnabled) }
-            )
-            CtSettingsDivider()
-            ListItem(
-                headlineContent = { Text("桌面歌词外观与律动") },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                supportingContent = { Text("实时预览、舞台/精致模式、字色外发光、辉光律动与手势") },
-                leadingContent = { Icon(painterResource(R.drawable.ic_settings), null) },
-                modifier = Modifier.helpClickable(ApiTopic.LYRICS) { showDesktopSettings = true }
-            )
-            CtSettingsDivider()
-            ListItem(
-                headlineContent = { Text("桌面歌词显示翻译") },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                supportingContent = { Text("有双语译文时优先在桌面胶囊第二行显示翻译") },
-                leadingContent = { Icon(painterResource(R.drawable.ic_book), null) },
-                trailingContent = {
-                    androidx.compose.material3.Switch(desktopTranslation, model::setDesktopLyricsTranslation,
-                        enabled = desktopEnabled, modifier = Modifier.apiHelp(ApiTopic.LYRICS))
-                },
-                modifier = Modifier.helpClickable(ApiTopic.LYRICS) {
-                    if (desktopEnabled) model.setDesktopLyricsTranslation(!desktopTranslation)
-                }
-            )
-            CtSettingsDivider()
-            ListItem(
-                headlineContent = { Text("锁定桌面歌词") },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                supportingContent = { Text("开启后可穿透点击下方应用，可在此处或播放器菜单解锁") },
-                leadingContent = { Icon(painterResource(R.drawable.ic_shield), null) },
-                trailingContent = {
-                    androidx.compose.material3.Switch(desktopLocked, model::setDesktopLyricsLocked,
-                        enabled = desktopEnabled, modifier = Modifier.apiHelp(ApiTopic.LYRICS))
-                },
-                modifier = Modifier.helpClickable(ApiTopic.LYRICS) {
-                    if (desktopEnabled) model.setDesktopLyricsLocked(!desktopLocked)
-                }
-            )
-        }
-        if (showOverlayDialog) {
-            AlertDialog(
-                onDismissRequest = {
-                    pendingDesktopEnable = false
-                    showOverlayDialog = false
-                },
-                title = { Text("需要悬浮窗权限") },
-                text = { Text("启用桌面歌词需要授予「在其他应用上层显示」权限，开启后将自动显示歌词胶囊。") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        showOverlayDialog = false
-                        openOverlayPermissionSettings(context)
-                    }) { Text("前往授权") }
-                },
-                dismissButton = {
-                    TextButton(onClick = {
-                        pendingDesktopEnable = false
-                        showOverlayDialog = false
-                    }) { Text("取消") }
-                }
-            )
-        }
-        if (signedIn) {
-            CtSettingsGroup("曲库") {
-                CtSettingsRow("歌单与收藏来源", "自动、平台歌单或流声聚合，跨端保存", R.drawable.ic_library) {
-                    libraryPreferences = true
-                }
-            }
-        }
-        CtSettingsGroup("应用") {
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) { UpdateEntry() }
-        }
-        CtSettingsGroup("开发者") {
-            ListItem(
-                headlineContent = { Text("流声引擎完整 API 文档") },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                supportingContent = { Text("接入指南、全部接口、参数与调用示例") },
-                leadingContent = { Icon(painterResource(R.drawable.ic_book), null) },
-                trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) },
-                modifier = Modifier.helpClickable(ApiTopic.OVERVIEW) { context.openApiDocs() }
-            )
-        }
-        Text(
-            "长按功能入口，选择「如何调用它？」可直达对应章节。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 6.dp)
-        )
-        if (signedIn) {
-            CtSettingsGroup("账户与安全") {
-                CtSettingsRow("账号与安全", "资料、密码、登录保护与应用授权", R.drawable.ic_shield, onClick = openAccount)
-                CtSettingsDivider()
-                CtSettingsRow("设备管理", "管理当前及其他登录会话", R.drawable.ic_devices, onClick = openDevices)
-            }
         }
     }
 }
