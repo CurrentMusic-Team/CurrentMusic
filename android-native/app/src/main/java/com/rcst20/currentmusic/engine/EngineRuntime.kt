@@ -136,6 +136,15 @@ internal class EngineRuntime(
     private val queueStore = QueueStore(app)
     private val searchHistoryStore = MusicSearchHistoryStore(app, api)
     val searchHistory = searchHistoryStore.items
+    private val historyStore = MusicHistoryStore(app, api)
+    val localPlayHistory = historyStore.history
+    private var activeRemotePlayId: Long? = null
+    private var activeRemoteTrackKey: String? = null
+    private var activeRemoteNcmId: String? = null
+    private var activeRemoteAccumMs: Long = 0L
+    private var activeRemoteLastTickMs: Long = 0L
+    private var activeRemoteReportedMs: Long = 0L
+    private var activeRemoteTrack: Track? = null
     private var ownerId = 0L
     private var serviceAttached = false
     private var sessionRefresh: () -> Unit = {}
@@ -367,7 +376,15 @@ internal class EngineRuntime(
         vault.clear()
         resetPlayback(clearSaved = true)
         ownerId = 0L
+        activeRemotePlayId = null
+        activeRemoteTrackKey = null
+        activeRemoteNcmId = null
+        activeRemoteTrack = null
+        activeRemoteAccumMs = 0L
+        activeRemoteLastTickMs = 0L
+        activeRemoteReportedMs = 0L
         searchHistoryStore.activateOwner(0L)
+        historyStore.activateOwner(0L)
         _account.update { it.copy(user = null, revision = it.revision + 1, challenge = null) }
     }
 
@@ -548,6 +565,57 @@ internal class EngineRuntime(
 
     fun accountClient() = AccountClient(this, _account.value.revision)
     fun commentsClient() = MusicCommentsApi(this, _account.value.revision)
+    fun musicAssets() = MusicAssetsClient(this, _account.value.revision)
+    fun clearLocalPlayHistory() = historyStore.clearLocal()
+
+    private fun beginHistoryTracking(track: Track) {
+        if (activeRemoteTrackKey != null && activeRemoteTrackKey != track.key) {
+            flushRemotePlay(finished = false)
+        }
+        if (activeRemoteTrackKey == track.key) return
+        historyStore.recordLocal(track, 0L)
+        activeRemoteTrackKey = track.key
+        activeRemoteTrack = track
+        activeRemoteNcmId = track.id.takeIf { track.provider == Provider.NETEASE && Provider.NETEASE.idPattern.matches(it) }
+        activeRemotePlayId = null
+        activeRemoteAccumMs = 0L
+        activeRemoteLastTickMs = 0L
+        activeRemoteReportedMs = 0L
+        val session = token ?: return
+        val currentOwner = ownerId
+        val trackKey = track.key
+        if (currentOwner <= 0L || activeRemoteNcmId == null) return
+        scope.launch {
+            historyStore.drainPendingFinishes(currentOwner, session)
+            val playId = historyStore.startRemotePlay(track, track.durationMs, currentOwner, session)
+            if (playId != null && activeRemoteTrackKey == trackKey && ownerId == currentOwner) {
+                activeRemotePlayId = playId
+            }
+        }
+    }
+
+    private fun flushRemotePlay(finished: Boolean) {
+        val ncmId = activeRemoteNcmId
+        val playId = activeRemotePlayId
+        val totalMs = activeRemoteAccumMs.toInt().coerceAtLeast(0)
+        val track = activeRemoteTrack
+        val session = token
+        val currentOwner = ownerId
+        if (track != null && totalMs > 0) {
+            historyStore.recordLocal(track, totalMs.toLong())
+        }
+        if (finished) {
+            activeRemotePlayId = null
+            activeRemoteLastTickMs = 0L
+            activeRemoteReportedMs = totalMs.toLong()
+        }
+        if (session != null && currentOwner > 0L && ncmId != null && playId != null && (finished || totalMs > activeRemoteReportedMs)) {
+            activeRemoteReportedMs = totalMs.toLong()
+            scope.launch {
+                historyStore.reportRemoteProgress(ncmId, playId, totalMs, finished, currentOwner, session)
+            }
+        }
+    }
     internal suspend fun accountRequest(revision: Long, path: String, body: JSONObject?, method: String,
         query: Map<String, String>, origin: String?): JSONObject {
         requireAccountRevision(revision)
@@ -825,6 +893,12 @@ internal class EngineRuntime(
         ownerId = user.id
         searchHistoryStore.activateOwner(ownerId)
         syncSearchHistory()
+        historyStore.activateOwner(ownerId)
+        val activeSession = token
+        if (ownerId > 0L && activeSession != null) {
+            val activeOwner = ownerId
+            scope.launch { historyStore.drainPendingFinishes(activeOwner, activeSession) }
+        }
         _queueState.value = queueStore.preferences(ownerId).let {
             if (ownerId > 0) it else it.copy(restoreEnabled = false,
                 notice = "账号未返回稳定 ID，队列恢复暂不可用", noticeError = true)
@@ -1153,6 +1227,7 @@ internal class EngineRuntime(
         }
         val current = request.copy(mediaId = (++sequence).toString(), autoplay = requestedStart)
         active = current
+        beginHistoryTracking(request.track)
         updateQueueIndex(request.track)
         player?.stop()
         player?.clearMediaItems()
@@ -1398,6 +1473,25 @@ internal class EngineRuntime(
         }
         if (_now.value.ready && active?.restore != null) active = active?.copy(restore = null)
         if (media.isPlaying) extendHeart()
+        val trackedKey = activeRemoteTrackKey
+        if (trackedKey != null && trackedKey == _now.value.track?.key) {
+            val nowElapsed = SystemClock.elapsedRealtime()
+            if (media.isPlaying) {
+                if (activeRemoteLastTickMs > 0L) {
+                    val delta = (nowElapsed - activeRemoteLastTickMs).coerceIn(0L, 5_000L)
+                    activeRemoteAccumMs += delta
+                }
+                activeRemoteLastTickMs = nowElapsed
+                if (activeRemoteAccumMs - activeRemoteReportedMs >= 30_000L) {
+                    flushRemotePlay(finished = false)
+                }
+            } else {
+                activeRemoteLastTickMs = 0L
+                if (media.playbackState == Player.STATE_ENDED) {
+                    flushRemotePlay(finished = true)
+                }
+            }
+        }
         val current = _now.value
         if (current.ready && current.stream != null && current.notice != null && !current.noticeError) {
             _now.update { it.copy(notice = null) }

@@ -138,10 +138,15 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
     var adMarks by remember(current?.key, index, state.revision) {
         mutableStateOf(current?.let { tv.adMarks(it, index) }.orEmpty())
     }
+    val seriesSkip = remember(current?.key, state.revision) {
+        current?.let { tv.seriesSkip(it) } ?: (0L to 0L)
+    }
     var adSheet by remember { mutableStateOf(false) }
     var positionMs by remember { mutableLongStateOf(0L) }
     val skipAds = tv.setting("skipAds", true)
     val adSkipped = remember(current?.key, index) { mutableSetOf<String>() }
+    var introSkipped by remember(current?.key, index) { mutableStateOf(false) }
+    var outroSkipped by remember(current?.key, index) { mutableStateOf(false) }
     val isLive = current?.source == "__live__"
     val isBili = current?.source == CT_BILI_SOURCE
     val biliRows by tv.biliPlayback.collectAsStateWithLifecycle()
@@ -202,20 +207,36 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
             danmakuLoading = false
         }
     }
-    LaunchedEffect(player, adMarks, skipAds, isLive, index, current?.key) {
+    LaunchedEffect(player, adMarks, seriesSkip, skipAds, isLive, index, current?.key) {
         if (isLive || !skipAds) return@LaunchedEffect
+        val (introMs, outroMs) = seriesSkip
         while (true) {
             val p = player
             if (p != null && p.isConnected && p.isPlaying) {
                 val position = p.currentPosition
+                val duration = p.duration
+                if (!introSkipped && introMs > 0L && position in 0L until (introMs - 500L)) {
+                    introSkipped = true
+                    val target = if (duration > 0L) minOf(introMs, duration) else introMs
+                    p.seekTo(target)
+                    android.widget.Toast.makeText(context, "已跳过片头", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                if (!outroSkipped && outroMs > 0L && duration > outroMs + 5_000L && duration - position <= outroMs) {
+                    outroSkipped = true
+                    if (p.hasNextMediaItem()) {
+                        p.seekToNextMediaItem()
+                        p.play()
+                        android.widget.Toast.makeText(context, "已跳过片尾，播放下一集", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
                 for (mark in adMarks) {
                     val start = mark.optLong("startMs")
                     val end = mark.optLong("endMs")
                     if (end > start && position >= start && position < end - 250) {
                         val key = mark.value("key").ifBlank { mark.value("id") }
                         if (adSkipped.add(key)) {
-                            val duration = p.duration.takeIf { it > 0 } ?: end
-                            p.seekTo(minOf(end, duration))
+                            val adDuration = duration.takeIf { it > 0 } ?: end
+                            p.seekTo(minOf(end, adDuration))
                             android.widget.Toast.makeText(context, "已跳过广告", android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }
@@ -495,6 +516,9 @@ private fun CtPlayerPage(tv: OpenCtViewModel, launch: Intent, pip: Boolean, play
             positionMs = positionMs,
             skipAds = skipAds,
             synced = "adMarks" in state.syncKeys,
+            introMs = seriesSkip.first,
+            outroMs = seriesSkip.second,
+            onSeriesSkip = { intro, outro -> current?.let { tv.setSeriesSkip(it, intro, outro) } },
             onSkipAds = { tv.setSetting("skipAds", it) },
             onAdd = { start, end ->
                 current?.let { tv.addAdMark(it, index, start, end, detail?.episodes?.size ?: 0) }

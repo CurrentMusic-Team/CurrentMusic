@@ -270,14 +270,47 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
     fun setSetting(name: String, value: Boolean) { store?.setSetting(name, value); if (name == "autoplayNext") videoAutoplay?.invoke(value); changed() }
     fun toggleFavorite(video: CtVideo) {
         val s = store ?: return
-        s.put("favorites", video.key, if (s.entry("favorites", video.key) == null) restoreSubject(video).toJson() else null)
+        s.put("favorites", video.key, if (s.entry("favorites", video.key) == null) restoreSubject(video).toJson().put("watchStatus", "want") else null)
+        changed()
+    }
+    fun favoriteStatus(video: CtVideo): String =
+        store?.entry("favorites", video.key)?.value("watchStatus")?.takeIf { it in setOf("want", "watching", "watched") } ?: "want"
+    fun setFavoriteStatus(video: CtVideo, status: String) {
+        val s = store ?: return
+        val normalized = status.takeIf { it in setOf("want", "watching", "watched") } ?: "want"
+        val base = s.entry("favorites", video.key) ?: restoreSubject(video).toJson()
+        base.put("watchStatus", normalized)
+        s.put("favorites", video.key, base)
         changed()
     }
     fun remove(kind: String, key: String) { store?.put(kind, key, null); changed() }
     fun clear(kind: String) { store?.clear(kind); changed() }
     fun adMarks(video: CtVideo, index: Int): List<JSONObject> = store?.map("adMarks").orEmpty()
-        .filter { it.value("sourceKey") == video.source && it.value("vodId") == video.id && it.optInt("index") == index }
+        .filter { it.value("kind") != "series_skip" && it.value("sourceKey") == video.source && it.value("vodId") == video.id && it.optInt("index") == index }
         .sortedBy { it.optLong("startMs") }
+    fun seriesSkip(video: CtVideo): Pair<Long, Long> {
+        val row = store?.entry("adMarks", "series_skip:${video.source}:${video.id}") ?: return 0L to 0L
+        return row.optLong("introMs", 0L).coerceAtLeast(0L) to row.optLong("outroMs", 0L).coerceAtLeast(0L)
+    }
+    fun setSeriesSkip(video: CtVideo, introMs: Long, outroMs: Long) {
+        val s = store ?: return
+        if (video.source == "__live__") return
+        val key = "series_skip:${video.source}:${video.id}"
+        val safeIntro = introMs.coerceAtLeast(0L)
+        val safeOutro = outroMs.coerceAtLeast(0L)
+        if (safeIntro == 0L && safeOutro == 0L) {
+            s.put("adMarks", key, null)
+        } else {
+            s.put(
+                "adMarks", key, json(
+                    "key" to key, "kind" to "series_skip",
+                    "sourceKey" to video.source, "vodId" to video.id,
+                    "introMs" to safeIntro, "outroMs" to safeOutro
+                )
+            )
+        }
+        changed()
+    }
     fun addAdMark(video: CtVideo, index: Int, startMs: Long, endMs: Long, total: Int = 0) {
         val s = store ?: return
         if (video.source == "__live__" || endMs <= startMs + 1000) return
@@ -536,11 +569,48 @@ internal class OpenCtViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+    private fun liveFavoriteKey(channel: CtChannel): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("${channel.group}|${channel.name}|${channel.url}".toByteArray())
+            .joinToString("") { "%02x".format(it) }.take(20)
+        return "chan_fav:$digest"
+    }
+    fun liveFavoriteChannels(): List<CtChannel> = store?.map("live").orEmpty()
+        .filter { it.value("kind") == "channel_fav" }
+        .map { row ->
+            CtChannel(
+                name = row.value("name"),
+                url = row.value("url"),
+                group = row.value("group").ifBlank { "收藏" },
+                logo = row.value("logo"),
+                tvgId = row.value("tvgId"),
+                epgUrl = row.value("epgUrl")
+            )
+        }
+    fun isLiveFavorite(channel: CtChannel): Boolean =
+        store?.entry("live", liveFavoriteKey(channel)) != null
+    fun toggleLiveFavorite(channel: CtChannel) {
+        val s = store ?: return
+        val key = liveFavoriteKey(channel)
+        if (s.entry("live", key) != null) {
+            s.put("live", key, null)
+        } else {
+            s.put(
+                "live", key, json(
+                    "id" to key, "kind" to "channel_fav",
+                    "name" to channel.name, "url" to channel.url,
+                    "group" to channel.group, "logo" to channel.logo,
+                    "tvgId" to channel.tvgId, "epgUrl" to channel.epgUrl
+                )
+            )
+        }
+        changed()
+    }
     fun addLive(name: String, url: String) {
         val parsed = url.trim().toHttpUrlOrNull()
         require(parsed != null && parsed.username.isEmpty() && parsed.password.isEmpty()) { "请输入有效的 HTTP 或 HTTPS 地址" }
         val s = store ?: return
-        require(s.map("live").none { it.value("url") == url.trim() }) { "该直播源已存在" }
+        require(s.map("live").none { it.value("kind") != "channel_fav" && it.value("url") == url.trim() }) { "该直播源已存在" }
         val id = "ls${System.currentTimeMillis().toString(36)}"
         s.put("live", id, json("id" to id, "name" to name.trim().ifBlank { parsed.host }, "url" to url.trim())); changed()
     }

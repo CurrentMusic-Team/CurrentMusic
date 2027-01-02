@@ -101,8 +101,12 @@ internal fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel, onBack: () -> Uni
         primaryActions = { mod ->
             val favInteraction = remember { MutableInteractionSource() }
             val srcInteraction = remember { MutableInteractionSource() }
+            val watchStatus = remember(state.revision, film.key, favorite) {
+                if (favorite) tv.favoriteStatus(film) else "want"
+            }
+            Column(mod.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
-                mod.fillMaxWidth(),
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -152,6 +156,18 @@ internal fun CtDetailPage(video: CtVideo, tv: OpenCtViewModel, onBack: () -> Uni
                 ) {
                     Icon(painterResource(R.drawable.ic_refresh), "切换来源")
                 }
+            }
+            if (favorite) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("want" to "想看", "watching" to "在看", "watched" to "已看").forEach { (k, label) ->
+                        FilterChip(
+                            selected = watchStatus == k,
+                            onClick = { tv.setFavoriteStatus(film, k) },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            }
             }
         },
         ratingSection = { CtDetailRatingSection(data?.video ?: video, tv) { enriched = it } },

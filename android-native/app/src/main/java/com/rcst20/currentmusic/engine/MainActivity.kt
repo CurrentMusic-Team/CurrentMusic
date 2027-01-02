@@ -142,7 +142,7 @@ private enum class MainTab(val label: String, val icon: Int) {
     PROFILE("我的", R.drawable.ic_user)
 }
 
-private enum class Subpage { SEARCH, DEVICES, SETTINGS, PLATFORM, ACCOUNT, WELCOME }
+private enum class Subpage { SEARCH, DEVICES, SETTINGS, PLATFORM, ACCOUNT, WELCOME, FOOTPRINT, ASSETS, CLOUD, MEMBER_HUB }
 
 private data class MusicDestination(val key: String, val depth: Int, val tabIndex: Int)
 
@@ -259,6 +259,10 @@ internal fun MusicScreen(model: EngineViewModel, tv: OpenCtViewModel, incomingAu
             route == Subpage.WELCOME -> ApiTopic.WELCOME
             route == Subpage.DEVICES -> ApiTopic.DEVICES
             route == Subpage.PLATFORM -> if (binding == Provider.KUGOU) ApiTopic.KUGOU_BIND else ApiTopic.NCM_BIND
+            route == Subpage.FOOTPRINT -> ApiTopic.FOOTPRINT
+            route == Subpage.ASSETS -> ApiTopic.ASSETS
+            route == Subpage.CLOUD -> ApiTopic.CLOUD
+            route == Subpage.MEMBER_HUB -> ApiTopic.MEMBER_HUB
             route == Subpage.SETTINGS -> ApiTopic.OVERVIEW
             playlist != null -> if (playlist?.sharedView == true) ApiTopic.SHARE_PLAYLIST else ApiTopic.PLAYLIST_DETAIL
             entry != null -> ApiTopic.platform(requireNotNull(entry).provider)
@@ -383,6 +387,10 @@ internal fun MusicScreen(model: EngineViewModel, tv: OpenCtViewModel, incomingAu
                                         }
                                         target.key == "route:DEVICES" -> DevicesPage(account.user, model)
                                         target.key == "route:PLATFORM" -> PlatformAccountPage(binding, account.user, model)
+                                        target.key == "route:FOOTPRINT" -> FootprintPage(model, { entry = it }, trackActions, login)
+                                        target.key == "route:ASSETS" -> MusicAssetsPage(model, trackActions, login)
+                                        target.key == "route:CLOUD" -> MusicCloudPage(model, trackActions, login)
+                                        target.key == "route:MEMBER_HUB" -> MusicMemberHubPage(model, login)
                                         target.key == "route:SETTINGS" -> UnifiedSettingsPage(
                                             activeMode = AppMode.OpenCM,
                                             tv = tv,
@@ -433,7 +441,11 @@ internal fun MusicScreen(model: EngineViewModel, tv: OpenCtViewModel, incomingAu
                                                 editProfile = { accountInitial = AccountSection.PROFILE; route = Subpage.ACCOUNT },
                                                 library = { tab = MainTab.LIBRARY },
                                                 devices = { devicesFromSettings = false; route = Subpage.DEVICES },
-                                                platform = { binding = it; route = Subpage.PLATFORM })
+                                                platform = { binding = it; route = Subpage.PLATFORM },
+                                                footprint = { route = Subpage.FOOTPRINT },
+                                                assets = { route = Subpage.ASSETS },
+                                                cloud = { route = Subpage.CLOUD },
+                                                memberHub = { route = Subpage.MEMBER_HUB })
                                         }
                                     }
                                 }
@@ -449,6 +461,10 @@ internal fun MusicScreen(model: EngineViewModel, tv: OpenCtViewModel, incomingAu
                                 route == Subpage.DEVICES -> "设备管理"
                                 route == Subpage.SETTINGS -> "设置"
                                 route == Subpage.PLATFORM -> binding.label
+                                route == Subpage.FOOTPRINT -> "听歌足迹与排行"
+                                route == Subpage.ASSETS -> "音乐资产"
+                                route == Subpage.CLOUD -> "音乐云盘"
+                                route == Subpage.MEMBER_HUB -> "会员、服务与百科"
                                 tab == MainTab.HOME -> stringResource(R.string.app_name)
                                 else -> tab.label
                             }

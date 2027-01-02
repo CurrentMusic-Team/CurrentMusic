@@ -61,7 +61,7 @@ private fun ctQuality(o: JSONObject, audio: Boolean): String {
 
 internal data class CtEpisode(val id: String, val title: String, val url: String = "", val biliEpId: Long = 0)
 internal data class CtDetail(val video: CtVideo, val episodes: List<CtEpisode>, val description: String)
-internal data class CtChannel(val name: String, val url: String, val group: String, val logo: String)
+internal data class CtChannel(val name: String, val url: String, val group: String, val logo: String, val tvgId: String = "", val epgUrl: String = "")
 internal data class CtSourceTiming(val firstMs: Long = 0, val doneMs: Long = 0, val ok: Boolean = true, val rows: Int = 0)
 internal data class CtSearch(val videos: List<CtVideo>, val failures: List<JSONObject>, val incomplete: Boolean = false,
                              val timings: Map<String, CtSourceTiming> = emptyMap())
@@ -240,21 +240,87 @@ internal class OpenCtApi(private val root: HttpUrl = ROOT, transport: OkHttpClie
         fun proxy(raw: String): String = ROOT.newBuilder().encodedPath("/ct/api/proxy").addQueryParameter("url", raw).build().toString()
         fun image(raw: String): String = if (raw.toHttpUrlOrNull() == null) "" else proxy(raw)
         fun parseM3u(text: String, base: String): List<CtChannel> {
-            var name = ""; var group = "未分组"; var logo = ""
+            var name = ""; var group = "未分组"; var logo = ""; var tvgId = ""; var epgUrl = ""
             val channels = mutableListOf<CtChannel>()
             for (row in text.lineSequence()) {
                 val line = row.trim().removePrefix("\uFEFF")
-                if (line.startsWith("#EXTINF:")) {
+                if (line.startsWith("#EXTM3U")) {
+                    val headerAttrs = Regex("([\\w-]+)=\"([^\"]*)\"").findAll(line).associate { it.groupValues[1] to it.groupValues[2] }
+                    val rawEpg = headerAttrs["x-tvg-url"].orEmpty().ifBlank { headerAttrs["url-tvg"].orEmpty() }
+                    epgUrl = rawEpg.split(',').firstOrNull()?.trim().orEmpty()
+                } else if (line.startsWith("#EXTINF:")) {
                     val attributes = Regex("([\\w-]+)=\"([^\"]*)\"").findAll(line.substringBefore(',')).associate { it.groupValues[1] to it.groupValues[2] }
                     name = line.substringAfter(',', "").ifBlank { attributes["tvg-name"].orEmpty() }
                     group = attributes["group-title"] ?: "未分组"; logo = attributes["tvg-logo"].orEmpty()
+                    tvgId = attributes["tvg-id"].orEmpty().ifBlank { attributes["tvg-name"].orEmpty() }
                 } else if (line.isNotBlank() && !line.startsWith('#')) {
                     val url = base.toHttpUrlOrNull()?.resolve(line)
-                    if (url != null && url.username.isEmpty() && url.password.isEmpty()) channels += CtChannel(name.ifBlank { "未命名频道" }, url.toString(), group, logo)
-                    name = ""; group = "未分组"; logo = ""
+                    if (url != null && url.username.isEmpty() && url.password.isEmpty()) {
+                        channels += CtChannel(name.ifBlank { "未命名频道" }, url.toString(), group, logo, tvgId, epgUrl)
+                    }
+                    name = ""; group = "未分组"; logo = ""; tvgId = ""
                 }
             }
             return channels.distinctBy { it.group to it.name }.take(5000)
+        }
+
+        suspend fun fetchEpg(epgUrl: String): Map<String, Pair<String, String>> = withContext(Dispatchers.IO) {
+            val valid = epgUrl.trim().toHttpUrlOrNull() ?: return@withContext emptyMap()
+            if (valid.username.isNotEmpty() || valid.password.isNotEmpty()) return@withContext emptyMap()
+            val xml = runCatching {
+                val client = OkHttpClient.Builder()
+                    .callTimeout(10, TimeUnit.SECONDS)
+                    .readTimeout(10, TimeUnit.SECONDS)
+                    .followRedirects(true)
+                    .build()
+                client.newCall(Request.Builder().url(valid).build()).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use ""
+                    val body = resp.body ?: return@use ""
+                    body.byteStream().bufferedReader().use { r ->
+                        val buf = CharArray(8192)
+                        val sb = StringBuilder()
+                        while (sb.length < 2_000_000) {
+                            val n = r.read(buf)
+                            if (n <= 0) break
+                            sb.append(buf, 0, n)
+                        }
+                        sb.toString()
+                    }
+                }
+            }.getOrDefault("")
+            if (xml.isBlank()) return@withContext emptyMap()
+            val nowMs = System.currentTimeMillis()
+            val fmt = java.text.SimpleDateFormat("yyyyMMddHHmmss Z", java.util.Locale.US)
+            val fmtNoTz = java.text.SimpleDateFormat("yyyyMMddHHmmss", java.util.Locale.US)
+            fun parseTime(raw: String): Long {
+                val clean = raw.trim()
+                return runCatching { fmt.parse(clean)?.time }.getOrNull()
+                    ?: runCatching { fmtNoTz.parse(clean.take(14))?.time }.getOrNull()
+                    ?: 0L
+            }
+            val blockRegex = Regex("<programme\\s+([^>]+)>(.*?)</programme>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+            val attrRegex = Regex("([\\w-]+)=\"([^\"]*)\"")
+            val titleRegex = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+            val currentMap = mutableMapOf<String, String>()
+            val nextMap = mutableMapOf<String, Pair<Long, String>>()
+            blockRegex.findAll(xml).forEach { m ->
+                val attrs = attrRegex.findAll(m.groupValues[1]).associate { it.groupValues[1] to it.groupValues[2] }
+                val ch = attrs["channel"].orEmpty()
+                if (ch.isBlank()) return@forEach
+                val start = parseTime(attrs["start"].orEmpty())
+                val stop = parseTime(attrs["stop"].orEmpty())
+                if (start <= 0L) return@forEach
+                val rawTitle = titleRegex.find(m.groupValues[2])?.groupValues?.get(1).orEmpty()
+                val title = android.text.Html.fromHtml(rawTitle, android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
+                if (title.isBlank()) return@forEach
+                if (nowMs in start until (if (stop > start) stop else start + 3_600_000L)) {
+                    currentMap[ch] = title
+                } else if (start > nowMs && (nextMap[ch] == null || start < nextMap[ch]!!.first)) {
+                    nextMap[ch] = start to title
+                }
+            }
+            val keys = currentMap.keys + nextMap.keys
+            keys.associateWith { ch -> currentMap[ch].orEmpty() to nextMap[ch]?.second.orEmpty() }
         }
     }
 }

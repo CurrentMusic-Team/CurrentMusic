@@ -21,6 +21,8 @@ private fun ctClock(ms: Long): String {
 @Composable
 internal fun CtAdMarkSheet(
     marks: List<JSONObject>, positionMs: Long, skipAds: Boolean, synced: Boolean,
+    introMs: Long = 0L, outroMs: Long = 0L,
+    onSeriesSkip: (Long, Long) -> Unit = { _, _ -> },
     onSkipAds: (Boolean) -> Unit, onAdd: (Long, Long) -> Unit, onDelete: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -29,8 +31,8 @@ internal fun CtAdMarkSheet(
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp), contentPadding = PaddingValues(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Text("广告标记", style = MaterialTheme.typography.titleLarge)
-                Text("手动记录当前集的广告起止时间；之后播放到该区间会自动跳过。",
+                Text("广告与片头尾跳过", style = MaterialTheme.typography.titleLarge)
+                Text("记录本剧片头/片尾跳过时长或单集广告起止区间，播放时自动跳过。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             item {
@@ -38,10 +40,30 @@ internal fun CtAdMarkSheet(
                     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("自动跳过", style = MaterialTheme.typography.titleSmall)
-                            Text(if (synced) "标记会随 CurrentTV 云同步" else "服务端未启用广告标记同步，仅保存在本机",
+                            Text(if (synced) "标记与片头尾记忆会随 CurrentTV 云同步" else "服务端未启用广告标记同步，仅保存在本机",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(skipAds, onSkipAds)
+                    }
+                }
+            }
+            item {
+                CtSurfaceCard(shape = RoundedCornerShape(16.dp), elevated = true) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("片头/片尾跳过记忆（本剧通用）", style = MaterialTheme.typography.titleSmall)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("片头 ${ctClock(introMs)}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { onSeriesSkip((introMs - 5_000L).coerceAtLeast(0L), outroMs) }) { Text("-5s") }
+                            TextButton(onClick = { onSeriesSkip(introMs + 5_000L, outroMs) }) { Text("+5s") }
+                            TextButton(onClick = { onSeriesSkip(positionMs, outroMs) }) { Text("设当前") }
+                            if (introMs > 0L) TextButton(onClick = { onSeriesSkip(0L, outroMs) }) { Text("清除") }
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("片尾 ${ctClock(outroMs)}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { onSeriesSkip(introMs, (outroMs - 5_000L).coerceAtLeast(0L)) }) { Text("-5s") }
+                            TextButton(onClick = { onSeriesSkip(introMs, outroMs + 5_000L) }) { Text("+5s") }
+                            if (outroMs > 0L) TextButton(onClick = { onSeriesSkip(introMs, 0L) }) { Text("清除") }
+                        }
                     }
                 }
             }

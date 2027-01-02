@@ -927,11 +927,23 @@ internal fun CtPoster(video: CtVideo, click: () -> Unit, qualities: Boolean = fa
 @Composable
 private fun CtFavoritesPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit) {
     val state by tv.state.collectAsStateWithLifecycle()
-    val favorites = remember(state.revision) { tv.store?.map("favorites").orEmpty().map(CtVideo::parse) }
+    val rawFavorites = remember(state.revision) {
+        tv.store?.map("favorites").orEmpty().map { row ->
+            CtVideo.parse(row) to (row.value("watchStatus").takeIf { it in setOf("want", "watching", "watched") } ?: "want")
+        }
+    }
+    var statusFilter by rememberSaveable { mutableStateOf("all") }
     var managing by rememberSaveable { mutableStateOf(false) }
     var removing by remember { mutableStateOf<CtVideo?>(null) }
+    var statusEditing by remember { mutableStateOf<CtVideo?>(null) }
+    val wantCount = rawFavorites.count { it.second == "want" }
+    val watchingCount = rawFavorites.count { it.second == "watching" }
+    val watchedCount = rawFavorites.count { it.second == "watched" }
+    val favorites = remember(rawFavorites, statusFilter) {
+        if (statusFilter == "all") rawFavorites else rawFavorites.filter { it.second == statusFilter }
+    }
     val shell = LocalShellPadding.current
-    LaunchedEffect(favorites.isEmpty()) { if (favorites.isEmpty()) managing = false }
+    LaunchedEffect(rawFavorites.isEmpty()) { if (rawFavorites.isEmpty()) managing = false }
     Column(Modifier.fillMaxSize().padding(top = shell.calculateTopPadding())) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = CtDimens.Page, vertical = 10.dp),
@@ -940,20 +952,32 @@ private fun CtFavoritesPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("收藏与追剧", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text(
-                    if (managing) "点击海报右上角移除收藏" else "共 ${favorites.size} 部 · 长按海报可快速移出",
+                    if (managing) "点击海报右上角移除收藏" else "共 ${rawFavorites.size} 部 · 长按海报切换状态或移出",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (favorites.isNotEmpty()) {
+            if (rawFavorites.isNotEmpty()) {
                 FilledTonalButton(onClick = { managing = !managing }, shape = CircleShape) {
                     Text(if (managing) "完成" else "管理")
                 }
             }
         }
+        if (rawFavorites.isNotEmpty()) {
+            CtFilterRow {
+                CtFilterPill("全部 (${rawFavorites.size})", selected = statusFilter == "all") { statusFilter = "all" }
+                CtFilterPill("想看 ($wantCount)", selected = statusFilter == "want") { statusFilter = "want" }
+                CtFilterPill("在看 ($watchingCount)", selected = statusFilter == "watching") { statusFilter = "watching" }
+                CtFilterPill("已看 ($watchedCount)", selected = statusFilter == "watched") { statusFilter = "watched" }
+            }
+        }
         if (favorites.isEmpty()) {
             Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 8.dp)) {
-                CtEmptyState(R.drawable.ic_heart, "还没有收藏影片", "在影片详情或播放页点击收藏，会在这里保留片源与选集入口。")
+                CtEmptyState(
+                    R.drawable.ic_heart,
+                    if (rawFavorites.isEmpty()) "还没有收藏影片" else "当前分组暂无影片",
+                    if (rawFavorites.isEmpty()) "在影片详情或播放页点击收藏，会在这里保留片源与选集入口。" else "试试切换到其他追剧状态分组。"
+                )
             }
         } else {
             BoxWithConstraints(Modifier.weight(1f)) {
@@ -966,12 +990,17 @@ private fun CtFavoritesPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(CtDimens.Gap),
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
-                    items(favorites, key = { it.key }) { video ->
+                    items(favorites, key = { it.first.key }) { (video, status) ->
+                        val statusLabel = when (status) {
+                            "watching" -> "在看"
+                            "watched" -> "已看"
+                            else -> "想看"
+                        }
                         CtPosterCard(
                             video = video,
                             click = { if (managing) tv.toggleFavorite(video) else open(video) },
                             modifier = Modifier.fillMaxWidth(),
-                            onLongClick = { removing = video },
+                            onLongClick = { statusEditing = video },
                             topEndOverlay = if (managing) {
                                 {
                                     Box(
@@ -996,12 +1025,49 @@ private fun CtFavoritesPage(tv: OpenCtViewModel, open: (CtVideo) -> Unit) {
                                         }
                                     }
                                 }
-                            } else null
+                            } else {
+                                {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = .85f),
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                                    ) {
+                                        Text(statusLabel, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                    }
+                                }
+                            }
                         )
                     }
                 }
             }
         }
+    }
+    statusEditing?.let { film ->
+        val currentStatus = tv.favoriteStatus(film)
+        AlertDialog(
+            onDismissRequest = { statusEditing = null },
+            title = { Text(film.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("设置追剧状态（将随 CurrentTV 云同步）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("want" to "想看", "watching" to "在看", "watched" to "已看").forEach { (k, label) ->
+                            FilterChip(selected = currentStatus == k, onClick = {
+                                tv.setFavoriteStatus(film, k); statusEditing = null
+                            }, label = { Text(label) })
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { statusEditing = null; removing = film },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                    Text("取消收藏")
+                }
+            },
+            dismissButton = { TextButton(onClick = { statusEditing = null }) { Text("关闭") } }
+        )
     }
     removing?.let { film ->
         CtConfirm("取消收藏？", "将《${film.title}》移出收藏列表。", { removing = null }) {

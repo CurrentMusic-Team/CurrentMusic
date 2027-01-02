@@ -46,6 +46,8 @@ internal fun CtSearchPage(
         )
     }
     var source by rememberSaveable { mutableStateOf("") }
+    var yearFilter by rememberSaveable { mutableStateOf("") }
+    var areaFilter by rememberSaveable { mutableStateOf("") }
     var merge by rememberSaveable { mutableStateOf(true) }
     var pickedId by rememberSaveable(state.query) { mutableStateOf<String?>(null) }
     var clearHistory by remember { mutableStateOf(false) }
@@ -55,7 +57,7 @@ internal fun CtSearchPage(
     val focus = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
     // External searches (including same-route navigation) update the controlled field.
-    LaunchedEffect(state.query) { word = state.query; source = ""; merge = true; pickedId = null }
+    LaunchedEffect(state.query) { word = state.query; source = ""; yearFilter = ""; areaFilter = ""; merge = true; pickedId = null }
     LaunchedEffect(Unit) {
         prefs.edit().putString("openct_search_sort", sort).apply()
         try {
@@ -86,11 +88,26 @@ internal fun CtSearchPage(
         )
     }
     // Append new groups during streaming; response arrivals never reshuffle existing cards.
+    val availableYears = remember(rawResults) {
+        rawResults.mapNotNull { it.displayVideo.year.takeIf(String::isNotBlank) }.distinct().sortedDescending()
+    }
+    val availableAreas = remember(rawResults) {
+        rawResults.flatMap { group ->
+            group.displayVideo.meta.split(" · ").map(String::trim)
+                .filter { it.isNotBlank() && it != group.displayVideo.year && it.length <= 8 }
+        }.distinct().take(12)
+    }
     val streamingOrder = remember(state.query, source, merge) { linkedMapOf<String, Int>() }
-    val results = if (state.searching) {
-        rawResults.forEach { if (it.id !in streamingOrder) streamingOrder[it.id] = streamingOrder.size }
-        rawResults.sortedBy { streamingOrder[it.id] }
-    } else rawResults
+    val results = remember(rawResults, state.searching, yearFilter, areaFilter) {
+        val ordered = if (state.searching) {
+            rawResults.forEach { if (it.id !in streamingOrder) streamingOrder[it.id] = streamingOrder.size }
+            rawResults.sortedBy { streamingOrder[it.id] }
+        } else rawResults
+        ordered.filter { group ->
+            (yearFilter.isBlank() || group.displayVideo.year == yearFilter) &&
+                (areaFilter.isBlank() || group.displayVideo.meta.contains(areaFilter))
+        }
+    }
     val showCandidates = candidates.isNotEmpty() && (!state.searched || word.trim() != state.query.trim())
 
     val shell = LocalShellPadding.current
@@ -118,6 +135,12 @@ internal fun CtSearchPage(
                     it.value("key") to ctSourceLabel(it.value("name"))
                 }, source
             ) { source = it; pickedId = null }
+            if (state.searched && availableYears.size > 1) CtChoiceMenu(
+                "年份", mapOf("" to "全部年份") + availableYears.associateWith { it }, yearFilter
+            ) { yearFilter = it; pickedId = null }
+            if (state.searched && availableAreas.size > 1) CtChoiceMenu(
+                "地区/分类", mapOf("" to "全部地区") + availableAreas.associateWith { it }, areaFilter
+            ) { areaFilter = it; pickedId = null }
             CtFilterPill("来源管理", leadingIcon = R.drawable.ic_settings, onClick = sources)
         }
         val emptyQuery = word.isBlank()

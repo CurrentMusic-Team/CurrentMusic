@@ -17,7 +17,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 internal fun ProfileOverview(user: User, state: AccountState, qq: QqState, model: EngineViewModel,
-    edit: () -> Unit, library: () -> Unit, account: () -> Unit, devices: () -> Unit, platform: (Provider) -> Unit) {
+    edit: () -> Unit, library: () -> Unit, account: () -> Unit, devices: () -> Unit, platform: (Provider) -> Unit,
+    footprint: () -> Unit = {}, assets: () -> Unit = {}, cloud: () -> Unit = {}, memberHub: () -> Unit = {}) {
     val queue by model.queueState.collectAsStateWithLifecycle()
     var logout by remember { mutableStateOf(false) }
     GlassPanel(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp)) {
@@ -67,6 +68,15 @@ internal fun ProfileOverview(user: User, state: AccountState, qq: QqState, model
             if (qq.authorized) TextButton(onClick = model::disconnectQq, modifier = Modifier.padding(horizontal = 12.dp).apiHelp(ApiTopic.QQ_LOGIN)) {
                 ActionLabel(R.drawable.ic_logout, "断开 QQ 音乐")
             }
+        }
+    }
+    ProfileHeading("听歌足迹与资产")
+    GlassPanel(Modifier.fillMaxWidth()) {
+        Column {
+            ProfileRow("听歌足迹与排行", "本机记录、六类最近播放、历史日推与唱片墙", R.drawable.ic_clock, ApiTopic.FOOTPRINT, footprint)
+            ProfileRow("音乐资产", "已购单曲、数字单曲与下载记录", R.drawable.ic_disc, ApiTopic.ASSETS, assets)
+            ProfileRow("音乐云盘", "云盘分页播放、详情、匹配与主播声音", R.drawable.ic_library, ApiTopic.CLOUD, cloud)
+            ProfileRow("会员、服务与百科", "黑胶云贝、上游服务、云小编与百科贡献", R.drawable.ic_star, ApiTopic.MEMBER_HUB, memberHub)
         }
     }
     ProfileHeading("账号与设备")

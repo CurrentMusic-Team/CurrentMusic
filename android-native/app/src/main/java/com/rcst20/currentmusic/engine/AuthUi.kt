@@ -35,14 +35,15 @@ import kotlinx.coroutines.launch
 internal fun AccountPanel(
     state: AccountState, qq: QqState, mode: AuthMode, changeMode: (AuthMode) -> Unit,
     model: EngineViewModel, devices: () -> Unit, platform: (Provider) -> Unit, accountCenter: () -> Unit,
-    editProfile: () -> Unit, library: () -> Unit, brand: String = "OpenCM"
+    editProfile: () -> Unit, library: () -> Unit, brand: String = "OpenCM",
+    footprint: () -> Unit = {}, assets: () -> Unit = {}, cloud: () -> Unit = {}, memberHub: () -> Unit = {}
 ) {
     val user = state.user
     if (user != null && !state.checking) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(shellContentPadding(horizontal = 16.dp, extraTop = 8.dp, extraBottom = 24.dp)),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            ProfileOverview(user, state, qq, model, editProfile, library, accountCenter, devices, platform)
+            ProfileOverview(user, state, qq, model, editProfile, library, accountCenter, devices, platform, footprint, assets, cloud, memberHub)
             state.message?.let { Status(it) }
         }
         return

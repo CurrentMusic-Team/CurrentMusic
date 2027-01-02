@@ -47,6 +47,9 @@ internal class EngineViewModel(app: Application) : AndroidViewModel(app) {
     fun accountClient() = runtime.accountClient()
     fun commentsClient() = runtime.commentsClient()
     fun musicCatalog() = MusicCatalog(runtime, account.value.revision)
+    fun musicAssets() = runtime.musicAssets()
+    val localPlayHistory = runtime.localPlayHistory
+    fun clearLocalPlayHistory() = runtime.clearLocalPlayHistory()
     suspend fun refreshStaffPermissions() = runtime.refreshStaffPermissions()
     suspend fun loginPasskey(context: android.content.Context) = runtime.loginPasskey(context)
     fun sendCode(path: String, key: String, target: String) = runtime.sendCode(path, key, target)

@@ -114,24 +114,35 @@ internal fun CtLivePage(tv: OpenCtViewModel) {
     var group by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
     var channels by remember { mutableStateOf(emptyList<CtChannel>()) }
+    var epg by remember { mutableStateOf<Map<String, Pair<String, String>>>(emptyMap()) }
     var busy by remember { mutableStateOf(false) }
     var probing by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf(emptyMap<String, JSONObject>()) }
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var removal by remember { mutableStateOf<JSONObject?>(null) }
-    val sources = remember(state.revision) { tv.store?.map("live").orEmpty() }
-    val source = sources.firstOrNull { it.value("id") == selected }
+    val sources = remember(state.revision) { tv.store?.map("live").orEmpty().filter { it.value("kind") != "channel_fav" } }
+    val favChannels = remember(state.revision) { tv.liveFavoriteChannels() }
+    val showingFavs = selected == "__fav__"
+    val source = if (showingFavs) null else sources.firstOrNull { it.value("id") == selected }
     LaunchedEffect(selected, retry) {
-        channels = emptyList(); group = ""; status = emptyMap(); error = null
+        channels = emptyList(); epg = emptyMap(); group = ""; status = emptyMap(); error = null
         if (source != null) {
             busy = true
-            try { channels = tv.api.playlist(source.value("url")) }
+            try {
+                val parsed = tv.api.playlist(source.value("url"))
+                channels = parsed
+                val epgUrl = parsed.firstOrNull { it.epgUrl.isNotBlank() }?.epgUrl.orEmpty()
+                if (epgUrl.isNotBlank()) {
+                    scope.launch { epg = OpenCtApi.fetchEpg(epgUrl) }
+                }
+            }
             catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message }
             finally { busy = false }
         }
     }
-    val filtered = channels.filter { (group.isEmpty() || it.group == group) && (query.isBlank() || it.name.contains(query, true)) }
+    val activeList = if (showingFavs) favChannels else channels
+    val filtered = activeList.filter { (group.isEmpty() || it.group == group) && (query.isBlank() || it.name.contains(query, true)) }
     val shell = LocalShellPadding.current
     Column(Modifier.fillMaxSize().padding(top = shell.calculateTopPadding())) {
         Row(
@@ -151,7 +162,7 @@ internal fun CtLivePage(tv: OpenCtViewModel) {
                 Text("添加源")
             }
         }
-        if (sources.isEmpty()) {
+        if (sources.isEmpty() && favChannels.isEmpty()) {
             Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 10.dp)) {
                 CtEmptyState(
                     R.drawable.ic_tv, "还没有直播源",
@@ -160,10 +171,18 @@ internal fun CtLivePage(tv: OpenCtViewModel) {
                 ) { add = true }
             }
         } else {
-            CtChips(sources.associate { it.value("id") to ctSourceLabel(it.value("name")) }, selected) { selected = it }
-            if (source == null) {
+            val chipMap = buildMap {
+                put("__fav__", "收藏频道 (${favChannels.size})")
+                sources.forEach { put(it.value("id"), ctSourceLabel(it.value("name"))) }
+            }
+            CtChips(chipMap, selected) { selected = it }
+            if (!showingFavs && source == null) {
                 Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 10.dp)) {
-                    CtEmptyState(R.drawable.ic_tv, "请选择直播源", "点击上方任意直播源胶囊加载频道列表。")
+                    CtEmptyState(R.drawable.ic_tv, "请选择直播源", "点击上方「收藏频道」或任意直播源胶囊加载频道列表。")
+                }
+            } else if (showingFavs && favChannels.isEmpty()) {
+                Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 10.dp)) {
+                    CtEmptyState(R.drawable.ic_heart, "还没有收藏频道", "在任意直播源中点击频道右侧心形图标即可收藏并同步。")
                 }
             }
         }
@@ -171,7 +190,7 @@ internal fun CtLivePage(tv: OpenCtViewModel) {
         error?.let {
             Box(Modifier.padding(horizontal = CtDimens.Page, vertical = 6.dp)) { CtMessage(it, error = true) { retry++ } }
         }
-        if (channels.isNotEmpty()) {
+        if (activeList.isNotEmpty()) {
             CtSearchBar(
                 value = query,
                 onValueChange = { query = it },
@@ -180,7 +199,7 @@ internal fun CtLivePage(tv: OpenCtViewModel) {
                 onClear = { query = "" },
                 modifier = Modifier.padding(horizontal = CtDimens.Page, vertical = 4.dp)
             )
-            CtChips(mapOf("" to "全部分组") + channels.map { it.group }.distinct().associateWith { it }, group) { group = it }
+            CtChips(mapOf("" to "全部分组") + activeList.map { it.group }.distinct().associateWith { it }, group) { group = it }
         }
         source?.let { src ->
             Row(
@@ -221,12 +240,14 @@ internal fun CtLivePage(tv: OpenCtViewModel) {
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(filtered, key = { it.group + "|" + it.name }) { channel ->
+            items(filtered, key = { it.group + "|" + it.name + "|" + it.url }) { channel ->
                 val result = status[channel.url]
+                val isFav = remember(state.revision, channel.url, channel.name) { tv.isLiveFavorite(channel) }
+                val epgInfo = epg[channel.tvgId] ?: epg[channel.name]
                 CtSurfaceCard(onClick = { OpenCtPlayerActivity.openLive(context, channel, state.owner) }) {
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .75f)) {
@@ -251,8 +272,23 @@ internal fun CtLivePage(tv: OpenCtViewModel) {
                                     )
                                 }
                             }
+                            if (epgInfo != null && (epgInfo.first.isNotBlank() || epgInfo.second.isNotBlank())) {
+                                val line = listOfNotNull(
+                                    epgInfo.first.takeIf(String::isNotBlank)?.let { "正在：$it" },
+                                    epgInfo.second.takeIf(String::isNotBlank)?.let { "稍后：$it" }
+                                ).joinToString(" · ")
+                                Text(line, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
-                        Icon(painterResource(R.drawable.ic_play), "播放", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                        IconButton(onClick = { tv.toggleLiveFavorite(channel) }, modifier = Modifier.size(EngineSpacing.MinTouchTarget)) {
+                            Icon(
+                                painterResource(if (isFav) R.drawable.ic_heart_filled else R.drawable.ic_heart),
+                                if (isFav) "取消收藏频道" else "收藏频道",
+                                Modifier.size(18.dp),
+                                tint = if (isFav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(painterResource(R.drawable.ic_play), "播放", Modifier.padding(end = 8.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
